@@ -1,0 +1,21 @@
+name: 인프라 작업
+description: Docker, CI/CD, AWS, 모니터링, 배포 관련 작업을 등록합니다.
+title: "[인프라] "
+labels: ["인프라"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 작업 목표
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 영향 범위
+      description: 로컬, CI, 개발 AWS 환경 중 어디에 영향을 주나요?
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 조건
+      value: "- [ ] \n- [ ] "

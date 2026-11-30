@@ -1,0 +1,19 @@
+name: 리팩터링 제안
+description: 동작 변경 없이 구조나 유지보수성을 개선합니다.
+title: "[리팩터링] "
+labels: ["리팩터링"]
+body:
+  - type: textarea
+    id: reason
+    attributes:
+      label: 개선 이유
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 범위
+  - type: textarea
+    id: verification
+    attributes:
+      label: 검증 방법
