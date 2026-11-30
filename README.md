@@ -74,6 +74,7 @@ flowchart TD
 - [ERD](docs/wiki-draft/ERD.md)
 - [API 명세](docs/wiki-draft/API-명세.md)
 - [작업 분배](docs/wiki-draft/작업-분배.md)
+- [기능 목록](docs/wiki-draft/기능-목록.md)
 - [팀 작업 규칙](docs/wiki-draft/팀-작업-규칙.md)
 - [트러블슈팅](docs/wiki-draft/트러블슈팅.md)
 - [12월 개발 일정](docs/wiki-draft/개발-일정.md)
