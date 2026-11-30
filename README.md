@@ -74,6 +74,7 @@ flowchart TD
 - [ERD](docs/wiki-draft/ERD.md)
 - [API 명세](docs/wiki-draft/API-명세.md)
 - [작업 분배](docs/wiki-draft/작업-분배.md)
+- [기능 목록](docs/wiki-draft/기능-목록.md)
 - [팀 작업 규칙](docs/wiki-draft/팀-작업-규칙.md)
 - [트러블슈팅](docs/wiki-draft/트러블슈팅.md)
 - [12월 개발 일정](docs/wiki-draft/개발-일정.md)
@@ -86,6 +87,29 @@ CI: GitHub Actions
 배포: AWS 개발 환경
 알림: Discord Webhook (DISCORD_WEBHOOK_URL)
 ```
+
+## 로컬 실행
+
+### H2 기본 실행
+
+```powershell
+.\gradlew.bat bootRun
+```
+
+### Docker + MySQL 실행
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
+
+실행 확인:
+
+```text
+http://localhost:8080/actuator/health
+```
+
+`.env`에는 로컬 비밀번호와 연동 정보를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
 
 ## 선택 기능: 문서 질의 RAG
 

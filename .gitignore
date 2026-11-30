@@ -35,3 +35,23 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Environment and secrets ###
+.env
+.env.*
+!.env.example
+!.env.local.example
+*.pem
+*.key
+
+### Docker ###
+docker-compose.override.yml
+
+### Logs and local data ###
+*.log
+logs/
+data/
+mysql-data/
+
+### Generated reports ###
+test-results/
