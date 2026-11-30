@@ -1,0 +1,26 @@
+name: 기능 요청
+description: 새로운 기능이나 사용자 흐름을 제안합니다.
+title: "[기능] "
+labels: ["기능"]
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 배경
+      description: 왜 필요한 기능인가요?
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 목표
+      description: 완료되면 무엇이 가능해야 하나요?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 조건
+      value: "- [ ] \n- [ ] "
+    validations:
+      required: true

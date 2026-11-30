@@ -1,0 +1,53 @@
+name: 기능 요청
+description: 새로운 WMS 기능을 등록합니다.
+title: "[기능] "
+labels: ["기능"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 목표
+      description: 완료되면 무엇이 가능해야 하나요?
+    validations:
+      required: true
+  - type: textarea
+    id: entities
+    attributes:
+      label: 엔터티 형식과 기능
+      description: 엔터티명·목적·주요 필드·상태값·관계와 구현할 기능을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 포함·제외 범위
+      description: 이번 Issue에서 구현할 것과 구현하지 않을 것을 구분해 주세요.
+  - type: textarea
+    id: tests
+    attributes:
+      label: 테스트 시나리오
+      value: "- [ ] 정상 흐름\n- [ ] 실패·경계 조건\n- [ ] 동시성·재고 정합성 영향 확인"
+    validations:
+      required: true
+  - type: textarea
+    id: branch
+    attributes:
+      label: 브랜치 예시
+      description: 예: feat/18-fefo-allocation
+  - type: textarea
+    id: principles
+    attributes:
+      label: 작업 원칙
+      value: "- [ ] 관련 Issue를 먼저 확인한다.\n- [ ] 재고 수량 변경은 거래 이력을 남긴다.\n- [ ] API·문서·테스트를 함께 갱신한다."
+  - type: textarea
+    id: references
+    attributes:
+      label: 관련 이슈·문서
+      description: 선행 Issue, 후속 Issue, Wiki, API 문서 링크를 적어 주세요.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 조건
+      value: "- [ ] \n- [ ] "
+    validations:
+      required: true

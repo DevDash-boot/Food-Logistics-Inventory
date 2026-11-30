@@ -1,0 +1,17 @@
+name: 문서 작업
+description: Wiki, API, 실행 방법, 발표 자료를 등록합니다.
+title: "[문서] "
+labels: ["문서"]
+body:
+  - type: textarea
+    id: target
+    attributes:
+      label: 대상 문서
+    validations:
+      required: true
+  - type: textarea
+    id: work
+    attributes:
+      label: 작업 내용
+    validations:
+      required: true
