@@ -1,0 +1,11 @@
+.git
+.github
+.agents
+.gradle
+.idea
+build
+wms-wiki
+docs
+.env
+*.log
+*.generated.md

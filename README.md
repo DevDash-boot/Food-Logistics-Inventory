@@ -88,6 +88,29 @@ CI: GitHub Actions
 알림: Discord Webhook (DISCORD_WEBHOOK_URL)
 ```
 
+## 로컬 실행
+
+### H2 기본 실행
+
+```powershell
+.\gradlew.bat bootRun
+```
+
+### Docker + MySQL 실행
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
+
+실행 확인:
+
+```text
+http://localhost:8080/actuator/health
+```
+
+`.env`에는 로컬 비밀번호와 연동 정보를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
+
 ## 선택 기능: 문서 질의 RAG
 
 핵심 WMS가 완료된 후 여유가 있으면 Spring AI 기반의 낮은 수준의 RAG 기능을 추가할 수 있습니다.
