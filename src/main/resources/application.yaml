@@ -1,6 +1,10 @@
 spring:
   application:
     name: food-logistics
+  # 기본 프로필(프로필 미지정)은 내장 H2 메모리 DB로 실행한다. 필요하면 환경 변수로 켠다.
+  h2:
+    console:
+      enabled: false
 
 springdoc:
   api-docs:
