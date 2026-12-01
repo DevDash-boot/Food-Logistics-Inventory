@@ -1,3 +1,9 @@
 spring:
   application:
     name: food-logistics
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
