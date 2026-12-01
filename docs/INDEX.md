@@ -96,6 +96,23 @@ docs:
   - 중복 할당
   - 중복 확정
 
+- path: docs/wiki-draft/구독-결제.md
+  title: 구독·결제·포트원 테스트 결제와 구독 상태 접근 제한
+  summary: WMS 월 구독 수익 구조의 포함·제외 범위, 조직 단위 구독과 포트원 빌링키 정기결제, 엔터티·상태 전이, 해지·환불·갱신 실패 처리, 웹훅 멱등성과 서버 검증 규칙, 구독 상태에 따른 업무 API 차단, 테스트 시나리오를 정리한다
+  keywords:
+  - 구독
+  - 결제
+  - 포트원
+  - PortOne
+  - 토스페이먼츠
+  - 간편결제
+  - 빌링키
+  - 정기결제
+  - 환불
+  - 해지
+  - 웹훅
+  - 플랜
+
 - path: docs/wiki-draft/작업-분배.md
   title: 작업 분배·A/B/C/D 담당 이슈와 코드 경계, 충돌 최소화 규칙
   summary: 파트별 주담당·협업 이슈 번호, 작업량 균형 기준, 패키지 경계(inbound·inventory·outbound·returnquality·common), 브랜치 규칙, PR 충돌 최소화와 PR 담당 기준, 인수인계 방법을 정리한다

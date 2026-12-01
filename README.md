@@ -41,12 +41,14 @@ flowchart TD
 - 출고 요청·피킹·출고 검수·출고 확정
 - 반품 검수·재입고·격리·폐기
 - 재고 실사·조정·감사 로그
+- 구독 플랜·월 정기결제·해지·환불 (포트원 테스트 결제)
 - Docker·CI/CD·AWS 개발 환경 배포
 
 ### 제외
 
 - 소셜 로그인
 - 메일 발송
+- 실제 결제(포트원 운영 채널)
 - 외부 배송 시스템 연동
 - 자동화 물류 설비 연동
 - 다중 서버 간 실시간 재고 동기화
@@ -64,8 +66,8 @@ flowchart TD
 |---|---|
 | A | 입고·검수·격리·반송·적치 |
 | B | 상품·창고·보관 위치·LOT·재고·실사 |
-| C | 출고 요청·FEFO·피킹·출고 확정 |
-| D | 반품·품질 판정·재입고·폐기 |
+| C | 출고 요청·FEFO·피킹·출고 확정, 사용자·관리자 |
+| D | 반품·품질 판정·재입고·폐기, 구독·결제 |
 
 ## 문서
 
@@ -77,6 +79,7 @@ flowchart TD
 - [API 명세](docs/wiki-draft/API-명세.md)
 - [작업 분배](docs/wiki-draft/작업-분배.md)
 - [기능 목록](docs/wiki-draft/기능-목록.md)
+- [구독·결제](docs/wiki-draft/구독-결제.md)
 - [팀 작업 규칙](docs/wiki-draft/팀-작업-규칙.md)
 - [트러블슈팅](docs/wiki-draft/트러블슈팅.md)
 - [12월 개발 일정](docs/wiki-draft/개발-일정.md)
@@ -111,7 +114,7 @@ docker compose up --build
 http://localhost:8080/actuator/health
 ```
 
-`.env`에는 로컬 비밀번호와 연동 정보를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
+`.env`에는 로컬 비밀번호와 연동 정보(포트원 테스트 채널 키 포함)를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
 
 ## 선택 기능: 문서 질의 RAG
 

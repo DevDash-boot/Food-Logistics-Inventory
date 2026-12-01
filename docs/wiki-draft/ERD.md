@@ -13,6 +13,13 @@
 ```mermaid
 erDiagram
   User ||--o{ AuditLog : records
+  Organization ||--o{ User : employs
+  Organization ||--o{ Subscription : subscribes
+  Organization ||--o{ BillingKey : registers
+  SubscriptionPlan ||--o{ Subscription : defines
+  BillingKey ||--o{ Subscription : pays
+  Subscription ||--o{ Payment : charges
+  Payment ||--o{ PaymentWebhookEvent : notified
   Role ||--o{ UserRole : grants
   User ||--o{ UserRole : has
   Supplier ||--o{ InboundOrder : requests
@@ -50,8 +57,55 @@ erDiagram
 
   User {
     bigint id PK
+    bigint organization_id FK
     string name
     string status
+  }
+  Organization {
+    bigint id PK
+    string name
+    string status
+  }
+  SubscriptionPlan {
+    bigint id PK
+    string code UK
+    string name
+    decimal monthly_price
+    string status
+  }
+  Subscription {
+    bigint id PK
+    bigint organization_id FK
+    bigint plan_id FK
+    bigint billing_key_id FK
+    string status
+    datetime current_period_start
+    datetime current_period_end
+    datetime next_billing_at
+    int retry_count
+  }
+  BillingKey {
+    bigint id PK
+    bigint organization_id FK
+    string portone_billing_key
+    string method_label
+    string status
+  }
+  Payment {
+    bigint id PK
+    bigint subscription_id FK
+    string payment_id UK
+    decimal amount
+    decimal refunded_amount
+    string status
+    datetime paid_at
+  }
+  PaymentWebhookEvent {
+    bigint id PK
+    string event_id UK
+    string event_type
+    string payment_id
+    datetime processed_at
   }
   Role {
     bigint id PK
@@ -247,4 +301,6 @@ erDiagram
 - `PutawayTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`, `CANCELLED`
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
+- `Subscription`: `PENDING`, `ACTIVE`, `PAST_DUE`, `CANCEL_SCHEDULED`, `CANCELLED`
+- `Payment`: `READY`, `PAID`, `FAILED`, `PARTIAL_REFUNDED`, `REFUNDED`
 - `InventoryTransaction.type`: `RECEIPT`, `PUTAWAY`, `ALLOCATION`, `RELEASE`, `SHIPMENT`, `RETURN`, `ADJUSTMENT`, `DISPOSAL`, `TRANSFER`

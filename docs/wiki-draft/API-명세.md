@@ -8,6 +8,7 @@
 - 성공 응답은 HTTP 상태 코드와 자원 정보를 반환한다.
 - 검증 실패는 `400`, 권한 부족은 `403`, 대상 없음은 `404`, 상태·재고 충돌은 `409`를 사용한다.
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
+- 개발 중에는 Swagger UI(`/swagger-ui.html`)로 API를 확인한다. 도입은 C 담당(#69)이며, 도입 전까지는 curl·HTTP 클라이언트를 사용한다.
 
 ## 기준 응답 형식
 
@@ -25,11 +26,16 @@
 
 | Method | Path | 설명 |
 |---|---|---|
+| POST | `/api/organizations` | 조직 가입과 최초 조직 관리자 생성(인증 제외) |
+| POST | `/api/auth/login` | 로그인(인증 제외) |
+| POST | `/api/auth/logout` | 로그아웃 |
 | GET | `/api/users/me` | 현재 사용자와 역할 조회 |
-| GET | `/api/users` | 관리자용 사용자 목록 |
+| GET | `/api/users` | 관리자용 사용자 목록(같은 조직만) |
+| POST | `/api/users` | 관리자가 사용자 계정 생성 |
+| PATCH | `/api/users/{id}/status` | 관리자가 사용자 활성·비활성 전환 |
 | PATCH | `/api/users/{id}/roles` | 사용자 역할 변경 |
 
-소셜 로그인과 이메일 인증은 제공하지 않는다. 내부 인증 방식은 팀 결정에 따라 최소한으로 구현한다.
+소셜 로그인과 이메일 인증은 제공하지 않는다. 내부 인증 방식(세션 또는 토큰)은 팀 결정에 따라 최소한으로 구현한다. 사용자·역할 변경은 `ORG_ADMIN`만 할 수 있고, 모든 조회·변경은 사용자의 조직 범위로 제한한다. 역할별 권한은 [기능 목록](기능-목록.md) 14장을 따른다.
 
 ### 기준정보
 
@@ -109,6 +115,25 @@
 | POST | `/api/returns/{id}/quarantine` | 품질 보류·격리 |
 | POST | `/api/returns/{id}/dispose` | 폐기 처리 |
 
+### 구독·결제
+
+조직 관리자 역할만 구독 신청·해지·환불을 할 수 있다. 상세 규칙은 [구독·결제](구독-결제.md)를 참고한다.
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/api/subscription-plans` | 구독 플랜 목록 |
+| POST | `/api/subscriptions` | 구독 신청과 첫 결제(플랜 ID·빌링키 전달) |
+| GET | `/api/subscriptions/current` | 현재 조직의 구독 상태 조회 |
+| POST | `/api/subscriptions/{id}/cancel` | 구독 해지 요청(기간 종료 시 해지) |
+| POST | `/api/subscriptions/{id}/resume` | 해지 예정 구독 철회 |
+| GET | `/api/payments` | 결제·환불 내역 조회 |
+| POST | `/api/payments/{id}/refund` | 결제 환불 |
+| POST | `/api/payments/webhook` | 포트원 웹훅 수신(서명 검증, 로그인 인증 제외) |
+
+- 구독이 유효하지 않으면 업무 변경 API는 `403`과 에러 코드 `SUBSCRIPTION_REQUIRED`를 반환한다.
+- 환불 불가·금액 초과·이미 환불된 결제는 `409`를 반환한다.
+- 결제 금액 불일치와 서명 검증 실패는 `400`을 반환한다.
+
 ### 운영·감사
 
 | Method | Path | 설명 |
@@ -122,3 +147,6 @@
 - `POST /api/outbound-orders/{id}/allocate`는 LOT 가용 수량을 잠근 뒤 할당한다.
 - `POST /api/outbound-orders/{id}/confirm`은 중복 확정을 거부한다.
 - 출고·입고·적치·조정이 실패하면 상태와 수량 변경이 함께 롤백되어야 한다.
+- `POST /api/subscriptions`와 `POST /api/payments/{id}/refund`는 같은 `payment_id`를 한 번만 처리한다.
+- `POST /api/payments/webhook`은 `event_id`로 중복 이벤트를 거부한다.
+- 갱신 결제 스케줄러가 중복 실행되어도 같은 구독의 같은 기간에는 결제를 한 번만 성공시킨다.
