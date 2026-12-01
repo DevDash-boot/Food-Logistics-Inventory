@@ -116,6 +116,52 @@ http://localhost:8080/actuator/health
 
 `.env`에는 로컬 비밀번호와 연동 정보(포트원 테스트 채널 키 포함)를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
 
+## API 확인: Swagger UI
+
+화면 없이 브라우저에서 API를 확인하고 호출해 볼 수 있습니다. springdoc-openapi를 사용하며 **`local` 프로필에서만** 열립니다. 기본 설정과 `docker` 프로필, 운영 환경에서는 Swagger UI와 `/v3/api-docs`가 꺼져 있고 접근할 수 없습니다.
+
+### 처음 한 번만
+
+1. 최신 브랜치를 받은 뒤 Gradle을 동기화합니다. (springdoc 의존성이 추가되었습니다.)
+2. 로컬 MySQL을 Docker로 실행합니다.
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d mysql
+```
+
+`3306` 포트를 이미 다른 MySQL이 쓰고 있다면 `.env`에서 `MYSQL_PORT=3307`처럼 바꾸고, 아래 3번의 접속 URL 포트도 같은 값으로 맞춥니다. `.env`는 커밋하지 않습니다.
+
+### 앱 실행 (IntelliJ)
+
+1. 실행 구성(Edit Configurations)(디버그 옆의 세로 점3개 > 편집)의 **Spring profiles** 칸에 `local`을 입력합니다. 
+2. 기본 포트(3306)가 아니라면 **환경 변수** 칸에 접속 URL을 추가합니다. (포트 3307 예시)
+
+```text
+SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/food_logistics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+```
+
+3. 앱을 실행하고 로그에 `The following 1 profile is active: "local"`이 보이는지 확인합니다.
+
+터미널에서 실행하려면 다음과 같이 합니다.
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = "local"; .\gradlew.bat bootRun
+```
+
+### 접속 주소
+
+| 용도 | 주소 |
+|---|---|
+| Swagger UI | http://localhost:8080/swagger-ui/index.html (`/swagger-ui.html`도 리다이렉트됨) |
+| OpenAPI 문서(JSON) | http://localhost:8080/v3/api-docs |
+
+### 참고
+
+- 컨트롤러가 없으면 `No operations defined in spec!`이 보이는 것이 정상입니다. 새 API는 설정 변경 없이 자동으로 목록에 나타납니다.
+- 문서에는 비밀번호·토큰·포트원 키 같은 민감 정보를 예시로 넣지 않습니다.
+- 인증이 필요한 API 시험 설정은 인증 기능(#66) 완료 후 추가합니다.
+
 ## 선택 기능: 문서 질의 RAG
 
 핵심 WMS가 완료된 후 여유가 있으면 Spring AI 기반의 낮은 수준의 RAG 기능을 추가할 수 있습니다.
