@@ -68,11 +68,11 @@ gh issue list --state all --search "<핵심 키워드>" --limit 10
 
 | 종류 | 라벨 |
 |------|------|
-| bug | `bug` |
-| feat | `enhancement` |
-| refactor | `enhancement` |
-| docs | `documentation` |
-| chore | 붙이지 않음 |
+| bug | `버그` |
+| feat | `기능` |
+| refactor | `기능` |
+| docs | `문서` |
+| chore | `인프라` (CI·Docker·배포 작업일 때), 그 밖은 붙이지 않음 |
 
 목록에 없는 라벨이 필요하면 `gh label create`를 바로 실행하지 말고 먼저 사용자에게 묻는다.
 
@@ -149,7 +149,7 @@ gh issue list --state all --search "<핵심 키워드>" --limit 10
    ```bash
    gh issue create \
      --title "[feat] 게시글 목록 페이징 조회 API" \
-     --label "enhancement" \
+     --label "기능" \
      --body-file - <<'EOF'
    ## 배경
    ...

@@ -120,7 +120,7 @@ diff를 읽고 다음을 판단한다. 필요하면 변경된 파일을 Read로 
 ### 꼬리말
 
 - 사용자가 이슈 번호를 주었으면 `Refs: #12` 또는 `Closes: #12`.
-- Claude가 커밋을 만들었다는 표시(Co-Authored-By)는 시스템이 안내하는 attribution 규칙을 따른다.
+- AI 도구 공동 작성자 표기(Co-Authored-By 등)나 자동 생성 문구는 넣지 않는다.
 
 ### 예시
 

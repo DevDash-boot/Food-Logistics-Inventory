@@ -47,10 +47,10 @@ allowed-tools: Bash(git status:*), Bash(git branch:*), Bash(git switch:*), Bash(
 
 | 근거 | 종류 |
 |------|------|
-| 제목 `[feat]` 또는 라벨 `enhancement` | `feat` |
-| 제목 `[bug]` 또는 라벨 `bug` | `fix` |
+| 제목 `[feat]` 또는 라벨 `기능` | `feat` |
+| 제목 `[bug]` 또는 라벨 `버그` | `fix` |
 | 제목 `[refactor]` | `refactor` |
-| 제목 `[docs]` 또는 라벨 `documentation` | `docs` |
+| 제목 `[docs]` 또는 라벨 `문서` | `docs` |
 | 그 밖 | 내용을 보고 판단, 애매하면 `chore` |
 
 ## 1단계: 상태 확인
