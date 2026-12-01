@@ -1,0 +1,165 @@
+# INDEX
+
+> 프로젝트 문서 목록이다. AI 에이전트는 문서가 필요한 질문을 받으면 이 파일부터 읽고, 맞는 문서만 연다.
+> 요약은 문서를 고르는 용도이므로 답변은 반드시 원문 문서를 열어 확인한 뒤 한다.
+>
+> - `docs/` 아래 문서를 추가·이름 변경·삭제하면 같은 PR에서 이 파일도 고친다. CI가 누락을 검사한다.
+> - 요약에는 날짜·PR 번호처럼 시간이 지나면 틀려지는 내용을 쓰지 않고, 문서가 다루는 범위만 쓴다.
+> - 팀 공통 규칙의 원본은 저장소 루트의 `AGENTS.md`, 실행 방법은 `README.md`다.
+
+```yaml
+docs:
+- path: docs/wiki-draft/프로젝트-개요.md
+  title: 프로젝트 개요·목적과 구현 범위, 핵심 업무 흐름
+  summary: 식품 물류센터 WMS의 목적, MVP 범위(2D 화면·백엔드 API, 3D는 확장), 입고부터 출고·반품까지의 핵심 흐름도와 주요 일정을 정리한다
+  keywords:
+  - 프로젝트 개요
+  - 목적
+  - 범위
+  - MVP
+  - 핵심 흐름
+  - 입고
+  - 출고
+  - 반품
+  - Three.js
+  - 3D
+
+- path: docs/wiki-draft/기능-목록.md
+  title: 기능 목록·기능별 상태 흐름과 핵심 규칙, 주요 엔터티
+  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 권한·감사, 공통 API, 인프라, RAG, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
+  keywords:
+  - 기능 목록
+  - 상태 흐름
+  - 핵심 규칙
+  - 입고 검수
+  - 격리
+  - 반송
+  - 적치
+  - LOT
+  - 유통기한
+  - 재고 이동
+  - 실사
+  - 재고 조정
+  - FEFO
+  - 할당
+  - 피킹
+  - 출고 확정
+  - 반품
+  - 재입고
+  - 폐기
+  - 제외 기능
+
+- path: docs/wiki-draft/도메인-모델.md
+  title: 도메인 모델·파트별 기준 엔터티와 핵심 재고 정책
+  summary: 입고·재고·출고·반품·공통 영역별 엔터티 이름 목록과 FEFO, 만료 상품 출고 금지, 할당·가용 수량 분리, 거래 이력 추적 정책을 짧게 정리한다
+  keywords:
+  - 도메인 모델
+  - 엔터티 목록
+  - InventoryLot
+  - InventoryBalance
+  - InventoryTransaction
+  - Allocation
+  - 가용 수량
+  - 할당 수량
+  - 만료 LOT
+
+- path: docs/wiki-draft/ERD.md
+  title: ERD·엔터티 관계도와 컬럼, 상태값 기준
+  summary: 재고 설계 원칙(상품·LOT·위치 단위 추적, 가용·할당·격리 수량 분리), Mermaid ERD와 엔터티별 필드, 입고·적치·출고·반품 등의 상태값 기준을 정리한다
+  keywords:
+  - ERD
+  - 테이블
+  - 컬럼
+  - 관계
+  - 스키마
+  - Mermaid
+  - 상태값
+  - enum
+  - 엔터티 필드
+
+- path: docs/wiki-draft/API-명세.md
+  title: API 명세·공통 응답·에러 형식과 엔드포인트 목록
+  summary: Base path와 상태 코드 규칙, 성공 응답 {data, message, timestamp}과 에러 응답 {code, message, timestamp, errors} 형식, 공통 에러 코드표, 파트별 REST 엔드포인트, 할당·확정의 동시성 기준을 정리한다
+  keywords:
+  - API
+  - 엔드포인트
+  - REST
+  - 응답 형식
+  - ApiResponse
+  - 에러 응답
+  - ErrorResponse
+  - 에러 코드
+  - BusinessException
+  - 상태 코드
+  - 페이징
+  - 동시성
+  - 중복 할당
+  - 중복 확정
+
+- path: docs/wiki-draft/작업-분배.md
+  title: 작업 분배·A/B/C/D 담당 이슈와 코드 경계, 충돌 최소화 규칙
+  summary: 파트별 주담당·협업 이슈 번호, 작업량 균형 기준, 패키지 경계(inbound·inventory·outbound·returnquality·common), 브랜치 규칙, PR 충돌 최소화와 PR 담당 기준, 인수인계 방법을 정리한다
+  keywords:
+  - 작업 분배
+  - 역할
+  - 담당
+  - 누가 뭘
+  - 이슈 번호
+  - 파트
+  - 패키지 경계
+  - 충돌
+  - 공통 파일
+  - 인수인계
+
+- path: docs/wiki-draft/팀-작업-규칙.md
+  title: 팀 작업 규칙·GitHub 흐름과 Issue 구성, Daily Report 양식
+  summary: Issue부터 Merge까지의 GitHub 작업 흐름, Issue에 반드시 넣을 항목(엔터티·기능·테스트·브랜치·작업 원칙), 매일 남기는 Daily Report 댓글 양식을 정리한다
+  keywords:
+  - 팀 규칙
+  - GitHub 흐름
+  - Issue 작성
+  - Project 카드
+  - 브랜치 예시
+  - PR
+  - Daily Report
+  - 데일리
+  - 댓글 양식
+
+- path: docs/wiki-draft/개발-일정.md
+  title: 개발 일정·주차별 작업과 담당, 산출물
+  summary: 킥오프부터 기반 구축, 입고·재고, FEFO·출고, 반품·권한·프론트엔드·배포, 안정화·발표까지 날짜별 작업과 담당 파트, 산출물, 3D 확장 목표를 표로 정리한다
+  keywords:
+  - 일정
+  - 스케줄
+  - 마감
+  - 주차
+  - 날짜별 작업
+  - 발표
+  - 배포
+  - 산출물
+
+- path: docs/wiki-draft/트러블슈팅.md
+  title: 트러블슈팅 기록 규칙·문제 기록 순서
+  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙을 정리한다
+  keywords:
+  - 트러블슈팅
+  - 오류 기록
+  - 장애
+  - 원인 분석
+  - 재발 방지
+  - 로그
+
+- path: docs/wiki-draft/AI-RAG-문서질의.md
+  title: 선택 기능 RAG·Spring AI 기반 WMS 문서 질의
+  summary: 핵심 기능 완료 후 진행하는 문서 질의 RAG의 포함·제외 범위, 권장 구조, 엔터티·DTO, API, 답변 원칙, 모델·환경 정책, 테스트와 완료·보류 조건을 정리한다
+  keywords:
+  - RAG
+  - Spring AI
+  - 문서 질의
+  - 챗봇
+  - VectorStore
+  - ChatClient
+  - 임베딩
+  - assistant
+  - 선택 기능
+```

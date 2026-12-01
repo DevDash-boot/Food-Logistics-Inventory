@@ -69,6 +69,8 @@ flowchart TD
 
 ## 문서
 
+전체 문서 목록과 문서별 요약·키워드는 [docs/INDEX.md](docs/INDEX.md)에 있습니다. 자주 보는 문서는 아래와 같습니다.
+
 - [프로젝트 개요](docs/wiki-draft/프로젝트-개요.md)
 - [도메인 모델](docs/wiki-draft/도메인-모델.md)
 - [ERD](docs/wiki-draft/ERD.md)

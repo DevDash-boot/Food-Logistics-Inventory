@@ -103,7 +103,6 @@ Closes #<번호>
 ## 남은 작업 (선택)
 - 이슈 체크리스트 중 이 PR에서 하지 않은 항목
 
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
 ### 작성 규칙
@@ -119,7 +118,7 @@ Closes #<번호>
 
 ### 라벨
 
-연결된 이슈의 라벨을 그대로 붙인다. 이슈가 없으면 제목의 type으로 정한다 (`feat`/`refactor` → `enhancement`, `fix` → `bug`, `docs` → `documentation`). 저장소에 있는 라벨만 쓴다.
+연결된 이슈의 라벨을 그대로 붙인다. 이슈가 없으면 제목의 type으로 정한다 (`feat`/`refactor` → `기능`, `fix` → `버그`, `docs` → `문서`, `ci`·`build` → `인프라`). 저장소에 있는 라벨만 쓴다.
 
 ## 5단계: 확인 후 생성
 
@@ -141,7 +140,7 @@ Closes #<번호>
    gh pr create \
      --base main \
      --title "feat(config): 기본 JPA 설정" \
-     --label "enhancement" \
+     --label "기능" \
      --body-file - <<'EOF'
    ## 개요
    ...
