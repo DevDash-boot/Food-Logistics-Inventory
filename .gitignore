@@ -55,3 +55,8 @@ mysql-data/
 
 ### Generated reports ###
 test-results/
+
+### AI agent local config ###
+CLAUDE.md
+.claude/
+.mcp.json
