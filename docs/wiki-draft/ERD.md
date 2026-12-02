@@ -16,6 +16,7 @@ erDiagram
   Organization ||--o{ User : employs
   Organization ||--o{ Subscription : subscribes
   Organization ||--o{ BillingKey : registers
+  Organization ||--o{ AuditLog : scopes
   SubscriptionPlan ||--o{ Subscription : defines
   BillingKey ||--o{ Subscription : pays
   Subscription ||--o{ Payment : charges
@@ -58,6 +59,8 @@ erDiagram
   User {
     bigint id PK
     bigint organization_id FK
+    string login_id UK
+    string password_hash
     string name
     string status
   }
@@ -109,11 +112,22 @@ erDiagram
   }
   Role {
     bigint id PK
-    string name UK
+    string code UK
+    string name
   }
   UserRole {
     bigint user_id FK
     bigint role_id FK
+  }
+  AuditLog {
+    bigint id PK
+    bigint organization_id FK
+    bigint user_id FK
+    string action
+    string target_type
+    bigint target_id
+    string change_summary
+    datetime created_at
   }
   Supplier {
     bigint id PK
@@ -296,6 +310,10 @@ erDiagram
 ```
 
 ## 상태값 기준
+
+- `Organization`: `ACTIVE`, `INACTIVE`
+- `User`: `ACTIVE`, `INACTIVE`
+- `Role.code`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
 
 - `InboundOrder`: `REQUESTED`, `INSPECTING`, `PASSED`, `FAILED`, `PUTAWAY_PENDING`, `COMPLETED`, `CANCELLED`
 - `PutawayTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`, `CANCELLED`
