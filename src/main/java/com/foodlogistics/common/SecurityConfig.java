@@ -23,9 +23,13 @@ public class SecurityConfig {
     @Bean
     @Order(2)
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-        http.authorizeHttpRequests(auth -> auth
-                .requestMatchers("/actuator/health").permitAll()
-                .anyRequest().authenticated());
+        // TODO(#66): 로그인 기능이 완료되면 아래 임시 설정을 제거하고 인증을 다시 적용한다.
+        //  - 임시: 모든 요청 허용 (다른 파트가 로그인 없이 API를 개발·확인할 수 있게 한다)
+        //  - 임시: CSRF 비활성화 (허용 상태에서 POST·PATCH가 403으로 막히는 것을 피한다. 세션 로그인 도입 시 정책을 다시 정한다)
+        //  - 복원: requestMatchers("/actuator/health").permitAll() + anyRequest().authenticated()
+        //  - 운영(AWS) 배포 전에 반드시 제거한다.
+        http.csrf(csrf -> csrf.disable())
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         return http.build();
     }
 }
