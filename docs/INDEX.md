@@ -65,7 +65,7 @@ docs:
 
 - path: docs/wiki-draft/ERD.md
   title: ERD·엔터티 관계도와 컬럼, 상태값 기준
-  summary: 재고 설계 원칙(상품·LOT·위치 단위 추적, 가용·할당·격리 수량 분리), Mermaid ERD와 엔터티별 필드, 입고·적치·출고·반품 등의 상태값 기준을 정리한다
+  summary: 재고 설계 원칙(상품·LOT·위치 단위 추적, 가용·할당·격리 수량 분리, 조직 단위 데이터 분리), Mermaid ERD와 엔터티별 필드, 입고·적치·출고·반품 등의 상태값 기준을 정리한다
   keywords:
   - ERD
   - 테이블
@@ -76,6 +76,8 @@ docs:
   - 상태값
   - enum
   - 엔터티 필드
+  - 조직 범위
+  - organization_id
 
 - path: docs/wiki-draft/API-명세.md
   title: API 명세·공통 응답·에러 형식과 엔드포인트 목록
@@ -130,7 +132,7 @@ docs:
 
 - path: docs/wiki-draft/팀-작업-규칙.md
   title: 팀 작업 규칙·GitHub 흐름과 Issue 구성, Daily Report 양식
-  summary: Issue부터 Merge까지의 GitHub 작업 흐름, Issue에 반드시 넣을 항목(엔터티·기능·테스트·브랜치·작업 원칙), 매일 남기는 Daily Report 댓글 양식을 정리한다
+  summary: 파트별 담당 범위, Issue부터 Merge까지의 GitHub 작업 흐름, Issue에 반드시 넣을 항목(엔터티·기능·테스트·브랜치·작업 원칙), 매일 남기는 Daily Report 댓글 양식을 정리한다
   keywords:
   - 팀 규칙
   - GitHub 흐름

@@ -66,8 +66,8 @@ flowchart TD
 |---|---|
 | A | 입고·검수·격리·반송·적치, 사용자·관리자 |
 | B | 상품·창고·보관 위치·LOT·재고·실사 |
-| C | 출고 요청·FEFO·피킹·출고 확정 |
-| D | 반품·품질 판정·재입고·폐기, 구독·결제 |
+| C | 출고 요청·FEFO·피킹·출고 확정, 공통 응답·예외 처리, Docker·CI/CD, 권한 검사(#13 협업) |
+| D | 반품·품질 판정·재입고·폐기, 감사 로그(#13), 구독·결제 |
 
 ## 문서
 
@@ -89,7 +89,7 @@ flowchart TD
 ```text
 로컬: Docker Compose + Spring Boot + MySQL
 CI: GitHub Actions
-배포: AWS 개발 환경
+배포: AWS 개발 환경 (RDS·S3는 팀 논의 후 결정하는 선택 항목)
 알림: Discord Webhook (DISCORD_WEBHOOK_URL)
 ```
 
