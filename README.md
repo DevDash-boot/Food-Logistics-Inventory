@@ -89,7 +89,7 @@ flowchart TD
 ```text
 로컬: Docker Compose + Spring Boot + MySQL
 CI: GitHub Actions
-배포: AWS 개발 환경
+배포: AWS 개발 환경 (RDS·S3는 팀 논의 후 결정하는 선택 항목)
 알림: Discord Webhook (DISCORD_WEBHOOK_URL)
 ```
 
