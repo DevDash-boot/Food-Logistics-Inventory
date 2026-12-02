@@ -89,7 +89,7 @@ docs:
   - 에러 응답
   - ErrorResponse
   - 에러 코드
-  - BusinessException
+  - ApiException
   - 상태 코드
   - 페이징
   - 동시성
