@@ -1,4 +1,4 @@
-package com.foodlogistics.common;
+package com.foodlogistics.common.exception;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
