@@ -1,0 +1,25 @@
+package com.foodlogistics.common.exception;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+
+@Getter
+@RequiredArgsConstructor
+public enum ErrorCode {
+    VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),  // 400
+    INVALID_REQUEST(HttpStatus.BAD_REQUEST, "잘못된 요청입니다."),  // 400
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),   // 401
+    FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),   // 403
+    SUBSCRIPTION_REQUIRED(HttpStatus.FORBIDDEN, "구독이 유효하지 않습니다."), // 403
+    NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),  // 404
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."), // 405
+    CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."), // 409
+    INVALID_STATE(HttpStatus.CONFLICT, "현재 상태에서 허용되지 않습니다."),   // 409
+    DUPLICATE_REQUEST(HttpStatus.CONFLICT, "중복 요청입니다."),    // 409
+    INSUFFICIENT_STOCK(HttpStatus.CONFLICT, "가용 재고가 부족합니다."),   // 409
+    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다. 관리자에게 문의하세요."); // 500
+
+    private final HttpStatus status;
+    private final String message;
+}

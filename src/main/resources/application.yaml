@@ -5,6 +5,7 @@ spring:
   h2:
     console:
       enabled: false
+  jackson.time-zone: Asia/Seoul
 
 springdoc:
   api-docs:
