@@ -74,7 +74,7 @@
 | 400 | `VALIDATION_FAILED` | 필수 값 누락, 형식·범위 오류, 잘못된 페이징·정렬 값 |
 | 400 | `INVALID_REQUEST` | JSON 파싱 실패, 파라미터 타입 불일치, 지원하지 않는 요청 형식 |
 | 401 | `UNAUTHORIZED` | 로그인하지 않았거나 세션이 만료됨 |
-| 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없거나 다른 조직의 자원에 접근함 |
+| 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
@@ -97,8 +97,8 @@
 | 본문 없는 성공(선택) | `204 No Content`. 쓰지 않아도 되며, 본문이 필요하면 `200`에 `data: null`을 쓴다 |
 | 요청 값 검증 실패 | `400` |
 | 로그인 필요 | `401` |
-| 권한·구독·조직 범위 위반 | `403` |
-| 대상 없음 | `404` |
+| 역할 권한·구독 위반 | `403` |
+| 대상 없음 또는 다른 조직의 자원 | `404`(존재 여부를 숨긴다) |
 | 상태·재고·중복 충돌 | `409` |
 | 서버 내부 오류 | `500` |
 
@@ -132,6 +132,7 @@
 | POST | `/api/warehouses` | 물류센터 등록 |
 | GET | `/api/warehouses/{id}/locations` | 보관 위치 목록 |
 | POST | `/api/warehouses/{id}/locations` | 보관 위치 등록 |
+| GET | `/api/storage-locations` | 창고·보관 유형·사용 여부로 보관 위치 검색(#29) |
 
 ### 입고·검수
 
@@ -142,7 +143,8 @@
 | GET | `/api/inbound-orders/{id}` | 입고 요청 상세 |
 | POST | `/api/inbound-orders/{id}/inspection` | 입고 검수 결과 등록 |
 | POST | `/api/inbound-orders/{id}/confirm` | 입고 확정 및 LOT 생성 |
-| POST | `/api/inbound-orders/{id}/reject` | 불합격 격리·반송 처리 |
+| POST | `/api/inbound-orders/{id}/reject` | 불합격 수량 격리(`QualityHold` 생성) |
+| POST | `/api/inbound-orders/{id}/return-to-supplier` | 격리된 불합격 수량 거래처 반송 확정 |
 
 ### 적치
 
@@ -158,10 +160,10 @@
 
 | Method | Path | 설명 |
 |---|---|---|
-| GET | `/api/inventory` | 상품·LOT·위치별 재고 조회 |
+| GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED`로 격리 재고 조회) |
+| GET | `/api/inventory/locations/{locationId}` | 특정 위치의 LOT별 재고 조회(#29) |
 | GET | `/api/inventory/expiring` | 유통기한 임박 재고 조회 |
 | GET | `/api/inventory/lots/{lotNumber}` | LOT 상세 재고 조회 |
-| POST | `/api/inventory/transfers` | 재고 위치 이동 |
 | GET | `/api/inventory/movements` | 재고 이동 이력 조회 |
 | POST | `/api/inventory/movements` | 위치 이동 요청 |
 | POST | `/api/inventory/movements/{id}/complete` | 위치 이동 완료 |
