@@ -166,6 +166,21 @@ docs:
   - 재발 방지
   - 로그
 
+- path: docs/wiki-draft/로컬-개발-환경.md
+  title: 로컬 개발 환경·Docker MySQL과 앱 실행 방법
+  summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 자주 막히는 상황을 정리한다
+  keywords:
+  - 로컬 실행
+  - 개발 환경
+  - Docker
+  - docker compose
+  - MySQL
+  - .env
+  - 포트
+  - 3307
+  - local 프로필
+  - Swagger UI
+
 - path: docs/wiki-draft/AI-RAG-문서질의.md
   title: 선택 기능 RAG·Spring AI 기반 WMS 문서 질의
   summary: 핵심 기능 완료 후 진행하는 문서 질의 RAG의 포함·제외 범위, 권장 구조, 엔터티·DTO, API, 답변 원칙, 모델·환경 정책, 테스트와 완료·보류 조건을 정리한다
