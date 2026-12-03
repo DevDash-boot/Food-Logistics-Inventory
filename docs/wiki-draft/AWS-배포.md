@@ -1,0 +1,286 @@
+# AWS 배포 — GitHub Actions·ECR·EC2와 롤백 절차
+
+개발 서버는 **GitHub Actions가 이미지를 만들어 ECR에 올리고, EC2가 그 이미지를 받아 Docker Compose로 실행**하는 구조다. 워크플로 원본은 `.github/workflows/ci.yml`이다. 로컬 실행은 [로컬 개발 환경](로컬-개발-환경.md)을 따른다.
+
+## 전체 흐름
+
+```mermaid
+flowchart LR
+    PR[PR 생성·커밋 push] --> T[test job<br/>gradlew build]
+    M[main 머지 또는 수동 실행] --> T2[test job] --> D[deploy job]
+    D --> E1[ECR 로그인]
+    E1 --> E2[이미지 빌드<br/>태그 = 커밋 SHA<br/>GHA 캐시 사용]
+    E2 --> E3[ECR push]
+    E3 --> S[EC2 SSH 접속]
+    S --> S1[.env APP_TAG 변경]
+    S1 --> S2[docker compose pull·up]
+    S2 --> H{/api/health<br/>2분 안에 200?}
+    H -- 예 --> OK[배포 성공<br/>오래된 이미지 정리]
+    H -- 아니오 --> RB[이전 태그로 롤백<br/>job 실패]
+```
+
+| 이벤트 | test | deploy |
+|---|---|---|
+| main 대상 PR 생성·커밋 push | 실행 | 건너뜀 |
+| main push(머지) | 실행 | 실행 |
+| 수동 실행(`workflow_dispatch`) | 실행 | 실행(선택한 브랜치 코드로 배포) |
+
+deploy는 저장소 변수 `DEPLOY_ENABLED`가 `true`일 때만 실행된다. 변수가 없거나 `false`이면 test만 돌고 deploy는 건너뛴다(skipped). EC2를 중지해 둘 때 끄고, 다시 켤 때 `true`로 바꾼다. `Settings → Secrets and variables → Actions → Variables`에서 바꾸거나 아래 명령을 쓴다.
+
+```powershell
+gh variable set DEPLOY_ENABLED --body false
+gh variable set DEPLOY_ENABLED --body true
+```
+
+- 테스트는 H2로 실행되므로 CI에 MySQL이 필요 없다.
+- deploy는 `concurrency`로 한 번에 하나씩만 실행된다.
+- 이미지 빌드는 GitHub Actions 캐시를 사용한다. `build.gradle`이 그대로면 의존성 다운로드 레이어를 재사용해 Maven 저장소 요청 제한(429)을 피한다.
+
+## 문서에 나오는 값과 주인
+
+AWS 리소스(ECR·EC2·IAM)는 모두 **팀장 AWS 계정 하나**에 있다. 팀원 개인 AWS 계정은 쓰지 않는다. 문서의 `<...>`는 아래 값으로 바꿔 읽는다.
+
+| 자리표시자 | 누구의 값 | 어디서 확인 | 누가 쓰나 |
+|---|---|---|---|
+| `<계정ID>` | 팀장 AWS 계정의 12자리 ID | AWS 콘솔 오른쪽 위 계정 메뉴, ECR 저장소 URI 앞자리, EC2에서 `aws sts get-caller-identity --query Account --output text` | EC2 `compose.yaml`의 `image:`, ECR 로그인 명령. `ci.yml`에는 넣지 않는다 |
+| `<리전>` | 팀 공통 | `ap-southeast-2` 고정 | 모든 AWS 명령 |
+| `<EC2_IP>` | 팀장 계정의 개발 서버 EC2 퍼블릭 IP(탄력적 IP) | EC2 콘솔 인스턴스 상세, 서버에서 `curl -s http://checkip.amazonaws.com` | 팀장이 팀원에게 공유. GitHub Secret `EC2_HOST`와 같은 값 |
+| `<서버용 비밀번호>`, `<서버용 root 비밀번호>` | 개발 서버 MySQL 비밀번호. 팀장이 정한다 | EC2 `~/app/.env`에만 있다 | 서버 관리자. 문서·채팅·저장소에 적지 않는다 |
+| `<공개키 한 줄>` | **각 팀원 본인**의 공개키 | 팀원 PC에서 `Get-Content $HOME\.ssh\food-logistics-ec2.pub` | 팀원이 팀장에게 보내고, 팀장이 EC2에 등록 |
+| `<팀원 이름>` | 그 공개키를 보낸 팀원 | 팀장이 붙이는 메모 | 나중에 그 줄을 찾아 지우는 용도 |
+| `<돌아갈_커밋SHA>` | 팀 공통(저장소 커밋) | Actions 성공 run의 커밋, ECR 이미지 태그 목록 | 수동 롤백하는 사람 |
+| `<테스트브랜치>` | 롤백을 검증하는 사람이 만든 브랜치 | 본인이 정한 이름 | 롤백 검증하는 사람 |
+
+| 비밀 값 | 누구의 값 | 보관 위치 |
+|---|---|---|
+| AWS 액세스 키·비밀 액세스 키 | 팀장 계정에 만든 GitHub 배포용 IAM 사용자 | GitHub Secrets만 |
+| EC2 키 페어 `.pem` | 팀장 계정의 EC2 키 페어. 팀장만 가진다 | 팀장 PC, GitHub Secret `EC2_SSH_KEY` |
+| 팀원 개인키(`food-logistics-ec2`, 확장자 없음) | 각 팀원 | 그 팀원 PC에만. 누구에게도 보내지 않는다 |
+
+## GitHub Secrets
+
+`Settings → Secrets and variables → Actions → Secrets`에 등록한다. 값은 문서·이슈·PR에 적지 않는다.
+
+| 이름 | 값 |
+|---|---|
+| `AWS_ACCESS_KEY_ID` | ECR push용 IAM 사용자 액세스 키 |
+| `AWS_SECRET_ACCESS_KEY` | 위 사용자의 비밀 액세스 키 |
+| `EC2_HOST` | EC2 퍼블릭 IP(탄력적 IP를 쓰면 바뀌지 않음) |
+| `EC2_SSH_KEY` | EC2 키 페어 `.pem` 파일 내용 전체 |
+
+ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR 로그인 단계 출력에서 자동으로 받으므로 저장소에 적지 않는다.
+
+## AWS 준비
+
+| 대상 | 설정 |
+|---|---|
+| ECR | 리전 `ap-southeast-2`, 저장소 `food-logistics-server` |
+| IAM 사용자(GitHub용) | ECR push 권한(예: `AmazonEC2ContainerRegistryPowerUser`) |
+| EC2 IAM 역할 | ECR pull 권한(예: `AmazonEC2ContainerRegistryReadOnly`). 콘솔 `작업 → 보안 → IAM 역할 수정`에서 연결 |
+| 보안 그룹 인바운드 | 22(SSH, GitHub 러너 IP가 고정되지 않음), 8080(API). MySQL 3306은 열지 않는다 |
+
+탄력적 IP를 연결하면 `EC2_HOST`만 새 IP로 바꾸면 된다. 서버 안의 설정은 다시 할 필요가 없다. 연결하지 않은 탄력적 IP도 요금이 나오므로 인스턴스를 지우면 함께 릴리스한다.
+
+## EC2 준비 (처음 한 번)
+
+모든 명령은 EC2에 `ubuntu` 사용자로 SSH 접속해서 실행한다. `sudo su`로 root가 된 상태에서 만들면 `/root/app`에 생겨 배포가 실패한다.
+
+1. Docker와 compose 플러그인을 Docker 공식 apt 저장소로 설치한다(`docker-ce`, `docker-compose-plugin`). `aws` CLI도 필요하다.
+2. `ubuntu` 사용자를 docker 그룹에 넣고 다시 접속한다. 배포 스크립트는 `sudo` 없이 `docker`를 실행한다.
+
+   ```bash
+   sudo usermod -aG docker ubuntu
+   ```
+
+3. ECR 로그인을 확인한다. `Login Succeeded`가 나오면 EC2 IAM 역할이 정상이다.
+
+   ```bash
+   aws ecr get-login-password --region ap-southeast-2 \
+     | docker login --username AWS --password-stdin <계정ID>.dkr.ecr.ap-southeast-2.amazonaws.com
+   ```
+
+4. `~/app/compose.yaml`을 만든다. 서비스 이름 `my-server`는 `ci.yml`의 `docker compose pull my-server`와 같아야 한다.
+
+   ```yaml
+   services:
+     my-server:
+       image: <계정ID>.dkr.ecr.ap-southeast-2.amazonaws.com/food-logistics-server:${APP_TAG}
+       restart: unless-stopped
+       environment:
+         SPRING_PROFILES_ACTIVE: docker
+         SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+         SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
+         SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+       depends_on:
+         mysql:
+           condition: service_healthy
+       ports:
+         - "8080:8080"
+
+     mysql:
+       image: mysql:8.4
+       restart: unless-stopped
+       environment:
+         MYSQL_DATABASE: ${MYSQL_DATABASE}
+         MYSQL_USER: ${MYSQL_USER}
+         MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+         MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+       volumes:
+         - mysql_data:/var/lib/mysql
+       healthcheck:
+         test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+         interval: 5s
+         timeout: 5s
+         retries: 20
+
+   volumes:
+     mysql_data:
+   ```
+
+5. `~/app/.env`를 만들고 `chmod 600 .env`로 권한을 좁힌다. `APP_TAG=` 줄이 반드시 있어야 한다. 배포 스크립트가 이 줄의 값만 바꾼다.
+
+   ```
+   APP_TAG=latest
+   MYSQL_DATABASE=food_logistics
+   MYSQL_USER=food_user
+   MYSQL_PASSWORD=<서버용 비밀번호>
+   MYSQL_ROOT_PASSWORD=<서버용 root 비밀번호>
+   ```
+
+6. 확인 후 MySQL만 먼저 띄운다. 앱은 첫 배포 때 실행된다.
+
+   ```bash
+   cd ~/app
+   docker compose config | grep image
+   docker compose up -d mysql
+   ```
+
+7. 메모리 1GB 인스턴스라면 2GB swap을 추가한다. MySQL과 Spring을 함께 실행하면 메모리가 부족할 수 있다.
+
+## 배포 실행
+
+- **자동**: PR이 main에 머지되면 deploy가 실행된다.
+- **수동**: GitHub `Actions → ci → Run workflow`에서 브랜치를 고르거나, 로컬에서 실행한다.
+
+  ```powershell
+  gh workflow run ci.yml --ref main
+  gh run watch
+  ```
+
+  main이 아닌 브랜치를 배포하면 main에 없는 코드가 서버에 올라간다. 다음 main 배포 때 덮어써진다.
+
+## 배포 확인
+
+```bash
+# 외부(브라우저)
+http://<EC2_IP>:8080/api/health
+
+# EC2 안
+cd ~/app && docker compose ps
+docker compose logs --tail 100 my-server
+```
+
+정상 응답은 `{"data":{"status":"UP"},"message":"성공","timestamp":"..."}`이다. 배포 job의 헬스체크는 EC2 안(`localhost`)에서 하므로, 외부에서만 안 열리면 보안 그룹 8080 포트를 확인한다.
+
+## 팀원 접속 방법
+
+### API 사용
+
+`http://<EC2_IP>:8080`을 팀 안에서만 공유한다. 보안 그룹에서 8080이 열려 있어 브라우저·Postman으로 바로 호출할 수 있다.
+
+- 로그인(#66)·권한 검사(#13)가 끝나기 전까지 `SecurityConfig`는 모든 요청을 허용한다. 주소를 아는 사람은 누구나 데이터를 바꿀 수 있으므로 외부에 공개하지 않는다.
+- 서버는 `docker` 프로필이라 Swagger UI가 열리지 않는다. API 목록은 로컬 Swagger나 [API 명세](API-명세.md)를 본다.
+
+### SSH 접속 (팀원별 키 등록)
+
+`.pem` 파일은 공유하지 않는다. 키가 새면 서버 전체가 노출되고, 한 사람만 막을 수 없으며, 같은 키를 쓰는 GitHub Actions 배포(`EC2_SSH_KEY`)까지 바꿔야 한다. 대신 팀원마다 자기 키를 등록한다.
+
+1. 팀원이 자기 PC에서 키를 만든다.
+
+   ```powershell
+   ssh-keygen -t ed25519 -f $HOME\.ssh\food-logistics-ec2
+   ```
+
+2. 팀원은 공개키 파일(`food-logistics-ec2.pub`)의 내용 한 줄만 서버 관리자에게 보낸다. 확장자가 없는 개인키는 절대 보내지 않는다.
+3. 서버 관리자가 EC2에서 공개키를 추가한다. 줄 끝 주석으로 누구 키인지 남긴다.
+
+   ```bash
+   echo "<공개키 한 줄> <팀원 이름>" >> ~/.ssh/authorized_keys
+   ```
+
+4. 팀원이 자기 키로 접속한다.
+
+   ```powershell
+   ssh -i $HOME\.ssh\food-logistics-ec2 ubuntu@<EC2_IP>
+   ```
+
+5. 팀원이 빠지면 `~/.ssh/authorized_keys`에서 그 줄만 지운다. 첫 줄(EC2 키 페어)은 지우지 않는다. 지우면 GitHub Actions 배포가 실패한다.
+
+키 없이 AWS 콘솔에서 접속하려면 Session Manager를 쓸 수 있다. 팀원 IAM 사용자와 EC2 역할에 SSM 권한(`AmazonSSMManagedInstanceCore`)을 붙여야 하므로 필요할 때 따로 설정한다.
+
+### 서버에서 지킬 것
+
+- 모두 `ubuntu` 사용자를 함께 쓴다. `~/app/compose.yaml`·`.env`를 바꾸면 다음 배포에 바로 반영되므로 바꾸기 전에 팀에 알린다.
+- `.env`의 `APP_TAG`는 배포 스크립트가 관리한다. 롤백 외에는 손으로 바꾸지 않는다.
+- `docker compose down -v`는 MySQL 데이터 볼륨까지 지운다. 개발 서버 데이터가 모두 사라지므로 쓰지 않는다.
+- MySQL 3306은 외부에 열지 않는다. DB는 서버 안에서 확인한다.
+
+  ```bash
+  cd ~/app
+  docker compose exec mysql mysql -u food_user -p food_logistics
+  ```
+
+- 앱 로그는 `docker compose logs --tail 100 -f my-server`로 본다.
+
+## 롤백 절차
+
+### 자동 롤백
+
+배포 스크립트는 바꾸기 전 `APP_TAG`를 기억해 둔다. 새 버전이 2분 안에 `/api/health` 200을 주지 않으면 이전 태그로 되돌려 다시 띄우고 job을 실패로 표시한다. Actions 로그에 `헬스체크 실패, 이전 태그(...)로 롤백`이 남는다.
+
+### 수동 롤백 (헬스체크는 통과했지만 기능에 문제가 있을 때)
+
+1. **이전 성공 run 재실행(권장)**: `Actions → ci`에서 문제가 없던 시점의 성공한 run을 열고 `Re-run all jobs`를 누른다. 그 run의 커밋으로 다시 배포된다.
+2. **EC2에서 직접 태그 변경**: GitHub을 쓸 수 없을 때 사용한다.
+
+   ```bash
+   cd ~/app
+   aws ecr describe-images --repository-name food-logistics-server --region ap-southeast-2 \
+     --query 'reverse(sort_by(imageDetails,&imagePushedAt))[*].[imageTags[0],imagePushedAt]' --output table
+   sed -i "s/^APP_TAG=.*/APP_TAG=<돌아갈_커밋SHA>/" .env
+   docker compose up -d
+   curl -s http://localhost:8080/api/health
+   ```
+
+   서버에 그 이미지가 없으면 `up -d`가 ECR에서 받는다. ECR 로그인이 만료되었으면 EC2 준비 3번의 로그인을 먼저 한다.
+
+3. 서버만 되돌린 상태이므로, 문제 커밋을 `git revert`한 PR을 머지해 main도 되돌린다. 그렇지 않으면 다음 배포에서 다시 올라간다.
+
+### 롤백 검증 방법
+
+main을 건드리지 않고 수동 실행으로 확인한다.
+
+1. 테스트용 브랜치에서 `application-docker.yaml`의 `server.port`를 `9999`처럼 바꿔 push한다. 앱은 뜨지만 8080에서 응답하지 않는다.
+2. `gh workflow run ci.yml --ref <테스트브랜치>`로 배포한다.
+3. job이 실패하고 로그에 롤백이 찍히는지, EC2 `.env`의 `APP_TAG`가 이전 값인지, `/api/health`가 계속 `UP`인지 확인한다.
+4. 테스트 브랜치는 머지하지 않고 지운다.
+
+### 한계
+
+- DB 스키마는 되돌리지 않는다. `ddl-auto: update`로 추가된 컬럼은 롤백 후에도 남는다. 컬럼 이름 변경·삭제는 롤백으로 복구되지 않는다.
+- 롤백 가능한 범위는 ECR에 남아 있는 태그까지다. ECR 수명 주기 정책을 걸면 그 보관 개수 안에서만 되돌릴 수 있다.
+- 첫 배포에서 실패하면 되돌아갈 이전 이미지가 없다.
+
+## 자주 막히는 상황
+
+| 증상 | 원인과 조치 |
+|---|---|
+| 이미지 빌드에서 `Received status code 429 from server: Too Many Requests` | Maven 저장소 요청 제한. 실패한 job을 다시 실행한다. 캐시가 쌓이면 거의 발생하지 않는다 |
+| EC2에서 ECR 로그인 `400 Bad Request` | 레지스트리 주소의 계정 ID가 실제와 다름(예시 숫자 사용 등). `aws sts get-caller-identity --query Account --output text`로 확인 |
+| ECR 로그인 `Unable to locate credentials`·`AccessDenied` | EC2에 IAM 역할이 없거나 ECR 읽기 권한이 없음 |
+| 배포 단계 `cd: /home/ubuntu/app: No such file or directory` | `~/app`이 없거나 다른 사용자(root)·다른 서버에 만듦. `ubuntu` 사용자로 다시 만들고 `EC2_HOST`가 그 서버 IP인지 확인 |
+| `permission denied while trying to connect to the Docker daemon` | `ubuntu`가 docker 그룹에 없음. EC2 준비 2번 후 다시 접속 |
+| 외부에서 `/api/health` 연결 거부 | 앱 컨테이너가 없거나(배포 전) 보안 그룹 8080이 닫힘 |
+| 인증 도입 후 배포마다 롤백 | `/api/health`가 인증에 막힘. `SecurityConfig`에서 허용 경로로 둔다 |
+
+자세한 기록은 [트러블슈팅](트러블슈팅.md)에 남긴다.
