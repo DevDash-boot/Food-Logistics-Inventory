@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.List;
 
 /// LoginUser는  DB에 저장하는게 아닌 스프링 시큐리티의 인증 | 인가에 사용하므로 @Entity 안함.
+/// spring security에 연결하기 위해 적합한 UserDetails , UserDetailService 사용.
 public class LoginUser implements UserDetails , CredentialsContainer {
     private Long userId;
     private Long organizationId;
@@ -38,13 +39,14 @@ public class LoginUser implements UserDetails , CredentialsContainer {
 
 
     @Override
-    public Collection<? extends GrantedAuthority> getAuthorities() {return List.of();}
+    public Collection<? extends GrantedAuthority> getAuthorities() {return authority;}
 
     @Override
     public @Nullable String getPassword() {return password;}
 
+    // 스프링 시큐리티가 로그인 확인할때 사용할 로그인 식별자(username).
     @Override
-    public String getUsername() {return "";}
+    public String getUsername() {return loginId;}
 
     @Override
     public boolean isAccountNonExpired() {return true;}
@@ -59,5 +61,5 @@ public class LoginUser implements UserDetails , CredentialsContainer {
     public boolean isEnabled() {return this.status == UserStatus.ACTIVE;}
 
     @Override
-    public void eraseCredentials() {}
+    public void eraseCredentials() {this.password = null;}
 }
