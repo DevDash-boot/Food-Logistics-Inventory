@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]  # main에 머지(push): 테스트 → 이미지 → 배포
+  workflow_dispatch:   # 수동 실행 허용 (Actions 탭 버튼, gh CLI)
 env:
   AWS_REGION: ap-southeast-2  # ECR·EC2 리전
   IMAGE_NAME: food-logistics-server  # ECR 저장소 이름
@@ -32,10 +33,10 @@ jobs:
           chmod +x gradlew
           ./gradlew build --no-daemon
 
-  # B) main push일 때만: 이미지 만들어 ECR에 올리고 EC2에 배포
+  # B) main push 또는 수동 실행일 때: 이미지 만들어 ECR에 올리고 EC2에 배포
   deploy:
     needs: test  # 테스트가 통과해야 실행
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest  # 어디서 : Github가 빌려주는 리눅스 컴퓨터
     # 배포가 겹치지 않게 한 번에 하나씩 (진행 중인 배포는 취소하지 않음)
     concurrency:
@@ -57,15 +58,21 @@ jobs:
       - name: ECR 로그인
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
-      # 4) 멀티 스테이지로 빌드, 커밋 번호를 태그로 push
+      # 4) 캐시를 쓸 수 있는 빌더(buildx) 준비
+      - name: Buildx 준비
+        uses: docker/setup-buildx-action@v4
+      # 5) 멀티 스테이지로 빌드, 커밋 번호를 태그로 push
+      #    레이어를 GitHub Actions 캐시에 저장해 build.gradle이 그대로면
+      #    의존성 다운로드(./gradlew dependencies)를 건너뜀 → Maven 429 방지, 빌드 시간 단축
       - name: 이미지 만들고 올리기
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}  # 계정 ID 하드코딩 불필요
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          docker build -t $ECR_REGISTRY/$IMAGE_NAME:$IMAGE_TAG .
-          docker push $ECR_REGISTRY/$IMAGE_NAME:$IMAGE_TAG
-      # 5) EC2에 SSH로 들어가 태그를 바꾸고 다시 띄우기
+        uses: docker/build-push-action@v7
+        with:
+          context: .  # 체크아웃한 파일로 빌드 (.dockerignore 적용)
+          push: true
+          tags: ${{ steps.login-ecr.outputs.registry }}/${{ env.IMAGE_NAME }}:${{ github.sha }}  # 계정 ID 하드코딩 불필요
+          cache-from: type=gha
+          cache-to: type=gha,mode=max  # max: builder 단계(의존성) 레이어까지 저장
+      # 6) EC2에 SSH로 들어가 태그를 바꾸고 다시 띄우기
       - name: EC2에 배포
         uses: appleboy/ssh-action@v1
         with:
