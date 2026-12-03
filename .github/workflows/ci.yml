@@ -1,0 +1,107 @@
+name: ci  # 워크플로 이름
+# 언제 실행할지
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]  # main에 머지(push): 테스트 → 이미지 → 배포
+env:
+  AWS_REGION: ap-southeast-2  # ECR·EC2 리전
+  IMAGE_NAME: food-logistics-server  # ECR 저장소 이름
+# 워크플로가 GitHub에 요구하는 최소 권한 (코드 읽기만)
+permissions:
+  contents: read
+# 할 일 묶음
+jobs:
+  # A) PR·push 모두: 빌드와 테스트 (테스트는 H2로 돌아서 DB 불필요)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v6
+      - name: JDK 21 설치
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Gradle 의존성 캐시 → 두 번째 실행부터 빨라짐
+      - name: Gradle 준비
+        uses: gradle/actions/setup-gradle@v5
+      - name: 빌드·테스트
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+
+  # B) main push일 때만: 이미지 만들어 ECR에 올리고 EC2에 배포
+  deploy:
+    needs: test  # 테스트가 통과해야 실행
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest  # 어디서 : Github가 빌려주는 리눅스 컴퓨터
+    # 배포가 겹치지 않게 한 번에 하나씩 (진행 중인 배포는 취소하지 않음)
+    concurrency:
+      group: deploy-main
+      cancel-in-progress: false
+    steps:  # 무엇을
+      # 1) 저장소 코드를 러너로 받기
+      - name: 코드 받기
+        uses: actions/checkout@v6
+      # 2) Secrets의 키로 AWS 로그인
+      - name: AWS 로그인
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      # 3) docker가 ECR에 push 할 수 있게 로그인
+      # id를 붙이면 결과(outputs.registry = <계정ID>.dkr.ecr.<리전>.amazonaws.com)를 아래에서 쓸 수 있음
+      - name: ECR 로그인
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      # 4) 멀티 스테이지로 빌드, 커밋 번호를 태그로 push
+      - name: 이미지 만들고 올리기
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}  # 계정 ID 하드코딩 불필요
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/$IMAGE_NAME:$IMAGE_TAG .
+          docker push $ECR_REGISTRY/$IMAGE_NAME:$IMAGE_TAG
+      # 5) EC2에 SSH로 들어가 태그를 바꾸고 다시 띄우기
+      - name: EC2에 배포
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}  # EC2 퍼블릭 IP (탄력적 IP가 없으면 재시작마다 바뀜)
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}  # .pem 파일 내용 전체
+          # script: 아래는 러너가 아니라 EC2 안에서 실행됨
+          script: |
+            # 중간 명령이 하나라도 실패하면 바로 멈추고 단계를 실패로 표시
+            set -e
+            # compose.yaml과 .env를 둔 폴더로 이동
+            cd ~/app
+            # 롤백용으로 지금 돌고 있는 태그를 기억
+            PREV_TAG=$(grep '^APP_TAG=' .env | cut -d= -f2)
+            # .env의 APP_TAG= 줄을 찾아 값을 이번 커밋 번호로 바꿈
+            sed -i "s/^APP_TAG=.*/APP_TAG=${{ github.sha }}/" .env
+            # EC2의 IAM 역할로 ECR 로그인 (끝의 \ = 다음 줄로 이어짐)
+            aws ecr get-login-password --region ${{ env.AWS_REGION }} \
+              | docker login --username AWS \
+                --password-stdin ${{ steps.login-ecr.outputs.registry }}
+            # 새 태그의 앱 이미지만 받기
+            docker compose pull my-server
+            # 바뀐 my-server만 다시 만듦 (MySQL·Redis·데이터는 그대로)
+            docker compose up -d
+            # 헬스체크: 5초 간격 최대 24번(약 2분) 확인
+            for i in $(seq 1 24); do
+              if curl -fs http://localhost:8080/api/health > /dev/null; then
+                echo "배포 성공: ${{ github.sha }}"
+                # 3일 지난 안 쓰는 이미지 정리 (디스크 확보)
+                docker image prune -af --filter "until=72h"
+                exit 0
+              fi
+              sleep 5
+            done
+            # 헬스체크 실패 → 이전 태그로 롤백하고 단계를 실패로 표시
+            echo "헬스체크 실패, 이전 태그($PREV_TAG)로 롤백"
+            sed -i "s/^APP_TAG=.*/APP_TAG=$PREV_TAG/" .env
+            docker compose up -d
+            exit 1
