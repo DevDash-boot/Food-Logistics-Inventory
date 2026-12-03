@@ -25,6 +25,13 @@ flowchart LR
 | main push(머지) | 실행 | 실행 |
 | 수동 실행(`workflow_dispatch`) | 실행 | 실행(선택한 브랜치 코드로 배포) |
 
+deploy는 저장소 변수 `DEPLOY_ENABLED`가 `true`일 때만 실행된다. 변수가 없거나 `false`이면 test만 돌고 deploy는 건너뛴다(skipped). EC2를 중지해 둘 때 끄고, 다시 켤 때 `true`로 바꾼다. `Settings → Secrets and variables → Actions → Variables`에서 바꾸거나 아래 명령을 쓴다.
+
+```powershell
+gh variable set DEPLOY_ENABLED --body false
+gh variable set DEPLOY_ENABLED --body true
+```
+
 - 테스트는 H2로 실행되므로 CI에 MySQL이 필요 없다.
 - deploy는 `concurrency`로 한 번에 하나씩만 실행된다.
 - 이미지 빌드는 GitHub Actions 캐시를 사용한다. `build.gradle`이 그대로면 의존성 다운로드 레이어를 재사용해 Maven 저장소 요청 제한(429)을 피한다.
