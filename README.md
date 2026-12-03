@@ -85,6 +85,7 @@ flowchart TD
 - [기능 목록](docs/wiki-draft/기능-목록.md)
 - [구독·결제](docs/wiki-draft/구독-결제.md)
 - [팀 작업 규칙](docs/wiki-draft/팀-작업-규칙.md)
+- [AWS 배포](docs/wiki-draft/AWS-배포.md)
 - [트러블슈팅](docs/wiki-draft/트러블슈팅.md)
 - [12월 개발 일정](docs/wiki-draft/개발-일정.md)
 

@@ -216,7 +216,7 @@ docs:
 
 - path: docs/wiki-draft/트러블슈팅.md
   title: 트러블슈팅 기록 규칙·문제 기록 순서
-  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙을 정리한다
+  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·ECR 로그인·EC2 폴더 누락 기록을 정리한다
   keywords:
   - 트러블슈팅
   - 오류 기록
@@ -239,6 +239,23 @@ docs:
   - 3307
   - local 프로필
   - Swagger UI
+
+- path: docs/wiki-draft/AWS-배포.md
+  title: AWS 배포·GitHub Actions CI/CD와 ECR·EC2 배포, 롤백 절차
+  summary: test·deploy job이 언제 실행되는지, 필요한 GitHub Secrets와 AWS(ECR·IAM·보안 그룹) 준비, EC2의 Docker·compose.yaml·.env 구성, 자동·수동 배포 실행과 /api/health 확인, 자동·수동 롤백과 검증 방법, 한계, 자주 막히는 상황을 정리한다
+  keywords:
+  - 배포
+  - AWS
+  - EC2
+  - ECR
+  - CI/CD
+  - GitHub Actions
+  - ci.yml
+  - Secrets
+  - 롤백
+  - 헬스체크
+  - workflow_dispatch
+  - compose.yaml
 
 - path: docs/wiki-draft/AI-RAG-문서질의.md
   title: 선택 기능 RAG·Spring AI 기반 WMS 문서 질의
