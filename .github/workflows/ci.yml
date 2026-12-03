@@ -36,8 +36,7 @@ jobs:
   # B) main push 또는 수동 실행일 때: 이미지 만들어 ECR에 올리고 EC2에 배포
   deploy:
     needs: test  # 테스트가 통과해야 실행
-    # todo 나중에 아래 주석으로 변경하기
-    # if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # 저장소 변수 DEPLOY_ENABLED=true일 때만 배포 (EC2를 꺼 둘 때는 없거나 false)
     if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest  # 어디서 : Github가 빌려주는 리눅스 컴퓨터
     # 배포가 겹치지 않게 한 번에 하나씩 (진행 중인 배포는 취소하지 않음)
