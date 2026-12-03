@@ -242,7 +242,7 @@ docs:
 
 - path: docs/wiki-draft/AWS-배포.md
   title: AWS 배포·GitHub Actions CI/CD와 ECR·EC2 배포, 롤백 절차
-  summary: test·deploy job이 언제 실행되는지, 필요한 GitHub Secrets와 AWS(ECR·IAM·보안 그룹) 준비, EC2의 Docker·compose.yaml·.env 구성, 자동·수동 배포 실행과 /api/health 확인, 팀원 API 사용과 SSH 키 등록·서버 사용 규칙, 자동·수동 롤백과 검증 방법, 한계, 자주 막히는 상황을 정리한다
+  summary: test·deploy job이 언제 실행되는지, 문서의 계정 ID·EC2 IP·공개키 등 값이 누구 것이고 어디서 확인하는지, 필요한 GitHub Secrets와 AWS(ECR·IAM·보안 그룹) 준비, EC2의 Docker·compose.yaml·.env 구성, 자동·수동 배포 실행과 /api/health 확인, 팀원 API 사용과 SSH 키 등록·서버 사용 규칙, 자동·수동 롤백과 검증 방법, 한계, 자주 막히는 상황을 정리한다
   keywords:
   - 배포
   - AWS
@@ -259,6 +259,7 @@ docs:
   - 팀원 접속
   - SSH
   - authorized_keys
+  - 계정 ID
 
 - path: docs/wiki-draft/AI-RAG-문서질의.md
   title: 선택 기능 RAG·Spring AI 기반 WMS 문서 질의

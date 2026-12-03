@@ -29,6 +29,27 @@ flowchart LR
 - deploy는 `concurrency`로 한 번에 하나씩만 실행된다.
 - 이미지 빌드는 GitHub Actions 캐시를 사용한다. `build.gradle`이 그대로면 의존성 다운로드 레이어를 재사용해 Maven 저장소 요청 제한(429)을 피한다.
 
+## 문서에 나오는 값과 주인
+
+AWS 리소스(ECR·EC2·IAM)는 모두 **팀장 AWS 계정 하나**에 있다. 팀원 개인 AWS 계정은 쓰지 않는다. 문서의 `<...>`는 아래 값으로 바꿔 읽는다.
+
+| 자리표시자 | 누구의 값 | 어디서 확인 | 누가 쓰나 |
+|---|---|---|---|
+| `<계정ID>` | 팀장 AWS 계정의 12자리 ID | AWS 콘솔 오른쪽 위 계정 메뉴, ECR 저장소 URI 앞자리, EC2에서 `aws sts get-caller-identity --query Account --output text` | EC2 `compose.yaml`의 `image:`, ECR 로그인 명령. `ci.yml`에는 넣지 않는다 |
+| `<리전>` | 팀 공통 | `ap-southeast-2` 고정 | 모든 AWS 명령 |
+| `<EC2_IP>` | 팀장 계정의 개발 서버 EC2 퍼블릭 IP(탄력적 IP) | EC2 콘솔 인스턴스 상세, 서버에서 `curl -s http://checkip.amazonaws.com` | 팀장이 팀원에게 공유. GitHub Secret `EC2_HOST`와 같은 값 |
+| `<서버용 비밀번호>`, `<서버용 root 비밀번호>` | 개발 서버 MySQL 비밀번호. 팀장이 정한다 | EC2 `~/app/.env`에만 있다 | 서버 관리자. 문서·채팅·저장소에 적지 않는다 |
+| `<공개키 한 줄>` | **각 팀원 본인**의 공개키 | 팀원 PC에서 `Get-Content $HOME\.ssh\food-logistics-ec2.pub` | 팀원이 팀장에게 보내고, 팀장이 EC2에 등록 |
+| `<팀원 이름>` | 그 공개키를 보낸 팀원 | 팀장이 붙이는 메모 | 나중에 그 줄을 찾아 지우는 용도 |
+| `<돌아갈_커밋SHA>` | 팀 공통(저장소 커밋) | Actions 성공 run의 커밋, ECR 이미지 태그 목록 | 수동 롤백하는 사람 |
+| `<테스트브랜치>` | 롤백을 검증하는 사람이 만든 브랜치 | 본인이 정한 이름 | 롤백 검증하는 사람 |
+
+| 비밀 값 | 누구의 값 | 보관 위치 |
+|---|---|---|
+| AWS 액세스 키·비밀 액세스 키 | 팀장 계정에 만든 GitHub 배포용 IAM 사용자 | GitHub Secrets만 |
+| EC2 키 페어 `.pem` | 팀장 계정의 EC2 키 페어. 팀장만 가진다 | 팀장 PC, GitHub Secret `EC2_SSH_KEY` |
+| 팀원 개인키(`food-logistics-ec2`, 확장자 없음) | 각 팀원 | 그 팀원 PC에만. 누구에게도 보내지 않는다 |
+
 ## GitHub Secrets
 
 `Settings → Secrets and variables → Actions → Secrets`에 등록한다. 값은 문서·이슈·PR에 적지 않는다.
