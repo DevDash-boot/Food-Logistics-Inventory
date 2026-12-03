@@ -6,6 +6,11 @@ spring:
     console:
       enabled: false
   jackson.time-zone: Asia/Seoul
+  # 검증 메시지(Bean Validation 기본 문구)를 서버 OS 언어나 요청 Accept-Language와 관계없이 한국어로 고정한다.
+  # 고정하지 않으면 Docker·AWS(영어 기본) 환경이나 영어 브라우저에서 영어 메시지가 나간다.
+  web:
+    locale: ko_KR
+    locale-resolver: fixed
 
 springdoc:
   api-docs:
