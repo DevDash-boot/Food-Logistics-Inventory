@@ -154,6 +154,56 @@ docker compose logs --tail 100 my-server
 
 정상 응답은 `{"data":{"status":"UP"},"message":"성공","timestamp":"..."}`이다. 배포 job의 헬스체크는 EC2 안(`localhost`)에서 하므로, 외부에서만 안 열리면 보안 그룹 8080 포트를 확인한다.
 
+## 팀원 접속 방법
+
+### API 사용
+
+`http://<EC2_IP>:8080`을 팀 안에서만 공유한다. 보안 그룹에서 8080이 열려 있어 브라우저·Postman으로 바로 호출할 수 있다.
+
+- 로그인(#66)·권한 검사(#13)가 끝나기 전까지 `SecurityConfig`는 모든 요청을 허용한다. 주소를 아는 사람은 누구나 데이터를 바꿀 수 있으므로 외부에 공개하지 않는다.
+- 서버는 `docker` 프로필이라 Swagger UI가 열리지 않는다. API 목록은 로컬 Swagger나 [API 명세](API-명세.md)를 본다.
+
+### SSH 접속 (팀원별 키 등록)
+
+`.pem` 파일은 공유하지 않는다. 키가 새면 서버 전체가 노출되고, 한 사람만 막을 수 없으며, 같은 키를 쓰는 GitHub Actions 배포(`EC2_SSH_KEY`)까지 바꿔야 한다. 대신 팀원마다 자기 키를 등록한다.
+
+1. 팀원이 자기 PC에서 키를 만든다.
+
+   ```powershell
+   ssh-keygen -t ed25519 -f $HOME\.ssh\food-logistics-ec2
+   ```
+
+2. 팀원은 공개키 파일(`food-logistics-ec2.pub`)의 내용 한 줄만 서버 관리자에게 보낸다. 확장자가 없는 개인키는 절대 보내지 않는다.
+3. 서버 관리자가 EC2에서 공개키를 추가한다. 줄 끝 주석으로 누구 키인지 남긴다.
+
+   ```bash
+   echo "<공개키 한 줄> <팀원 이름>" >> ~/.ssh/authorized_keys
+   ```
+
+4. 팀원이 자기 키로 접속한다.
+
+   ```powershell
+   ssh -i $HOME\.ssh\food-logistics-ec2 ubuntu@<EC2_IP>
+   ```
+
+5. 팀원이 빠지면 `~/.ssh/authorized_keys`에서 그 줄만 지운다. 첫 줄(EC2 키 페어)은 지우지 않는다. 지우면 GitHub Actions 배포가 실패한다.
+
+키 없이 AWS 콘솔에서 접속하려면 Session Manager를 쓸 수 있다. 팀원 IAM 사용자와 EC2 역할에 SSM 권한(`AmazonSSMManagedInstanceCore`)을 붙여야 하므로 필요할 때 따로 설정한다.
+
+### 서버에서 지킬 것
+
+- 모두 `ubuntu` 사용자를 함께 쓴다. `~/app/compose.yaml`·`.env`를 바꾸면 다음 배포에 바로 반영되므로 바꾸기 전에 팀에 알린다.
+- `.env`의 `APP_TAG`는 배포 스크립트가 관리한다. 롤백 외에는 손으로 바꾸지 않는다.
+- `docker compose down -v`는 MySQL 데이터 볼륨까지 지운다. 개발 서버 데이터가 모두 사라지므로 쓰지 않는다.
+- MySQL 3306은 외부에 열지 않는다. DB는 서버 안에서 확인한다.
+
+  ```bash
+  cd ~/app
+  docker compose exec mysql mysql -u food_user -p food_logistics
+  ```
+
+- 앱 로그는 `docker compose logs --tail 100 -f my-server`로 본다.
+
 ## 롤백 절차
 
 ### 자동 롤백
