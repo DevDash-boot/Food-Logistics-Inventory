@@ -13,6 +13,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -23,8 +24,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Set;
@@ -115,12 +118,37 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void 지원하지_않는_Content_Type은_400_INVALID_REQUEST를_반환한다() throws Exception {
+    void 이름을_지정한_쿼리_파라미터_검증_실패는_지정한_이름을_field로_반환한다() throws Exception {
+        mockMvc.perform(get("/test/renamed-param").param("page_size", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("page_size"));
+    }
+
+    @Test
+    void 이름을_지정하지_않은_쿼리_파라미터_검증_실패는_파라미터_이름을_field로_반환한다() throws Exception {
+        mockMvc.perform(get("/test/param").param("size", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("size"));
+    }
+
+    // ---------- 406 / 415 ----------
+
+    @Test
+    void 지원하지_않는_Content_Type은_415_MEDIA_TYPE_NOT_SUPPORTED를_반환한다() throws Exception {
         mockMvc.perform(post("/test/validate")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("name"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("MEDIA_TYPE_NOT_SUPPORTED"))
+                .andExpect(jsonPath("$.errors").isEmpty());
+    }
+
+    // 본문은 클라이언트가 받지 않는 JSON이라 전달되지 않을 수 있어 상태 코드만 검증한다
+    @Test
+    void 만들_수_없는_응답_형식을_요청하면_500이_아니라_406을_반환한다() throws Exception {
+        mockMvc.perform(get("/test/ok").accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isNotAcceptable());
     }
 
     // ---------- 401 / 403 ----------
@@ -208,6 +236,37 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.message").value(ErrorCode.INSUFFICIENT_STOCK.getMessage()));
     }
 
+    // ---------- 전용 핸들러가 없는 Spring 표준 요청 오류 ----------
+
+    @Test
+    void 필수_헤더가_없으면_500이_아니라_400_INVALID_REQUEST를_반환한다() throws Exception {
+        mockMvc.perform(get("/test/header"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.errors").isEmpty());
+    }
+
+    @Test
+    void Spring이_404로_정한_예외는_404_NOT_FOUND를_반환한다() throws Exception {
+        mockMvc.perform(get("/test/status/404"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void 대응하는_코드가_없는_4xx는_400_INVALID_REQUEST로_반환한다() throws Exception {
+        mockMvc.perform(get("/test/status/413"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void Spring이_5xx로_정한_예외는_500_INTERNAL_SERVER_ERROR를_반환한다() throws Exception {
+        mockMvc.perform(get("/test/status/503"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+    }
+
     // ---------- 500 ----------
 
     @Test
@@ -240,6 +299,11 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/param")
         ResponseEntity<ApiResponse<Integer>> param(@RequestParam @Min(1) int size) {
             return ApiResponse.ok(size);
+        }
+
+        @GetMapping("/test/renamed-param")
+        ResponseEntity<ApiResponse<Integer>> renamedParam(@RequestParam("page_size") @Min(1) int pageSize) {
+            return ApiResponse.ok(pageSize);
         }
 
         @GetMapping("/test/items/{id}")
@@ -297,6 +361,16 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/blank-message")
         void blankMessage() {
             throw new ApiException(ErrorCode.INSUFFICIENT_STOCK, " ");
+        }
+
+        @GetMapping("/test/header")
+        ResponseEntity<ApiResponse<String>> header(@RequestHeader("X-Request-Id") String requestId) {
+            return ApiResponse.ok(requestId);
+        }
+
+        @GetMapping("/test/status/{code}")
+        void status(@PathVariable int code) {
+            throw new ResponseStatusException(HttpStatus.valueOf(code));
         }
 
         @GetMapping("/test/boom")

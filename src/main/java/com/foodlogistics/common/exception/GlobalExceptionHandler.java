@@ -3,18 +3,24 @@ package com.foodlogistics.common.exception;
 import com.foodlogistics.common.response.ErrorResponse;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.util.StringUtils;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -51,10 +57,39 @@ public class GlobalExceptionHandler {
                 .flatMap(result -> result.getResolvableErrors()
                         .stream()
                         .map(error -> new ErrorResponse.FieldErrorDetail(
-                                result.getMethodParameter().getParameterName(),
+                                requestParameterName(result.getMethodParameter()),
                                 error.getDefaultMessage())))
                 .toList();
         return ErrorResponse.fail(ErrorCode.VALIDATION_FAILED, errors);
+    }
+
+    // 400 - 컨트롤러 파라미터명 추출 (@RequestParam, @PathVariable 우선)
+    private static String requestParameterName(MethodParameter parameter) {
+        RequestParam requestParam = parameter.getParameterAnnotation(RequestParam.class);
+        if (requestParam != null) {
+            String name = firstNonBlank(requestParam.name(), requestParam.value());
+            if (name != null) {
+                return name;
+            }
+        }
+        PathVariable pathVariable = parameter.getParameterAnnotation(PathVariable.class);
+        if (pathVariable != null) {
+            String name = firstNonBlank(pathVariable.name(), pathVariable.value());
+            if (name != null) {
+                return name;
+            }
+        }
+        // Spring Boot Gradle 플러그인이 -parameters로 컴파일해 보통 null이 아니지만, 없을 때를 대비한다
+        String parameterName = parameter.getParameterName();
+        return parameterName != null ? parameterName : "arg" + parameter.getParameterIndex();
+    }
+
+    // 파라미터명 후보 중 비어 있지 않은 첫 번째 값 반환
+    private static String firstNonBlank(String first, String second) {
+        if (StringUtils.hasText(first)) {
+            return first;
+        }
+        return StringUtils.hasText(second) ? second : null;
     }
 
     // 400 - 서비스 등 컨트롤러 밖의 Bean Validation 제약 위반
@@ -87,10 +122,16 @@ public class GlobalExceptionHandler {
         return ErrorResponse.fail(ErrorCode.INVALID_REQUEST);
     }
 
-    // 400 - 지원하지 않는 요청 본문 형식 (Content-Type)
+    // 406 - 요청한 응답 형식(Accept)을 만들 수 없음. 예: Accept: application/xml
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ErrorResponse> exNotAcceptable(HttpMediaTypeNotAcceptableException e) {
+        return ErrorResponse.fail(ErrorCode.NOT_ACCEPTABLE);
+    }
+
+    // 415 - 지원하지 않는 요청 본문 형식 (Content-Type)
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ErrorResponse> exTypeNotSupported(HttpMediaTypeNotSupportedException e) {
-        return ErrorResponse.fail(ErrorCode.INVALID_REQUEST);
+        return ErrorResponse.fail(ErrorCode.MEDIA_TYPE_NOT_SUPPORTED);
     }
 
     // 401 - 로그인하지 않았거나 세션 만료
@@ -132,13 +173,30 @@ public class GlobalExceptionHandler {
     // 409 - 유니크 키 등 DB 무결성 제약 위반
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> exDataIntegrityViolation(DataIntegrityViolationException e) {
+        log.warn("DB 무결성 제약 위반: {}", e.getMostSpecificCause().getMessage());
         return ErrorResponse.fail(ErrorCode.CONFLICT);
     }
 
     // 500 - 위에서 처리하지 못한 모든 예외. 상세 원인은 로그에만 남긴다
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> exInternalServer(Exception e) {
+        if (e instanceof org.springframework.web.ErrorResponse springError
+                && springError.getStatusCode().is4xxClientError()) {
+            HttpStatusCode status = springError.getStatusCode();
+            log.warn("전용 핸들러가 없는 요청 오류 {}: {}", status.value(), e.getClass().getSimpleName());
+            return ErrorResponse.fail(toClientErrorCode(status));
+        }
         log.error("서버 내부 오류", e);
         return ErrorResponse.fail(ErrorCode.INTERNAL_SERVER_ERROR);
+    }
+
+    private static ErrorCode toClientErrorCode(HttpStatusCode status) {
+        return switch (status.value()) {
+            case 404 -> ErrorCode.NOT_FOUND;
+            case 405 -> ErrorCode.METHOD_NOT_ALLOWED;
+            case 406 -> ErrorCode.NOT_ACCEPTABLE;
+            case 415 -> ErrorCode.MEDIA_TYPE_NOT_SUPPORTED;
+            default -> ErrorCode.INVALID_REQUEST;
+        };
     }
 }
