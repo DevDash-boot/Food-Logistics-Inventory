@@ -1,8 +1,12 @@
 package com.foodlogistics.common.exception;
 
 import com.foodlogistics.common.response.ApiResponse;
+import jakarta.validation.Constraint;
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Payload;
 import jakarta.validation.Valid;
 import jakarta.validation.Validation;
 import jakarta.validation.constraints.Min;
@@ -30,11 +34,19 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.lang.reflect.Method;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -267,6 +279,63 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
     }
 
+    // ---------- 검증 오류의 field ----------
+
+    @Test
+    void 클래스_단위_검증_실패는_field가_null인_오류로_반환한다() throws Exception {
+        mockMvc.perform(post("/test/period")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2026-12-31\",\"to\":\"2026-12-01\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.errors[0].reason").value("시작일은 종료일보다 늦을 수 없습니다."));
+    }
+
+    @Test
+    void 서비스_메서드_검증의_field는_메서드와_파라미터_이름_없이_필드명만_반환한다() throws Exception {
+        mockMvc.perform(get("/test/service/create"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("name"));
+    }
+
+    @Test
+    void 서비스_메서드의_단순_파라미터_검증은_파라미터_이름을_field로_반환한다() throws Exception {
+        mockMvc.perform(get("/test/service/find"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("size"));
+    }
+
+    @Test
+    void 서비스_메서드의_목록_요소_검증은_목록_이름과_순번을_포함한_field를_반환한다() throws Exception {
+        mockMvc.perform(get("/test/service/create-all"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("items[0].name"));
+    }
+
+    // ---------- 화면 요청 ----------
+
+    @Test
+    void 화면_요청의_오류는_JSON_대신_상태_코드만_보내_에러_화면으로_넘긴다() throws Exception {
+        mockMvc.perform(get("/test/boom").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    void 없는_화면_주소는_404_상태로_에러_화면으로_넘긴다() throws Exception {
+        mockMvc.perform(get("/test/no-resource").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    void api_경로는_브라우저가_요청해도_JSON_에러_응답을_반환한다() throws Exception {
+        mockMvc.perform(get("/api/test/boom").accept(MediaType.TEXT_HTML, MediaType.APPLICATION_JSON))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+    }
+
     // ---------- 500 ----------
 
     @Test
@@ -373,12 +442,82 @@ class GlobalExceptionHandlerTest {
             throw new ResponseStatusException(HttpStatus.valueOf(code));
         }
 
-        @GetMapping("/test/boom")
+        @PostMapping("/test/period")
+        ResponseEntity<ApiResponse<Void>> period(@Valid @RequestBody PeriodRequest request) {
+            return ApiResponse.ok();
+        }
+
+        // 서비스 계층 메서드 검증(MethodValidationPostProcessor)이 만드는 ConstraintViolationException을 재현한다
+        @GetMapping("/test/service/create")
+        void serviceCreate() throws NoSuchMethodException {
+            throwMethodViolations("create", new Object[]{new TestRequest("")}, TestRequest.class);
+        }
+
+        @GetMapping("/test/service/find")
+        void serviceFind() throws NoSuchMethodException {
+            throwMethodViolations("find", new Object[]{0}, int.class);
+        }
+
+        @GetMapping("/test/service/create-all")
+        void serviceCreateAll() throws NoSuchMethodException {
+            throwMethodViolations("createAll", new Object[]{List.of(new TestRequest(""))}, List.class);
+        }
+
+        private static void throwMethodViolations(String methodName, Object[] args, Class<?>... parameterTypes)
+                throws NoSuchMethodException {
+            TestService service = new TestService();
+            Method method = TestService.class.getDeclaredMethod(methodName, parameterTypes);
+            Set<ConstraintViolation<TestService>> violations = Validation.buildDefaultValidatorFactory()
+                    .getValidator()
+                    .forExecutables()
+                    .validateParameters(service, method, args);
+            throw new ConstraintViolationException(violations);
+        }
+
+        @GetMapping({"/test/boom", "/api/test/boom"})
         void boom() {
             throw new IllegalStateException("내부 상세 메시지");
         }
     }
 
     record TestRequest(@NotBlank(message = "이름은 필수입니다.") String name) {
+    }
+
+    static class TestService {
+        void create(@Valid TestRequest request) {
+        }
+
+        void find(@Min(1) int size) {
+        }
+
+        void createAll(List<@Valid TestRequest> items) {
+        }
+    }
+
+    // 클래스 단위 검증 예시: 시작일이 종료일보다 늦으면 실패한다
+    @ValidPeriod
+    record PeriodRequest(LocalDate from, LocalDate to) {
+    }
+
+    @Target(ElementType.TYPE)
+    @Retention(RetentionPolicy.RUNTIME)
+    @Constraint(validatedBy = PeriodValidator.class)
+    @interface ValidPeriod {
+        String message() default "시작일은 종료일보다 늦을 수 없습니다.";
+
+        Class<?>[] groups() default {};
+
+        Class<? extends Payload>[] payload() default {};
+    }
+
+    // Hibernate Validator가 리플렉션으로 생성하므로 public 생성자가 필요하다
+    public static class PeriodValidator implements ConstraintValidator<ValidPeriod, PeriodRequest> {
+        public PeriodValidator() {
+        }
+
+        @Override
+        public boolean isValid(PeriodRequest value, ConstraintValidatorContext context) {
+            return value == null || value.from() == null || value.to() == null || !value.from().isAfter(value.to());
+        }
     }
 }
