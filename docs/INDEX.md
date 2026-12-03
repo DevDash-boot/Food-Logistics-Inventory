@@ -65,7 +65,7 @@ docs:
 
 - path: docs/wiki-draft/ERD.md
   title: ERD·엔터티 관계도와 컬럼, 상태값 기준
-  summary: 재고 설계 원칙(상품·LOT·위치 단위 추적, 가용·할당·격리 수량 분리, 조직 단위 데이터 분리), Mermaid ERD와 엔터티별 필드, 입고·적치·출고·반품 등의 상태값 기준을 정리한다
+  summary: 재고 설계 원칙(상품·LOT·위치 단위 추적, 가용·할당·격리 수량 분리, 조직 단위 데이터 분리), 전체 Mermaid ERD와 파트별(계정·입고·재고·출고·반품·구독) ERD, 테이블·코드 매핑, 입고·적치·출고·반품 등의 상태값 기준을 정리한다
   keywords:
   - ERD
   - 테이블
@@ -78,6 +78,63 @@ docs:
   - 엔터티 필드
   - 조직 범위
   - organization_id
+
+- path: docs/wiki-draft/기술-스택.md
+  title: 기술 스택·아키텍처와 프로필, 기술 선택 이유
+  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, 세션 인증을 포함한 기술 선택 이유, 동시성·정합성 방식을 정리한다
+  keywords:
+  - 기술 스택
+  - 아키텍처
+  - Spring Boot
+  - Java 21
+  - MySQL
+  - H2
+  - Mustache
+  - 프로필
+  - 세션 인증
+  - 동시성 방식
+  - 시간대
+
+- path: docs/wiki-draft/설계-결정-기록.md
+  title: 설계 결정 기록·결정 근거와 상태, 영향 문서
+  summary: 세션 인증, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
+  keywords:
+  - 설계 결정
+  - 결정 기록
+  - 근거
+  - 왜 이렇게
+  - 세션
+  - JWT
+  - 대체됨
+  - 영향 문서
+
+- path: docs/wiki-draft/코드-컨벤션.md
+  title: 코드 컨벤션·패키지 구조, 계층별 책임, 클래스 이름 규칙
+  summary: com.foodlogistics 아래 영역별 패키지 트리(account·inbound·inventory·outbound·returnquality·subscription·common), 계층별 책임, Controller·Service·Repository·Req·Res 이름 규칙, 테이블 이름과 응답·예외·JPA·트랜잭션·테스트 기준을 정리한다
+  keywords:
+  - 코드 컨벤션
+  - 패키지 구조
+  - 네이밍
+  - 계층
+  - Controller
+  - Service
+  - Repository
+  - Req
+  - Res
+  - 트랜잭션
+  - 조직 범위
+
+- path: docs/wiki-draft/클래스-다이어그램.md
+  title: 클래스 다이어그램·영역별 클래스 책임과 호출 관계
+  summary: 계정, 입고, 재고, 출고, 반품·품질, 구독·결제, 공통 영역의 Controller·Service·Repository·Entity 관계를 Mermaid classDiagram으로 보이고, 영역별 구현 시 핵심 확인점과 패키지 배치 기준을 정리한다
+  keywords:
+  - 클래스 다이어그램
+  - classDiagram
+  - 클래스 책임
+  - 호출 관계
+  - 패키지 배치
+  - PaymentGateway
+  - AllocationService
 
 - path: docs/wiki-draft/API-명세.md
   title: API 명세·공통 응답·에러 형식과 엔드포인트 목록
