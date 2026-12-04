@@ -164,6 +164,25 @@
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
 - 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `lines`를 담는다.
 
+출고 요청 상품 수량 수정(`PATCH /api/outbound-orders/{id}/lines/{lineId}`, #8).
+
+```json
+{ "requestedQuantity": 30 }
+```
+
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 수정할 수 있다. 할당 이후(`ALLOCATED`부터)나 `CANCELLED`이면 `409 INVALID_STATE`다.
+- `requestedQuantity`는 1 이상이어야 한다(`400 VALIDATION_FAILED`).
+- 수정 후 모든 상품의 가용 재고를 다시 판단해 충분하면 `REQUESTED`, 하나라도 부족하면 `WAITING_STOCK`으로 맞춘다.
+- 요청이나 라인이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+
+출고 요청 취소(`POST /api/outbound-orders/{id}/cancel`, #8). 요청 본문은 없다.
+
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 취소할 수 있고, 취소하면 `CANCELLED`가 된다. 그 밖의 상태(이미 취소된 요청 포함)는 `409 INVALID_STATE`다.
+- 취소된 요청은 수정·할당(#6)할 수 없다.
+- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+
 ### 기준정보
 
 | Method | Path | 설명 |
@@ -225,6 +244,8 @@
 | POST | `/api/outbound-orders` | 출고 요청 등록 |
 | GET | `/api/outbound-orders` | 출고 요청 목록 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
+| PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
+| POST | `/api/outbound-orders/{id}/cancel` | 출고 요청 취소(할당 전만) |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | GET | `/api/picking-tasks` | 피킹 작업 목록 |
