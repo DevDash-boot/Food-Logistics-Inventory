@@ -17,6 +17,7 @@
 ```mermaid
 erDiagram
   User ||--o{ AuditLog : records
+  User ||--o{ RefreshToken : holds
   Organization ||--o{ User : employs
   Organization ||--o{ Subscription : subscribes
   Organization ||--o{ BillingKey : registers
@@ -138,6 +139,12 @@ erDiagram
     bigint id PK
     bigint user_id FK
     bigint role_id FK
+  }
+  RefreshToken {
+    bigint id PK
+    bigint user_id FK
+    string token UK
+    datetime expires_at
   }
   AuditLog {
     bigint id PK
@@ -366,7 +373,7 @@ erDiagram
 
 | 파트 | 담당 | 패키지 | 소유 엔터티 |
 |---|---|---|---|
-| 계정·감사 | A·D | `account`, `common` | Organization, User, Role, UserRole, AuditLog |
+| 계정·감사 | A·D | `account`, `common` | Organization, User, Role, UserRole, RefreshToken, AuditLog |
 | 입고 | A | `inbound` | Supplier, InboundOrder, InboundLine, ReceivingInspection, PutawayTask, PutawayLine |
 | 재고·창고 | B | `inventory` | Product, Warehouse, StorageLocation, InventoryLot, InventoryBalance, InventoryTransaction, InventoryMovement, Stocktake, StocktakeLine, InventoryAdjustment |
 | 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingLine, ShippingInspection |
@@ -382,6 +389,7 @@ erDiagram
   Organization ||--o{ User : employs
   User ||--o{ UserRole : has
   Role ||--o{ UserRole : grants
+  User ||--o{ RefreshToken : holds
   Organization ||--o{ AuditLog : scopes
   User ||--o{ AuditLog : records
 
@@ -407,6 +415,12 @@ erDiagram
     bigint user_id FK
     bigint role_id FK
   }
+  RefreshToken {
+    bigint id PK
+    bigint user_id FK
+    string token UK
+    datetime expires_at
+  }
   AuditLog {
     bigint id PK
     bigint organization_id FK
@@ -418,6 +432,8 @@ erDiagram
     datetime created_at
   }
 ```
+
+`RefreshToken`(`refresh_token_tb`)은 서버가 발급한 refresh 토큰을 저장한다. `token`은 추측할 수 없는 UUID 문자열이고 유일하며, 재발급할 때 행을 지우고 새 행을 만든다. 로그아웃, 비밀번호 변경, 계정 비활성화 때 사용자의 행을 지운다([API 명세](API-명세.md)).
 
 ### 입고 ERD
 
@@ -819,6 +835,7 @@ erDiagram
 |---|---|---|
 | Organization, User, Role, UserRole | 구현됨 | #66 |
 | OutboundOrder, OutboundLine | 구현됨(조직·상품은 `Long` 임시 참조) | #8 |
+| RefreshToken | 설계만 있음 | #66 후속(JWT 구현) |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
