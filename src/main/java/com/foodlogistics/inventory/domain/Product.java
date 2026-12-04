@@ -1,0 +1,40 @@
+package com.foodlogistics.inventory.domain;
+
+import com.foodlogistics.account.organization.Organization;
+import jakarta.persistence.*;
+import lombok.Builder;
+import lombok.Getter;
+
+@Entity
+@Getter
+@Table(
+        name = "product",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_product_organization_sku",
+                columnNames = {"organization_id", "sku"}
+        )
+)
+@Builder
+public class Product {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id; // 입고·출고·반품 상세와 LOT가 참조하는 DB 식별자
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "organization_id", nullable = false)
+    private Organization organization;
+
+    @Column(nullable = false)
+    private String sku; // 	재고의 종류. 상품코드
+
+    @Column(nullable = false)
+    private String name; // 상품 표시명
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, name = "storage_type")
+    private StorageType storageType; // 상품이 요구하는 보관 조건
+
+    @Column(nullable = false)
+    private boolean active; // 신규 입고·출고에 사용할 수 있는지 나타냄
+}
