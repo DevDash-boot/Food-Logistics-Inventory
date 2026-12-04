@@ -78,10 +78,11 @@ docs:
   - 엔터티 필드
   - 조직 범위
   - organization_id
+  - RefreshToken
 
 - path: docs/wiki-draft/기술-스택.md
   title: 기술 스택·아키텍처와 프로필, 기술 선택 이유
-  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, 세션 인증을 포함한 기술 선택 이유, 동시성·정합성 방식을 정리한다
+  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식을 정리한다
   keywords:
   - 기술 스택
   - 아키텍처
@@ -91,13 +92,15 @@ docs:
   - H2
   - Mustache
   - 프로필
-  - 세션 인증
+  - JWT 인증
+  - refresh 토큰
+  - 실무 확장 과제
   - 동시성 방식
   - 시간대
 
 - path: docs/wiki-draft/설계-결정-기록.md
   title: 설계 결정 기록·결정 근거와 상태, 영향 문서
-  summary: 세션 인증, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
+  summary: 세션에서 JWT로 바꾼 인증 결정, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
   keywords:
   - 설계 결정
   - 결정 기록
