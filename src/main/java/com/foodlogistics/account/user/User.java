@@ -30,5 +30,6 @@ public class User {
     private Organization organization;
 
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private UserStatus status;
 }

@@ -1,5 +1,7 @@
 # WMS ERD 및 엔터티 명세
 
+전체 ERD와 파트별 ERD(계정·입고·재고·출고·반품품질·구독)를 함께 둔다. 한 파트만 볼 때는 [파트별 ERD](#파트별-erd)를 먼저 본다.
+
 ## 설계 원칙
 
 - 상품의 기본 정보와 LOT별 재고를 분리한다.
@@ -10,11 +12,12 @@
 - 업무 데이터는 조직 단위로 나눈다. 루트 엔터티(`Supplier`, `Product`, `Warehouse`, `InboundOrder`, `OutboundOrder`, `ReturnOrder`, `Stocktake`)에 `organization_id`를 두고, 하위 엔터티(상세·LOT·재고·작업 등)는 부모를 통해 조직을 따른다.
 - 거래처·상품·창고 코드와 SKU는 조직 안에서만 유일하다(`organization_id` + 코드 복합 유일). 보관 위치 코드는 창고 안에서 유일하다(`warehouse_id` + `code`).
 
-## Mermaid ERD
+## Mermaid ERD (전체)
 
 ```mermaid
 erDiagram
   User ||--o{ AuditLog : records
+  User ||--o{ RefreshToken : holds
   Organization ||--o{ User : employs
   Organization ||--o{ Subscription : subscribes
   Organization ||--o{ BillingKey : registers
@@ -74,7 +77,7 @@ erDiagram
     bigint id PK
     bigint organization_id FK
     string login_id UK
-    string password_hash
+    string password
     string name
     string status
   }
@@ -130,12 +133,18 @@ erDiagram
   }
   Role {
     bigint id PK
-    string code UK
-    string name
+    string code
   }
   UserRole {
+    bigint id PK
     bigint user_id FK
     bigint role_id FK
+  }
+  RefreshToken {
+    bigint id PK
+    bigint user_id FK
+    string token UK
+    datetime expires_at
   }
   AuditLog {
     bigint id PK
@@ -357,6 +366,477 @@ erDiagram
     datetime approved_at
   }
 ```
+
+## 파트별 ERD
+
+전체 ERD는 관계가 많아 한 번에 읽기 어렵다. 아래는 담당 파트 기준으로 나눈 부분 ERD이며, 컬럼 상세는 위 전체 ERD가 기준이다. 다른 파트 엔터티는 관계를 보여 주려고 PK만 적은 참조 박스로 둔다. 파트 경계는 [작업 분배](작업-분배.md), 코드 위치는 [코드 컨벤션](코드-컨벤션.md)을 따른다.
+
+| 파트 | 담당 | 패키지 | 소유 엔터티 |
+|---|---|---|---|
+| 계정·감사 | A·D | `account`, `common` | Organization, User, Role, UserRole, RefreshToken, AuditLog |
+| 입고 | A | `inbound` | Supplier, InboundOrder, InboundLine, ReceivingInspection, PutawayTask, PutawayLine |
+| 재고·창고 | B | `inventory` | Product, Warehouse, StorageLocation, InventoryLot, InventoryBalance, InventoryTransaction, InventoryMovement, Stocktake, StocktakeLine, InventoryAdjustment |
+| 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingLine, ShippingInspection |
+| 반품·품질 | D | `returnquality` | ReturnOrder, ReturnLine, ReturnInspection, QualityHold, ReturnToSupplier, DisposalRecord |
+| 구독·결제 | D | `subscription` | SubscriptionPlan, Subscription, BillingKey, Payment, PaymentWebhookEvent |
+
+### 계정·감사 ERD
+
+모든 업무 데이터는 `Organization`을 기준으로 나뉘고, 사용자는 한 조직에 속하며 여러 역할을 가질 수 있다.
+
+```mermaid
+erDiagram
+  Organization ||--o{ User : employs
+  User ||--o{ UserRole : has
+  Role ||--o{ UserRole : grants
+  User ||--o{ RefreshToken : holds
+  Organization ||--o{ AuditLog : scopes
+  User ||--o{ AuditLog : records
+
+  Organization {
+    bigint id PK
+    string name
+    string status
+  }
+  User {
+    bigint id PK
+    bigint organization_id FK
+    string login_id UK
+    string password
+    string name
+    string status
+  }
+  Role {
+    bigint id PK
+    string code
+  }
+  UserRole {
+    bigint id PK
+    bigint user_id FK
+    bigint role_id FK
+  }
+  RefreshToken {
+    bigint id PK
+    bigint user_id FK
+    string token UK
+    datetime expires_at
+  }
+  AuditLog {
+    bigint id PK
+    bigint organization_id FK
+    bigint user_id FK
+    string action
+    string target_type
+    bigint target_id
+    string change_summary
+    datetime created_at
+  }
+```
+
+`RefreshToken`(`refresh_token_tb`)은 서버가 발급한 refresh 토큰을 저장한다. `token`은 추측할 수 없는 UUID 문자열이고 유일하며, 재발급할 때 행을 지우고 새 행을 만든다. 로그아웃, 비밀번호 변경, 계정 비활성화 때 사용자의 행을 지운다([API 명세](API-명세.md)).
+
+### 입고 ERD
+
+입고 검수 합격과 적치 완료를 별도로 관리한다. 적치 대상은 LOT·보관 위치(재고 파트)를 참조한다.
+
+```mermaid
+erDiagram
+  Organization ||--o{ Supplier : owns
+  Organization ||--o{ InboundOrder : owns
+  Supplier ||--o{ InboundOrder : requests
+  InboundOrder ||--|{ InboundLine : includes
+  Product ||--o{ InboundLine : received
+  InboundOrder ||--o{ ReceivingInspection : inspected
+  InboundOrder ||--o{ PutawayTask : creates
+  ReceivingInspection ||--o{ PutawayTask : releases
+  PutawayTask ||--|{ PutawayLine : includes
+  InventoryLot ||--o{ PutawayLine : moved
+  StorageLocation ||--o{ PutawayLine : target
+  InboundOrder ||--o{ QualityHold : may_hold
+  InboundOrder ||--o{ ReturnToSupplier : may_return
+
+  Supplier {
+    bigint id PK
+    bigint organization_id FK
+    string code
+    string name
+    string status
+  }
+  InboundOrder {
+    bigint id PK
+    bigint organization_id FK
+    bigint supplier_id FK
+    string status
+    date expected_date
+  }
+  InboundLine {
+    bigint id PK
+    bigint inbound_order_id FK
+    bigint product_id FK
+    int expected_quantity
+    int received_quantity
+  }
+  ReceivingInspection {
+    bigint id PK
+    bigint inbound_order_id FK
+    string result
+    string reason
+  }
+  PutawayTask {
+    bigint id PK
+    bigint inbound_order_id FK
+    string status
+    bigint assignee_id FK
+  }
+  PutawayLine {
+    bigint id PK
+    bigint putaway_task_id FK
+    bigint inventory_lot_id FK
+    bigint target_location_id FK
+    int quantity
+    int completed_quantity
+  }
+  Product {
+    bigint id PK
+  }
+  InventoryLot {
+    bigint id PK
+  }
+  StorageLocation {
+    bigint id PK
+  }
+  QualityHold {
+    bigint id PK
+  }
+  ReturnToSupplier {
+    bigint id PK
+  }
+  Organization {
+    bigint id PK
+  }
+```
+
+### 재고·창고 ERD
+
+재고는 상품·LOT·보관 위치 단위의 `InventoryBalance`로 추적한다. 수량이 바뀔 때마다 `InventoryTransaction`을 남긴다.
+
+```mermaid
+erDiagram
+  Organization ||--o{ Product : owns
+  Organization ||--o{ Warehouse : owns
+  Organization ||--o{ Stocktake : owns
+  Warehouse ||--o{ StorageLocation : contains
+  Product ||--o{ InventoryLot : identifies
+  InventoryLot ||--o{ InventoryBalance : stocked
+  StorageLocation ||--o{ InventoryBalance : stores
+  InventoryBalance ||--o{ InventoryTransaction : changes
+  InventoryLot ||--o{ InventoryMovement : moves
+  StorageLocation ||--o{ InventoryMovement : source
+  StorageLocation ||--o{ InventoryMovement : destination
+  Warehouse ||--o{ Stocktake : schedules
+  Stocktake ||--|{ StocktakeLine : includes
+  InventoryBalance ||--o{ StocktakeLine : counted
+  StocktakeLine ||--o{ InventoryAdjustment : may_create
+
+  Product {
+    bigint id PK
+    bigint organization_id FK
+    string sku
+    string name
+    string storage_type
+    boolean active
+  }
+  Warehouse {
+    bigint id PK
+    bigint organization_id FK
+    string code
+    string name
+  }
+  StorageLocation {
+    bigint id PK
+    bigint warehouse_id FK
+    string code
+    string storage_type
+    int capacity
+    int used_capacity
+    boolean active
+  }
+  InventoryLot {
+    bigint id PK
+    bigint product_id FK
+    string lot_number
+    date manufactured_date
+    date expiration_date
+  }
+  InventoryBalance {
+    bigint id PK
+    bigint inventory_lot_id FK
+    bigint storage_location_id FK
+    int available_quantity
+    int allocated_quantity
+    int quarantined_quantity
+    bigint version
+  }
+  InventoryTransaction {
+    bigint id PK
+    bigint inventory_balance_id FK
+    string type
+    int quantity_delta
+    string reference_type
+    bigint reference_id
+    bigint created_by FK
+    datetime created_at
+  }
+  InventoryMovement {
+    bigint id PK
+    bigint inventory_lot_id FK
+    bigint from_location_id FK
+    bigint to_location_id FK
+    int quantity
+    string status
+  }
+  Stocktake {
+    bigint id PK
+    bigint organization_id FK
+    bigint warehouse_id FK
+    string status
+  }
+  StocktakeLine {
+    bigint id PK
+    bigint stocktake_id FK
+    bigint inventory_balance_id FK
+    int system_quantity
+    int counted_quantity
+  }
+  InventoryAdjustment {
+    bigint id PK
+    bigint stocktake_line_id FK
+    int quantity_delta
+    string reason
+    bigint approver_id FK
+  }
+  Organization {
+    bigint id PK
+  }
+```
+
+### 출고 ERD
+
+`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`)이고 나머지는 #9·#10에서 추가한다.
+
+```mermaid
+erDiagram
+  Organization ||--o{ OutboundOrder : owns
+  OutboundOrder ||--|{ OutboundLine : includes
+  Product ||--o{ OutboundLine : shipped
+  OutboundOrder ||--o{ Allocation : reserves
+  InventoryLot ||--o{ Allocation : allocated
+  InventoryBalance ||--o{ Allocation : reserved_from
+  OutboundOrder ||--o{ PickingTask : creates
+  PickingTask ||--|{ PickingLine : includes
+  Allocation ||--o{ PickingLine : fulfills
+  OutboundOrder ||--o{ ShippingInspection : inspected
+  OutboundOrder ||--o{ ReturnOrder : returned_from
+
+  OutboundOrder {
+    bigint id PK
+    bigint organization_id FK
+    string status
+    date requested_date
+  }
+  OutboundLine {
+    bigint id PK
+    bigint outbound_order_id FK
+    bigint product_id FK
+    int requested_quantity
+  }
+  Allocation {
+    bigint id PK
+    bigint outbound_order_id FK
+    bigint inventory_balance_id FK
+    bigint inventory_lot_id FK
+    int quantity
+    string status
+  }
+  PickingTask {
+    bigint id PK
+    bigint outbound_order_id FK
+    string status
+  }
+  PickingLine {
+    bigint id PK
+    bigint picking_task_id FK
+    bigint allocation_id FK
+    int quantity
+  }
+  ShippingInspection {
+    bigint id PK
+    bigint outbound_order_id FK
+    string result
+  }
+  Organization {
+    bigint id PK
+  }
+  Product {
+    bigint id PK
+  }
+  InventoryLot {
+    bigint id PK
+  }
+  InventoryBalance {
+    bigint id PK
+  }
+  ReturnOrder {
+    bigint id PK
+  }
+```
+
+### 반품·품질 ERD
+
+반품은 검수 전에 일반 가용 재고로 돌아가지 않는다. 입고 불합격과 반품 모두 `QualityHold`로 격리한다.
+
+```mermaid
+erDiagram
+  Organization ||--o{ ReturnOrder : owns
+  OutboundOrder ||--o{ ReturnOrder : origin
+  ReturnOrder ||--|{ ReturnLine : includes
+  Product ||--o{ ReturnLine : returned
+  ReturnOrder ||--o{ ReturnInspection : inspected
+  ReturnOrder ||--o{ QualityHold : may_hold
+  InboundOrder ||--o{ QualityHold : may_hold
+  InventoryLot ||--o{ QualityHold : held
+  QualityHold ||--o{ ReturnToSupplier : released_by
+  InboundOrder ||--o{ ReturnToSupplier : may_return
+  ReturnOrder ||--o{ DisposalRecord : may_dispose
+
+  ReturnOrder {
+    bigint id PK
+    bigint organization_id FK
+    bigint outbound_order_id FK
+    string status
+    string reason
+  }
+  ReturnLine {
+    bigint id PK
+    bigint return_order_id FK
+    bigint product_id FK
+    int quantity
+  }
+  ReturnInspection {
+    bigint id PK
+    bigint return_order_id FK
+    string result
+  }
+  QualityHold {
+    bigint id PK
+    string source_type
+    bigint inbound_order_id FK
+    bigint return_order_id FK
+    bigint inventory_lot_id FK
+    int quantity
+    string status
+  }
+  ReturnToSupplier {
+    bigint id PK
+    bigint inbound_order_id FK
+    bigint quality_hold_id FK
+    int quantity
+    string status
+  }
+  DisposalRecord {
+    bigint id PK
+    bigint return_order_id FK
+    int quantity
+    bigint approver_id FK
+  }
+  Organization {
+    bigint id PK
+  }
+  OutboundOrder {
+    bigint id PK
+  }
+  InboundOrder {
+    bigint id PK
+  }
+  Product {
+    bigint id PK
+  }
+  InventoryLot {
+    bigint id PK
+  }
+```
+
+### 구독·결제 ERD
+
+구독은 조직 단위다. 결제 성공 여부와 금액은 서버가 포트원 조회로 검증하고, 같은 `payment_id`와 웹훅 `event_id`는 한 번만 처리한다.
+
+```mermaid
+erDiagram
+  Organization ||--o{ Subscription : subscribes
+  Organization ||--o{ BillingKey : registers
+  SubscriptionPlan ||--o{ Subscription : defines
+  BillingKey ||--o{ Subscription : pays
+  Subscription ||--o{ Payment : charges
+  Payment ||--o{ PaymentWebhookEvent : notified
+
+  SubscriptionPlan {
+    bigint id PK
+    string code UK
+    decimal monthly_price
+    string status
+  }
+  Subscription {
+    bigint id PK
+    bigint organization_id FK
+    bigint plan_id FK
+    bigint billing_key_id FK
+    string status
+    datetime current_period_end
+    datetime next_billing_at
+    int retry_count
+  }
+  BillingKey {
+    bigint id PK
+    bigint organization_id FK
+    string portone_billing_key
+    string status
+  }
+  Payment {
+    bigint id PK
+    bigint subscription_id FK
+    string payment_id UK
+    decimal amount
+    decimal refunded_amount
+    string status
+  }
+  PaymentWebhookEvent {
+    bigint id PK
+    string event_id UK
+    string event_type
+    string payment_id
+  }
+  Organization {
+    bigint id PK
+  }
+```
+
+## 테이블·코드 매핑
+
+- 문서의 엔터티 이름은 도메인 용어이고, 구현은 JPA 엔터티(`User`)와 테이블(`user_tb`)로 나뉜다. 테이블 이름은 `<엔터티 snake_case>_tb`를 쓴다(예: `organization_tb`, `role_tb`, `user_role_tb`, `outbound_order_tb`, `outbound_line_tb`). 컬럼은 snake_case다.
+- 기본키는 `Long`·`BIGINT AUTO_INCREMENT`이고 상태값은 `@Enumerated(EnumType.STRING)`으로 문자열 저장한다.
+- `User.password`에는 `BCryptPasswordEncoder`로 만든 해시를 저장한다. 컬럼 이름은 `password`다.
+- `Role`은 `code`만 저장한다. 화면에 보이는 역할 이름(예: 조직 관리자)은 `RoleCode` enum의 설명 문구에서 가져오며 DB에 저장하지 않는다.
+- `UserRole`은 자체 `id`를 갖고 `(user_id, role_id)` 복합 유일 제약을 건다.
+- 아직 다른 파트 엔터티가 없는 연관은 임시로 `organizationId`·`productId` 같은 `Long` 필드로 두고, 엔터티가 생기면 `@ManyToOne`으로 바꾼다(`OutboundOrder`·`OutboundLine`의 `todo` 주석).
+
+### 구현 현황
+
+| 엔터티 | 상태 | 이슈 |
+|---|---|---|
+| Organization, User, Role, UserRole | 구현됨 | #66 |
+| OutboundOrder, OutboundLine | 구현됨(조직·상품은 `Long` 임시 참조) | #8 |
+| RefreshToken | 설계만 있음 | #66 후속(JWT 구현) |
+| 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
 
