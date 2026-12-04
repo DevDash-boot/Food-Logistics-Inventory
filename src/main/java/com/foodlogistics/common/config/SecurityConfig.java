@@ -1,9 +1,13 @@
 package com.foodlogistics.common.config;
 
+import com.foodlogistics.account.auth.LoginUserService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -13,6 +17,22 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {return new BCryptPasswordEncoder();}
+
+    // TODO 학습 숙지 필요.
+    @Bean
+    public DaoAuthenticationProvider daoAuthenticationProvider(LoginUserService loginUserService ,
+                                                               PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(loginUserService);
+        provider.setPasswordEncoder(passwordEncoder);
+
+        return provider;
+    }
+
+    // TODO 학습 숙지 필요.
+    @Bean
+    public AuthenticationManager authenticationManager(DaoAuthenticationProvider daoAuthenticationProvider) {
+        return new ProviderManager(daoAuthenticationProvider);
+    }
 
     // local 프로필에서만 등록되는 Swagger 전용 체인
     @Bean

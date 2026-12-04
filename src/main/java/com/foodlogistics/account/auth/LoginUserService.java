@@ -1,0 +1,31 @@
+package com.foodlogistics.account.auth;
+
+import com.foodlogistics.account.user.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class LoginUserService implements UserDetailsService {
+    private UserRepository userRepository;
+    private UserRoleRepository userRoleRepository;
+
+    // 로그인 인증 진행할 때 사용. DB에서 매칭되는 User 가져옴.
+    @Override
+    // 스프링 시큐리티 인증과정중 발생한 예외는 스프링 시큐리티가 제공해주는 예외 사용.
+    public UserDetails loadUserByUsername(String loginId) throws UsernameNotFoundException {
+        User user = userRepository.findByLoginId(loginId)
+                .orElseThrow(() -> new UsernameNotFoundException("사용자를 찾을 수 없습니다"));
+
+        List<RoleCode> codes = userRoleRepository.findRoleCodesByLoginId(user.getId());
+
+        return new LoginUser(user, codes);
+    }
+}
