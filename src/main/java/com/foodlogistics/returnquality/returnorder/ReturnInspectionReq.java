@@ -1,4 +1,6 @@
 package com.foodlogistics.returnquality.returnorder;
 
-public class ReturnInspectionReq {
+import jakarta.validation.constraints.NotNull;
+
+public record ReturnInspectionReq(@NotNull InspectionResult result, String note) {
 }

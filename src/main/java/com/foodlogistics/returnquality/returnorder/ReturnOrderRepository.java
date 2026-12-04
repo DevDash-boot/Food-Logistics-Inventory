@@ -42,4 +42,24 @@ public interface ReturnOrderRepository extends JpaRepository<ReturnOrder, Long> 
             @Param("id") Long id,
             @Param("organizationId") Long organizationId
     );
+
+    @Query("""
+        select coalesce(sum(l.quantity), 0)
+        from ReturnLine l
+        where l.returnOrder.organizationId = :organizationId
+          and l.returnOrder.outboundOrderId = :outboundOrderId
+          and l.productId = :productId
+          and not exists (
+              select i.id
+              from ReturnInspection i
+              where i.returnOrder = l.returnOrder
+                and i.result = :rejectedResult
+          )
+        """)
+    long sumPreviouslyReturnedQuantity(
+            @Param("organizationId") Long organizationId,
+            @Param("outboundOrderId") Long outboundOrderId,
+            @Param("productId") Long productId,
+            @Param("rejectedResult") InspectionResult rejectedResult
+    );
 }

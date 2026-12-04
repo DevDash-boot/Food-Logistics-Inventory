@@ -46,10 +46,14 @@ public class ReturnOrder {
     }
 
     public void addInspection(ReturnInspection inspection) {
+        if (status != ReturnOrderStatus.REQUESTED) {
+            throw new IllegalStateException("검수 대기 상태의 반품만 검수할 수 있습니다");
+        }
         if (inspection == null || inspection.getReturnOrder() != this) {
             throw new IllegalArgumentException("이 반품 건에 연결된 검수 정보가 필요합니다");
         }
         inspections.add(inspection);
+        status = ReturnOrderStatus.INSPECTING;
     }
 
     public static ReturnOrder create(Long organizationId, Long outboundOrderId, String reason) {
