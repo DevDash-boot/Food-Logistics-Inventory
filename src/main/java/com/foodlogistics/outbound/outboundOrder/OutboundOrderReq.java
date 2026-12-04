@@ -1,4 +1,38 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.LocalDate;
+import java.util.List;
+
 public class OutboundOrderReq {
+
+    private OutboundOrderReq() {}
+
+    // 출고 요청 생성
+    public record CreateDto(
+            @NotNull(message = "출고일은 필수입니다.") LocalDate requestedDate,
+            @NotEmpty(message = "출고 상품은 1개 이상입니다.")
+            List<@Valid @NotNull LineDto> lines) {}
+
+    // 츨고 요청 상품
+    public record LineDto(
+            @NotNull(message = "상품은 필수입니다.") Long productId,
+            @NotNull(message = "요청 수량은 필수입니다.")
+            @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
+
+    // 검색 조건
+    public record SearchDto(
+            OutboundStatus status,
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {}
+
+    // 출고 요청 상품 수량 수정
+    public record ChangeQuantityDto(
+            @NotNull(message = "요청 수량은 필수입니다.")
+            @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
 }

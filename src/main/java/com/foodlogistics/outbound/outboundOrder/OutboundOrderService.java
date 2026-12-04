@@ -1,4 +1,105 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.common.response.PageResponse;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashMap;
+import java.util.Map;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class OutboundOrderService {
+    private final OutboundOrderRepository outboundOrderRepository;
+    private final static int AVAILABLE_STOCK = 100;
+
+    // 출고 요청 등록
+    @Transactional
+    public OutboundOrderRes.OrderDto create(Long organizationId, OutboundOrderReq.CreateDto req) {
+        OutboundOrder order = OutboundOrder.create(organizationId, req.requestedDate());
+        for (OutboundOrderReq.LineDto lineDto : req.lines()) {
+            order.addLine(lineDto.productId(), lineDto.requestedQuantity());
+        }
+        order.applyStockCheck(hasEnoughStock(organizationId, order));
+        OutboundOrder saved = outboundOrderRepository.save(order);
+        return new OutboundOrderRes.OrderDto(saved);
+    }
+
+    // 출고 요청 상세
+    public OutboundOrderRes.OrderDto detail(Long organizationId, Long id) {
+        OutboundOrder order = findOrder(organizationId, id);
+        OutboundOrderRes.OrderDto res = new OutboundOrderRes.OrderDto(order);
+        Map<Long, Integer> available = getAvailableQuantities(organizationId, order);
+        for (OutboundOrderRes.LineDto lineDto : res.getLines()){
+            lineDto.setAvailableQuantity(available.getOrDefault(lineDto.getProductId(), 0));
+        }
+        return res;
+    }
+
+    // 출고 요청 목록
+    public PageResponse<OutboundOrderRes.OrderDto> search(Long organizationId,
+                                                          OutboundOrderReq.SearchDto searchDto,
+                                                          Pageable pageable) {
+        Page<OutboundOrder> pages = outboundOrderRepository.search(organizationId, searchDto.status(),
+                searchDto.from(), searchDto.to(), pageable);
+        return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
+    }
+
+    // 출고 요청 수량 수정
+    @Transactional
+    public OutboundOrderRes.OrderDto changeQuantity(Long organizationId, Long id, Long lineId,
+                                                    OutboundOrderReq.ChangeQuantityDto req) {
+        OutboundOrder order = findOrder(organizationId, id);
+        order.changeLineQuantity(lineId, req.requestedQuantity());
+        order.applyStockCheck(hasEnoughStock(organizationId, order));
+        return new OutboundOrderRes.OrderDto(order);
+    }
+
+    // 출고 요청 취소
+    @Transactional
+    public OutboundOrderRes.OrderDto cancel(Long organizationId, Long id) {
+        OutboundOrder order = findOrder(organizationId, id);
+        order.cancel();
+        return new OutboundOrderRes.OrderDto(order);
+    }
+
+    // 같은 조직의 출고 요청 조회
+    private OutboundOrder findOrder(Long organizationId, Long id) {
+        return outboundOrderRepository.findDetail(id, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+    }
+
+    // 재고 충분 여부
+    private boolean hasEnoughStock(Long organizationId, OutboundOrder outboundOrder) {
+        Map<Long, Integer> requested = new HashMap<>();
+        for (OutboundLine line : outboundOrder.getLines()) {
+            requested.merge(line.getProductId(), line.getRequestedQuantity(), Integer::sum);
+        }
+        Map<Long, Integer> available = getAvailableQuantities(organizationId, outboundOrder);
+        for (Long productId : requested.keySet()) {
+            int requestedQty = requested.get(productId);
+            int availableQty = available.getOrDefault(productId, 0);
+
+            if (availableQty < requestedQty) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Map<Long, Integer> getAvailableQuantities(Long organizationId, OutboundOrder outboundOrder) {
+        Map<Long, Integer> result = new HashMap<>();
+        for (OutboundLine line : outboundOrder.getLines()) {
+            result.put(line.getProductId(), AVAILABLE_STOCK);
+        }
+        return result;
+    }
 }
