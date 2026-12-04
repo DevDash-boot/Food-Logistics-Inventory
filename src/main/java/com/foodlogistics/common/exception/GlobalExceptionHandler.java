@@ -18,7 +18,9 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
@@ -186,6 +188,12 @@ public class GlobalExceptionHandler {
         return respond(ErrorResponse.fail(ErrorCode.UNAUTHORIZED));
     }
 
+    // 401 - ID | PASSWORD 가 틀림.
+    @ExceptionHandler(BadCredentialsException.class)
+    public ResponseEntity<ErrorResponse> exBadCredentials(BadCredentialsException e) {
+        return respond(ErrorResponse.fail(ErrorCode.LOGIN_FAILED));
+    }
+
     // 403 - 역할 권한 없음 (메서드 보안에서 던져진 경우)
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> exAccessDenied(AccessDeniedException e) {
@@ -197,6 +205,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> exNoResourceFound(NoResourceFoundException e) {
         return respond(ErrorResponse.fail(ErrorCode.NOT_FOUND));
     }
+
 
     // 405 - 지원하지 않는 HTTP 메서드
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
