@@ -1,5 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,4 +27,9 @@ public class OutboundLine {
     @Column(nullable = false)
     private int requestedQuantity;  // 요청 수량
 
+    public void validate(){
+        if(requestedQuantity <= 0){
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "요청 수량은 0보다 커야합니다.");
+        }
+    }
 }

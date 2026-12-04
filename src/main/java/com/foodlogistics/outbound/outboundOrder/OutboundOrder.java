@@ -31,4 +31,9 @@ public class OutboundOrder {
 
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
+
+    public static OutboundOrder create(Long organizationId, LocalDate requestedDate) {
+        
+        return null;
+    }
 }
