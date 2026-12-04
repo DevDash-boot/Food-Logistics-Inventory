@@ -10,9 +10,11 @@ public enum ErrorCode {
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),  // 400
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "잘못된 요청입니다."),  // 400
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),   // 401
+    LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "아이디 또는 패스워드가 틀립니다"),
     FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),   // 403
     SUBSCRIPTION_REQUIRED(HttpStatus.FORBIDDEN, "구독이 유효하지 않습니다."), // 403
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),  // 404
+    NOT_FOUND_USER(HttpStatus.NOT_FOUND, "계정이 존재하지 않습니다."), // 404
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."), // 405
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "요청한 응답 형식을 제공할 수 없습니다."), // 406
     MEDIA_TYPE_NOT_SUPPORTED(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 본문 형식입니다."), // 415
