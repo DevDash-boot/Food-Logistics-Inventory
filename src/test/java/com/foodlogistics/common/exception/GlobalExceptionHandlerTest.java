@@ -166,10 +166,10 @@ class GlobalExceptionHandlerTest {
     // ---------- 401 / 403 ----------
 
     @Test
-    void 인증_예외는_401_UNAUTHORIZED를_반환한다() throws Exception {
+    void 로그인_실패_예외는_401_LOGIN_FAILED를_반환한다() throws Exception {
         mockMvc.perform(get("/test/unauthorized"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.code").value("LOGIN_FAILED"))
                 .andExpect(jsonPath("$.errors").isEmpty());
     }
 

@@ -29,6 +29,9 @@ jobs:
       - name: Gradle 준비
         uses: gradle/actions/setup-gradle@v5
       - name: 빌드·테스트
+        # 테스트 전용 JWT 키 (운영 값 아님). 없으면 jwt.secret 치환에 실패해 테스트 컨텍스트가 뜨지 않는다
+        env:
+          JWT_SECRET: ci-test-only-jwt-secret-key-must-be-32-bytes-or-more
         run: |
           chmod +x gradlew
           ./gradlew build --no-daemon
