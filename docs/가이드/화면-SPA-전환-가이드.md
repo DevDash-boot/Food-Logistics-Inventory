@@ -310,7 +310,7 @@ npm test
 
 - [ ] 전환 여부와 시점(일정 영향: 프론트 통합 테스트 12/28)
 - [ ] 배포 방식: 같은 jar / 프론트 별도
-- [ ] 프론트 기술 구성(제안: Vite + React + TypeScript, React Router, TanStack Query, UI 라이브러리 하나). 수업 교재에는 프론트 내용이 없어 일반적인 구성을 제안한 것이다
+- [ ] 프론트 기술 구성(제안: Vite + React + JavaScript, React Router, TanStack Query, UI 라이브러리 하나). 수업 교재에는 프론트 내용이 없어 일반적인 구성을 제안한 것이다
 - [ ] 프론트 코드 위치와 Node 버전
 - [ ] 토큰 보관 방식(`sessionStorage` 유지 여부)
 - [ ] 개발 중 프록시 병행 여부
