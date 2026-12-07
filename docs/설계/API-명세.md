@@ -173,7 +173,7 @@
 - `REQUESTED`·`WAITING_STOCK` 상태에서만 수정할 수 있다. 할당 이후(`ALLOCATED`부터)나 `CANCELLED`이면 `409 INVALID_STATE`다.
 - `requestedQuantity`는 1 이상이어야 한다(`400 VALIDATION_FAILED`).
 - 수정 후 모든 상품의 가용 재고를 다시 판단해 충분하면 `REQUESTED`, 하나라도 부족하면 `WAITING_STOCK`으로 맞춘다.
-- 요청이나 라인이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 판단 순서는 다음과 같다. ① 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다. ② 요청 상태가 수정 불가(`ALLOCATED` 이후·`CANCELLED`)이면 라인 존재 여부와 관계없이 `409 INVALID_STATE`다. ③ 요청 상태가 수정 가능한데 `lineId`가 없으면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
 
 출고 요청 취소(`POST /api/outbound-orders/{id}/cancel`, #8). 요청 본문은 없다.
@@ -186,6 +186,7 @@
 출고 요청 재고 확인(`GET /api/outbound-orders/{id}/stock-check`, #8). 요청 본문은 없다.
 
 - 조회 전용이다. 요청 상태(`status`)와 수량은 바꾸지 않는다. 상태 판단은 등록·수정 시 `applyStockCheck`가 한다.
+- 요청 상태와 관계없이 조회할 수 있다(`REQUESTED`·`WAITING_STOCK`·`ALLOCATED`·`CANCELLED` 등 모든 상태 허용).
 - 상품별 출고 가능 수량은 B의 재고 계약(`InventoryQueryPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다.
 - `shortage`는 `max(0, requestedQuantity - availableQuantity)`다.
 - `allAvailable`은 모든 라인의 `shortage`가 0이면 `true`다.
