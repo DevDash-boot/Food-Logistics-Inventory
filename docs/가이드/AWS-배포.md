@@ -56,6 +56,7 @@ AWS 리소스(ECR·EC2·IAM)는 모두 **팀장 AWS 계정 하나**에 있다. �
 | AWS 액세스 키·비밀 액세스 키 | 팀장 계정에 만든 GitHub 배포용 IAM 사용자 | GitHub Secrets만 |
 | EC2 키 페어 `.pem` | 팀장 계정의 EC2 키 페어. 팀장만 가진다 | 팀장 PC, GitHub Secret `EC2_SSH_KEY` |
 | 팀원 개인키(`food-logistics-ec2`, 확장자 없음) | 각 팀원 | 그 팀원 PC에만. 누구에게도 보내지 않는다 |
+| JWT 시크릿(`JWT_SECRET`) | 팀장이 정한다. `openssl rand -base64 48` 같은 긴 랜덤 값을 쓴다 | EC2 `~/app/.env`에만 있다 |
 
 ## GitHub Secrets
 
@@ -107,10 +108,11 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
        image: <계정ID>.dkr.ecr.ap-southeast-2.amazonaws.com/food-logistics-server:${APP_TAG}
        restart: unless-stopped
        environment:
-         SPRING_PROFILES_ACTIVE: docker
+         SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
          SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
          SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
          SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+         JWT_SECRET: ${JWT_SECRET}
        depends_on:
          mysql:
            condition: service_healthy
@@ -141,11 +143,15 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
 
    ```
    APP_TAG=latest
+   SPRING_PROFILES_ACTIVE=prod
    MYSQL_DATABASE=food_logistics
    MYSQL_USER=food_user
    MYSQL_PASSWORD=<서버용 비밀번호>
    MYSQL_ROOT_PASSWORD=<서버용 root 비밀번호>
+   JWT_SECRET=<서버용 JWT 시크릿>
    ```
+
+   > 주의: `JWT_SECRET`을 바꾸면 기존 로그인 토큰이 모두 무효가 된다. 값을 바꾼 뒤에는 사용자에게 다시 로그인하라고 안내한다.
 
 6. 확인 후 MySQL만 먼저 띄운다. 앱은 첫 배포 때 실행된다.
 
