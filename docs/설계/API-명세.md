@@ -183,6 +183,25 @@
 - 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
 
+출고 요청 재고 확인(`GET /api/outbound-orders/{id}/stock-check`, #8). 요청 본문은 없다.
+
+- 조회 전용이다. 요청 상태(`status`)와 수량은 바꾸지 않는다. 상태 판단은 등록·수정 시 `applyStockCheck`가 한다.
+- 상품별 출고 가능 수량은 B의 재고 계약(`InventoryQueryPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다.
+- `shortage`는 `max(0, requestedQuantity - availableQuantity)`다.
+- `allAvailable`은 모든 라인의 `shortage`가 0이면 `true`다.
+- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 다음과 같다.
+
+```json
+{
+  "id": 1,
+  "allAvailable": false,
+  "lines": [
+    { "lineId": 10, "productId": 1, "requestedQuantity": 20, "availableQuantity": 15, "shortage": 5 }
+  ]
+}
+```
+
 ### 기준정보
 
 | Method | Path | 설명 |
@@ -246,6 +265,7 @@
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
 | PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
 | POST | `/api/outbound-orders/{id}/cancel` | 출고 요청 취소(할당 전만) |
+| GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | GET | `/api/picking-tasks` | 피킹 작업 목록 |
