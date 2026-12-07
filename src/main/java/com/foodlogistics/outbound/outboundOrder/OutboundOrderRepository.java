@@ -1,9 +1,12 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Long> {
@@ -12,8 +15,22 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
     @Query("""
             select distinct o from OutboundOrder o
             left join fetch o.lines
-            where o.id = :id and o.organizationId = :organizationId
+            where o.id = :id and o.organization.id = :organizationId
             """)
     Optional<OutboundOrder> findDetail(@Param("id") Long id,
                                        @Param("organizationId") Long organizationId);
+
+    // 출고 요청 목록
+    @Query("""
+            select o from OutboundOrder o
+            where o.organization.id = :organizationId
+            and (:status is null or o.status = :status)
+            and (:from is null or o.requestedDate >= :from)
+            and (:toExclusive is null or o.requestedDate < :toExclusive)
+            """)
+    Page<OutboundOrder> search(@Param("organizationId") Long organizationId,
+                               @Param("status") OutboundStatus status,
+                               @Param("from") LocalDateTime from,
+                               @Param("toExclusive") LocalDateTime toExclusive,
+                               Pageable pageable);
 }

@@ -48,7 +48,7 @@ public class LoginUser implements UserDetails , CredentialsContainer {
 
     public String getLoginId() {return loginId;}
 
-    public Long getuserId() {return userId;}
+    public Long getUserId() {return userId;}
 
     public Long getOrganizationId() {return organizationId;}
 

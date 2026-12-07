@@ -154,15 +154,57 @@
 
 ```json
 {
-  "requestedDate": "2026-12-10",
+  "requestedDate": "2026-12-10T09:00:00",
   "lines": [
     { "productId": 1, "requestedQuantity": 20 }
   ]
 }
 ```
 
+- `requestedDate`는 출고 일자와 시각을 함께 담는 로컬 날짜시간(`yyyy-MM-ddTHH:mm:ss`, 서버 시간대 기준)이다. 날짜만 보내면 `400`이다.
+- `requestedDate`는 신청 시각(`Asia/Seoul` 기준) 기준으로 가장 이른 출고일 이후여야 한다. 오전 12시 이전에 신청하면 오늘부터, 12시 이후에 신청하면 내일부터 요청할 수 있다. 그보다 이른 날짜면 `400 VALIDATION_FAILED`다.
+- 같은 상품은 한 라인으로만 요청한다. 같은 `productId`가 두 번 있으면 `400 VALIDATION_FAILED`다.
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
 - 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `lines`를 담는다.
+
+출고 요청 상품 수량 수정(`PATCH /api/outbound-orders/{id}/lines/{lineId}`, #8).
+
+```json
+{ "requestedQuantity": 30 }
+```
+
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 수정할 수 있다. 할당 이후(`ALLOCATED`부터)나 `CANCELLED`이면 `409 INVALID_STATE`다.
+- `requestedQuantity`는 1 이상이어야 한다(`400 VALIDATION_FAILED`).
+- 수정 후 모든 상품의 가용 재고를 다시 판단해 충분하면 `REQUESTED`, 하나라도 부족하면 `WAITING_STOCK`으로 맞춘다.
+- 판단 순서는 다음과 같다. ① 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다. ② 요청 상태가 수정 불가(`ALLOCATED` 이후·`CANCELLED`)이면 라인 존재 여부와 관계없이 `409 INVALID_STATE`다. ③ 요청 상태가 수정 가능한데 `lineId`가 없으면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+
+출고 요청 취소(`POST /api/outbound-orders/{id}/cancel`, #8). 요청 본문은 없다.
+
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 취소할 수 있고, 취소하면 `CANCELLED`가 된다. 그 밖의 상태(이미 취소된 요청 포함)는 `409 INVALID_STATE`다.
+- 취소된 요청은 수정·할당(#6)할 수 없다.
+- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+
+출고 요청 재고 확인(`GET /api/outbound-orders/{id}/stock-check`, #8). 요청 본문은 없다.
+
+- 조회 전용이다. 요청 상태(`status`)와 수량은 바꾸지 않는다. 상태 판단은 등록·수정 시 `applyStockCheck`가 한다.
+- 요청 상태와 관계없이 조회할 수 있다(`REQUESTED`·`WAITING_STOCK`·`ALLOCATED`·`CANCELLED` 등 모든 상태 허용).
+- 상품별 출고 가능 수량은 B의 재고 계약(`ShippableStockPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다.
+- `shortage`는 `max(0, requestedQuantity - availableQuantity)`다.
+- `allAvailable`은 모든 라인의 `shortage`가 0이면 `true`다.
+- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 다음과 같다.
+
+```json
+{
+  "id": 1,
+  "allAvailable": false,
+  "lines": [
+    { "lineId": 10, "productId": 1, "requestedQuantity": 20, "availableQuantity": 15, "shortage": 5 }
+  ]
+}
+```
 
 ### 기준정보
 
@@ -225,6 +267,9 @@
 | POST | `/api/outbound-orders` | 출고 요청 등록 |
 | GET | `/api/outbound-orders` | 출고 요청 목록 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
+| PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
+| POST | `/api/outbound-orders/{id}/cancel` | 출고 요청 취소(할당 전만) |
+| GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | GET | `/api/picking-tasks` | 피킹 작업 목록 |

@@ -285,7 +285,7 @@ erDiagram
     bigint id PK
     bigint organization_id FK
     string status
-    date requested_date
+    datetime requested_date
   }
   OutboundLine {
     bigint id PK
@@ -642,7 +642,7 @@ erDiagram
     bigint id PK
     bigint organization_id FK
     string status
-    date requested_date
+    datetime requested_date
   }
   OutboundLine {
     bigint id PK
