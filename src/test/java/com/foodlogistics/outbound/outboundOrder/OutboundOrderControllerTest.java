@@ -169,4 +169,60 @@ class OutboundOrderControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_STATE"));
     }
+
+    // ---------- 재고 확인 ----------
+
+    @Test
+    void 재고_확인은_200과_라인별_가용_수량과_부족분을_준다() throws Exception {
+        // 임시 재고 구현은 모든 상품을 100개로 본다. 요청 20개는 충분하다.
+        long id = idOf(createOrder(20));
+
+        mockMvc.perform(get(BASE + "/{id}/stock-check", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.allAvailable").value(true))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(1))
+                .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
+                .andExpect(jsonPath("$.data.lines[0].availableQuantity").value(100))
+                .andExpect(jsonPath("$.data.lines[0].shortage").value(0));
+    }
+
+    @Test
+    void 가용_수량보다_많이_요청하면_부족분을_계산하고_allAvailable은_false다() throws Exception {
+        // 요청 150개, 가용 100개 → 부족 50개
+        long id = idOf(createOrder(150));
+
+        mockMvc.perform(get(BASE + "/{id}/stock-check", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allAvailable").value(false))
+                .andExpect(jsonPath("$.data.lines[0].availableQuantity").value(100))
+                .andExpect(jsonPath("$.data.lines[0].shortage").value(50));
+    }
+
+    @Test
+    void 재고_확인은_요청_상태를_바꾸지_않는다() throws Exception {
+        long id = idOf(createOrder(150));
+
+        mockMvc.perform(get(BASE + "/{id}/stock-check", id)).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE + "/{id}", id))
+                .andExpect(jsonPath("$.data.status").value("WAITING_STOCK"));
+    }
+
+    @Test
+    void 취소된_요청도_재고_확인은_200으로_조회된다() throws Exception {
+        long id = idOf(createOrder(20));
+        mockMvc.perform(post(BASE + "/{id}/cancel", id)).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE + "/{id}/stock-check", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(id));
+    }
+
+    @Test
+    void 없는_요청의_재고_확인은_404_NOT_FOUND() throws Exception {
+        mockMvc.perform(get(BASE + "/{id}/stock-check", 999_999))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
 }

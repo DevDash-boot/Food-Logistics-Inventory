@@ -187,7 +187,7 @@
 
 - 조회 전용이다. 요청 상태(`status`)와 수량은 바꾸지 않는다. 상태 판단은 등록·수정 시 `applyStockCheck`가 한다.
 - 요청 상태와 관계없이 조회할 수 있다(`REQUESTED`·`WAITING_STOCK`·`ALLOCATED`·`CANCELLED` 등 모든 상태 허용).
-- 상품별 출고 가능 수량은 B의 재고 계약(`InventoryQueryPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다.
+- 상품별 출고 가능 수량은 B의 재고 계약(`ShippableStockPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다.
 - `shortage`는 `max(0, requestedQuantity - availableQuantity)`다.
 - `allAvailable`은 모든 라인의 `shortage`가 0이면 `true`다.
 - 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.

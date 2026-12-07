@@ -50,6 +50,13 @@ public class OutboundOrderController {
         return ApiResponse.ok(res);
     }
 
+    // 출고 요청 재고 확인 (조회 전용)
+    @GetMapping("/api/outbound-orders/{id}/stock-check")
+    public ResponseEntity<ApiResponse<OutboundOrderRes.StockCheckDto>> stockCheck(@PathVariable Long id) {
+        OutboundOrderRes.StockCheckDto res = outboundOrderService.stockCheck(TEMP_ORG_ID, id);
+        return ApiResponse.ok(res);
+    }
+
     // 출고 요청 취소
     @PostMapping("/api/outbound-orders/{id}/cancel")
     public ResponseEntity<ApiResponse<OrderDto>> cancel(@PathVariable Long id) {

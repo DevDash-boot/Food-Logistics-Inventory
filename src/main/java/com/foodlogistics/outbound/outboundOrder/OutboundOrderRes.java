@@ -7,6 +7,7 @@ import lombok.Setter;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class OutboundOrderRes {
 
@@ -25,6 +26,48 @@ public class OutboundOrderRes {
             for (OutboundLine line : order.getLines()) {
                 this.lines.add(new LineDto(line));
             }
+        }
+    }
+
+    // 출고 요청 재고 확인 응답 (조회 전용)
+    @Getter
+    public static class StockCheckDto {
+        private Long id;
+        private boolean allAvailable;
+        private List<StockCheckLineDto> lines = new ArrayList<>();
+
+        public StockCheckDto(OutboundOrder order, Map<Long, Integer> available) {
+            this.id = order.getId();
+            boolean all = true;
+            for (OutboundLine line : order.getLines()) {
+                int requested = line.getRequestedQuantity();
+                int availableQty = available.getOrDefault(line.getProductId(), 0);
+                int shortage = Math.max(0, requested - availableQty);
+                if (shortage > 0) {
+                    all = false;
+                }
+                this.lines.add(new StockCheckLineDto(line.getId(), line.getProductId(), requested, availableQty, shortage));
+            }
+            this.allAvailable = all;
+        }
+    }
+
+    // 재고 확인 상품별 결과
+    @Getter
+    public static class StockCheckLineDto {
+        private final Long lineId;
+        private final Long productId;
+        private final Integer requestedQuantity;
+        private final Integer availableQuantity;
+        private final Integer shortage;
+
+        public StockCheckLineDto(Long lineId, Long productId, Integer requestedQuantity,
+                                 Integer availableQuantity, Integer shortage) {
+            this.lineId = lineId;
+            this.productId = productId;
+            this.requestedQuantity = requestedQuantity;
+            this.availableQuantity = availableQuantity;
+            this.shortage = shortage;
         }
     }
 

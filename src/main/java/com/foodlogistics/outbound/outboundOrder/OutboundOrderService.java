@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Slf4j
@@ -19,7 +20,7 @@ import java.util.Map;
 @Transactional(readOnly = true)
 public class OutboundOrderService {
     private final OutboundOrderRepository outboundOrderRepository;
-    private final static int AVAILABLE_STOCK = 100;
+    private final ShippableStockPort shippableStockPort;
 
     // 출고 요청 등록
     @Transactional
@@ -42,6 +43,13 @@ public class OutboundOrderService {
             lineDto.setAvailableQuantity(available.getOrDefault(lineDto.getProductId(), 0));
         }
         return res;
+    }
+
+    // 출고 요청 재고 확인 (조회 전용, 상태 변경 없음)
+    public OutboundOrderRes.StockCheckDto stockCheck(Long organizationId, Long id) {
+        OutboundOrder order = findOrder(organizationId, id);
+        Map<Long, Integer> available = getAvailableQuantities(organizationId, order);
+        return new OutboundOrderRes.StockCheckDto(order, available);
     }
 
     // 출고 요청 목록
@@ -83,7 +91,8 @@ public class OutboundOrderService {
         for (OutboundLine line : outboundOrder.getLines()) {
             requested.merge(line.getProductId(), line.getRequestedQuantity(), Integer::sum);
         }
-        Map<Long, Integer> available = getAvailableQuantities(organizationId, outboundOrder);
+        Map<Long, Integer> available;
+        available = getAvailableQuantities(organizationId, outboundOrder);
         for (Long productId : requested.keySet()) {
             int requestedQty = requested.get(productId);
             int availableQty = available.getOrDefault(productId, 0);
@@ -96,10 +105,10 @@ public class OutboundOrderService {
     }
 
     private Map<Long, Integer> getAvailableQuantities(Long organizationId, OutboundOrder outboundOrder) {
-        Map<Long, Integer> result = new HashMap<>();
-        for (OutboundLine line : outboundOrder.getLines()) {
-            result.put(line.getProductId(), AVAILABLE_STOCK);
-        }
-        return result;
+        List<Long> productIds = outboundOrder.getLines().stream()
+                .map(OutboundLine::getProductId)
+                .distinct()
+                .toList();
+        return shippableStockPort.getShippableQuantities(organizationId, productIds);
     }
 }
