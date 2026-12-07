@@ -189,7 +189,7 @@ docker compose logs --tail 100 my-server
 `http://<EC2_IP>:8080`을 팀 안에서만 공유한다. 보안 그룹에서 8080이 열려 있어 브라우저·Postman으로 바로 호출할 수 있다.
 
 - 로그인(#66)·권한 검사(#13)가 끝나기 전까지 `SecurityConfig`는 모든 요청을 허용한다. 주소를 아는 사람은 누구나 데이터를 바꿀 수 있으므로 외부에 공개하지 않는다.
-- 서버는 `docker` 프로필이라 Swagger UI가 열리지 않는다. API 목록은 로컬 Swagger나 [API 명세](API-명세.md)를 본다.
+- 서버는 `docker` 프로필이라 Swagger UI가 열리지 않는다. API 목록은 로컬 Swagger나 [API 명세](../설계/API-명세.md)를 본다.
 
 ### SSH 접속 (팀원별 키 등록)
 
