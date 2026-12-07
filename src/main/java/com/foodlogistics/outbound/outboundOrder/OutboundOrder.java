@@ -1,34 +1,94 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
 @Getter
 @Table(name = "outbound_order_tb")
-@NoArgsConstructor
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OutboundOrder {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // todo - Organization 엔터티가 생기면 @ManyToOne + @JoinColumn(name = "organization_id")로 바꾼다.
-    @Column(nullable = false)
-    private Long organizationId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "organization_id", nullable = false)
+    private Organization organization;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private OutboundStatus status;      // 요청 상태
 
     @Column(nullable = false)
-    private LocalDate requestedDate;    // 요청일
+    private LocalDateTime requestedDate;    // 요청일
 
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
+
+    private OutboundOrder(Organization organization, LocalDateTime requestedDate) {
+        this.organization = organization;
+        this.requestedDate = requestedDate;
+        this.status = OutboundStatus.REQUESTED;
+    }
+
+    // 출고 요청 생성
+    public static OutboundOrder create(Organization organization, LocalDateTime requestedDate) {
+        if (organization == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조직은 필수입니다.");
+        }
+        if (requestedDate == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고 요청일은 필수입니다.");
+        }
+        return new OutboundOrder(organization, requestedDate);
+    }
+
+    // 출고 라인 추가
+    // 같은 상품은 한 라인으로만 요청한다(중복이면 거부)
+    public void addLine(Long productId, int requestedQuantity) {
+        validateModifiable();
+        OutboundLine line = new OutboundLine(this, productId, requestedQuantity);
+        boolean duplicated = lines.stream().anyMatch(existing -> existing.getProductId().equals(productId));
+        if (duplicated) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "같은 상품은 한 라인으로 요청해야 합니다.");
+        }
+        lines.add(line);
+    }
+
+    // 가용 재고 판단 결과 반영(등록 직후, 수량 수정 후에 호출)
+    // 할당 전(REQUESTED, WAITING_STOCK)에만 가능. 충분하면 REQUESTED, 부족하면 WAITING_STOCK
+    // 이미 같은 상태여도 그대로 덮어쓰므로 Service는 현재 상태를 확인하지 않고 호출한다.
+    public void applyStockCheck(boolean enoughStock) {
+        validateModifiable();
+        this.status = enoughStock ? OutboundStatus.REQUESTED : OutboundStatus.WAITING_STOCK;
+    }
+
+    // 출고 요청 취소
+    public void cancel() {
+        validateModifiable();
+        this.status = OutboundStatus.CANCELLED;
+    }
+
+    // 라인 요청 수량 변경
+    public void changeLineQuantity(Long lineId, int requestedQuantity) {
+        validateModifiable();
+        OutboundLine line = lines.stream().filter(outboundLine -> outboundLine.getId().equals(lineId)).findFirst().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 라인을 찾을 수 없습니다."));
+        line.changeQuantity(requestedQuantity);
+    }
+
+    private void validateModifiable() {
+        if (!status.isModifiable()) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당 이후이거나 취소된 출고 요청은 수정할 수 없습니다.");
+        }
+    }
 }
