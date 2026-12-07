@@ -2,7 +2,7 @@ package com.foodlogistics.outbound.outboundOrder;
 
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OutboundOrderStockCheckTest {
 
     private static final Long ORG_ID = 1L;
-    private static final LocalDate REQUESTED_DATE = LocalDate.of(2026, 12, 10);
+    private static final LocalDateTime REQUESTED_DATE = LocalDateTime.of(2026, 12, 10, 9, 0);
 
     @Test
     void 모든_상품의_가용_수량이_충분하면_allAvailable은_true이고_부족은_0이다() {

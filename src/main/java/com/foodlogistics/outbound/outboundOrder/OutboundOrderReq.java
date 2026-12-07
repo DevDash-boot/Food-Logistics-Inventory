@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public class OutboundOrderReq {
@@ -15,7 +16,7 @@ public class OutboundOrderReq {
 
     // 출고 요청 생성
     public record CreateDto(
-            @NotNull(message = "출고일은 필수입니다.") LocalDate requestedDate,
+            @NotNull(message = "출고일은 필수입니다.") LocalDateTime requestedDate,
             @NotEmpty(message = "출고 상품은 1개 이상입니다.")
             List<@Valid @NotNull LineDto> lines) {}
 

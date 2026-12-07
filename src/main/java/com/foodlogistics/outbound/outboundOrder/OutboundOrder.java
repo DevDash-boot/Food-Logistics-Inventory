@@ -7,7 +7,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,19 +30,19 @@ public class OutboundOrder {
     private OutboundStatus status;      // 요청 상태
 
     @Column(nullable = false)
-    private LocalDate requestedDate;    // 요청일
+    private LocalDateTime requestedDate;    // 요청일
 
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
 
-    private OutboundOrder(Long organizationId, LocalDate requestedDate) {
+    private OutboundOrder(Long organizationId, LocalDateTime requestedDate) {
         this.organizationId = organizationId;
         this.requestedDate = requestedDate;
         this.status = OutboundStatus.REQUESTED;
     }
 
     // 출고 요청 생성
-    public static OutboundOrder create(Long organizationId, LocalDate requestedDate) {
+    public static OutboundOrder create(Long organizationId, LocalDateTime requestedDate) {
         if (organizationId == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "organizationId는 필수입니다.");
         }

@@ -10,6 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,8 +57,11 @@ public class OutboundOrderService {
     public PageResponse<OutboundOrderRes.OrderDto> search(Long organizationId,
                                                           OutboundOrderReq.SearchDto searchDto,
                                                           Pageable pageable) {
+        // 날짜 조건(LocalDate)을 하루 단위 범위로 바꾼다: from은 그날 0시부터, to는 다음 날 0시 미만
+        LocalDateTime from = searchDto.from() == null ? null : searchDto.from().atStartOfDay();
+        LocalDateTime toExclusive = searchDto.to() == null ? null : searchDto.to().plusDays(1).atStartOfDay();
         Page<OutboundOrder> pages = outboundOrderRepository.search(organizationId, searchDto.status(),
-                searchDto.from(), searchDto.to(), pageable);
+                from, toExclusive, pageable);
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }
 

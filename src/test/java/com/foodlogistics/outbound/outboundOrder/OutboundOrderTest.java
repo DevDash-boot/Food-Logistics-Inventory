@@ -7,7 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class OutboundOrderTest {
 
     private static final Long ORG_ID = 1L;
-    private static final LocalDate REQUESTED_DATE = LocalDate.of(2026, 12, 10);
+    private static final LocalDateTime REQUESTED_DATE = LocalDateTime.of(2026, 12, 10, 9, 0);
 
     private OutboundOrder newOrder() {
         return OutboundOrder.create(ORG_ID, REQUESTED_DATE);

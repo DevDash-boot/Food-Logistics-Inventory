@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +16,7 @@ public class OutboundOrderRes {
     public static class OrderDto{
         private Long id;
         private OutboundStatus status;
-        private LocalDate requestedDate;
+        private LocalDateTime requestedDate;
         private List<LineDto> lines = new ArrayList<>();
 
         public OrderDto(OutboundOrder order){

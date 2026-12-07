@@ -31,7 +31,7 @@ class OutboundOrderControllerTest {
     private String createBody(int quantity) {
         return """
                 {
-                  "requestedDate": "2026-12-10",
+                  "requestedDate": "2026-12-10T09:00:00",
                   "lines": [ { "productId": 1, "requestedQuantity": %d } ]
                 }
                 """.formatted(quantity);
@@ -64,7 +64,7 @@ class OutboundOrderControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.status").value("REQUESTED"))
-                .andExpect(jsonPath("$.data.requestedDate").value("2026-12-10"))
+                .andExpect(jsonPath("$.data.requestedDate").value("2026-12-10T09:00:00"))
                 .andExpect(jsonPath("$.data.lines[0].productId").value(1))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 // 가용 수량은 상세에서만 채우므로 등록 응답에는 없다
@@ -78,7 +78,7 @@ class OutboundOrderControllerTest {
         mockMvc.perform(post(BASE)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                { "requestedDate": "2026-12-10", "lines": [] }
+                                { "requestedDate": "2026-12-10T09:00:00", "lines": [] }
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))

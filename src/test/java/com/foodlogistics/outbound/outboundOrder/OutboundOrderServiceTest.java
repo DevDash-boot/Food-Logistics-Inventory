@@ -11,6 +11,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,7 +30,7 @@ class OutboundOrderServiceTest {
     @Autowired
     OutboundOrderService outboundOrderService;
 
-    private OutboundOrderReq.CreateDto createReq(LocalDate date, OutboundOrderReq.LineDto... lines) {
+    private OutboundOrderReq.CreateDto createReq(LocalDateTime date, OutboundOrderReq.LineDto... lines) {
         return new OutboundOrderReq.CreateDto(date, List.of(lines));
     }
 
@@ -38,7 +39,7 @@ class OutboundOrderServiceTest {
     }
 
     private OrderDto create(Long orgId, int quantity) {
-        return outboundOrderService.create(orgId, createReq(LocalDate.of(2026, 12, 10), line(10L, quantity)));
+        return outboundOrderService.create(orgId, createReq(LocalDateTime.of(2026, 12, 10, 9, 0), line(10L, quantity)));
     }
 
     private void assertApiError(Runnable action, ErrorCode expected) {
@@ -70,7 +71,7 @@ class OutboundOrderServiceTest {
 
     @Test
     void 한_상품이라도_재고가_부족하면_WAITING_STOCK() {
-        OrderDto res = outboundOrderService.create(ORG_ID, createReq(LocalDate.of(2026, 12, 10),
+        OrderDto res = outboundOrderService.create(ORG_ID, createReq(LocalDateTime.of(2026, 12, 10, 9, 0),
                 line(10L, 5),
                 line(20L, STUB_AVAILABLE + 1)));
 
@@ -80,7 +81,7 @@ class OutboundOrderServiceTest {
     @Test
     void 같은_상품이_여러_줄이면_수량을_합쳐서_재고와_비교한다() {
         // 각 줄은 60으로 가용(100) 안이지만 합치면 120이라 부족하다
-        OrderDto res = outboundOrderService.create(ORG_ID, createReq(LocalDate.of(2026, 12, 10),
+        OrderDto res = outboundOrderService.create(ORG_ID, createReq(LocalDateTime.of(2026, 12, 10, 9, 0),
                 line(10L, 60),
                 line(10L, 60)));
 
@@ -117,11 +118,11 @@ class OutboundOrderServiceTest {
     @Test
     void 목록은_같은_조직만_조회하고_상태와_기간으로_거른다() {
         OrderDto requested = outboundOrderService.create(ORG_ID,
-                createReq(LocalDate.of(2026, 12, 10), line(10L, 10)));
+                createReq(LocalDateTime.of(2026, 12, 10, 9, 0), line(10L, 10)));
         OrderDto waiting = outboundOrderService.create(ORG_ID,
-                createReq(LocalDate.of(2026, 12, 20), line(10L, STUB_AVAILABLE + 1)));
+                createReq(LocalDateTime.of(2026, 12, 20, 9, 0), line(10L, STUB_AVAILABLE + 1)));
         outboundOrderService.create(OTHER_ORG_ID,
-                createReq(LocalDate.of(2026, 12, 10), line(10L, 10)));
+                createReq(LocalDateTime.of(2026, 12, 10, 9, 0), line(10L, 10)));
 
         PageResponse<OrderDto> all = outboundOrderService.search(ORG_ID,
                 new OutboundOrderReq.SearchDto(null, null, null), PageRequest.of(0, 20));

@@ -6,7 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Long> {
@@ -26,12 +26,12 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             where o.organizationId = :organizationId
             and (:status is null or o.status = :status)
             and (:from is null or o.requestedDate >= :from)
-            and (:to is null or o.requestedDate <= :to)
+            and (:toExclusive is null or o.requestedDate < :toExclusive)
             """)
     Page<OutboundOrder> search(@Param("organizationId") Long organizationId,
                                @Param("status") OutboundStatus status,
-                               @Param("from") LocalDate from,
-                               @Param("to") LocalDate to,
+                               @Param("from") LocalDateTime from,
+                               @Param("toExclusive") LocalDateTime toExclusive,
                                Pageable pageable);
 
 
