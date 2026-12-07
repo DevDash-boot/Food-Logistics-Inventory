@@ -1,8 +1,13 @@
 package com.foodlogistics.common.response;
 
 import com.foodlogistics.common.exception.ErrorCode;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -39,5 +44,16 @@ public record ErrorResponse(String code, String message, OffsetDateTime timestam
 
     // Spring의 FieldError와 이름이 겹치지 않도록 FieldErrorDetail로 둔다.
     public record FieldErrorDetail(String field, String reason) {
+    }
+
+
+    public static void errorWrite(HttpServletResponse res , ErrorCode errorCode , ObjectMapper objectMapper) throws IOException{
+        ResponseEntity<ErrorResponse> errorResponse = fail(errorCode);
+
+        res.setStatus(errorResponse.getStatusCode().value());
+        res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        res.setCharacterEncoding(StandardCharsets.UTF_8.name());
+
+        objectMapper.writeValue(res.getWriter() , errorResponse.getBody());
     }
 }
