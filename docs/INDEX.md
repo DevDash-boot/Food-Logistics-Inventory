@@ -82,7 +82,7 @@ docs:
 
 - path: docs/wiki-draft/기술-스택.md
   title: 기술 스택·아키텍처와 프로필, 기술 선택 이유
-  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식을 정리한다
+  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식, 화면 SPA 전환 제안 요약을 정리한다
   keywords:
   - 기술 스택
   - 아키텍처
@@ -91,6 +91,8 @@ docs:
   - MySQL
   - H2
   - Mustache
+  - SPA 전환
+  - React
   - 프로필
   - JWT 인증
   - refresh 토큰
@@ -98,9 +100,26 @@ docs:
   - 동시성 방식
   - 시간대
 
+- path: docs/wiki-draft/화면-SPA-전환-가이드.md
+  title: 화면 SPA(React) 전환 가이드·개념과 변경점, 실행 방법
+  summary: mustache에서 React SPA로 전환하는 제안을 처음 보는 사람도 이해하도록 정리한다. 서버 렌더링과 SPA의 차이, React 용어, 출처·CORS·사전 요청, 토큰 재발급 흐름, 전환 후 달라지는 파일·설정·Docker·CI, 백엔드와 프론트 개발 서버 실행·빌드·테스트 방법, 문제 해결, 용어 사전, 전환 순서를 다룬다
+  keywords:
+  - SPA 전환
+  - React
+  - mustache
+  - CORS
+  - 사전 요청
+  - 출처
+  - 프론트엔드 실행
+  - npm
+  - Vite
+  - 개발 서버
+  - 토큰 재발급
+  - 전환 순서
+
 - path: docs/wiki-draft/설계-결정-기록.md
   title: 설계 결정 기록·결정 근거와 상태, 영향 문서
-  summary: 세션에서 JWT로 바꾼 인증 결정, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
+  summary: 세션에서 JWT로 바꾼 인증 결정, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면과 SPA 전환 제안, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
   keywords:
   - 설계 결정
   - 결정 기록
