@@ -73,6 +73,8 @@ sequenceDiagram
 | 라우터 | 주소(`/outbound`)에 따라 보여 줄 화면을 고른다 | 안내 표지판 |
 | 빌드 | 개발용 코드를 브라우저가 읽는 파일(HTML·JS·CSS)로 묶는 작업 | 포장 |
 | 개발 서버 | 코드를 고치면 바로 화면에 반영해 주는 임시 서버 | 미리보기 |
+| Vite | 개발 서버와 빌드를 맡는 도구. 프로젝트 뼈대를 만들고 `npm run dev`·`npm run build`를 제공한다. 직접 쓰는 코드는 설정 파일 `vite.config.js` 몇 줄(API 프록시, 빌드 출력 경로)뿐이다 | 작업장과 포장 기계 |
+| TanStack Query | 서버에서 데이터를 가져오는 일(로딩·에러 상태, 캐시, 변경 후 갱신)을 돕는 라이브러리. 화면마다 호출 코드(`useQuery`, `useMutation`)를 직접 써야 하고, 필수는 아니다 | 배달 주문 관리 도우미 |
 
 ### 2.5 출처(origin)와 CORS
 
@@ -310,7 +312,7 @@ npm test
 
 - [ ] 전환 여부와 시점(일정 영향: 프론트 통합 테스트 12/28)
 - [ ] 배포 방식: 같은 jar / 프론트 별도
-- [ ] 프론트 기술 구성(제안: Vite + React + JavaScript, React Router, TanStack Query, UI 라이브러리 하나). 수업 교재에는 프론트 내용이 없어 일반적인 구성을 제안한 것이다
+- [ ] 프론트 기술 구성(제안: 시범 단계는 최소 구성인 Vite + React + JavaScript + React Router. TanStack Query와 UI 라이브러리는 화면이 늘어나 호출 코드가 반복될 때 도입). 수업 교재에는 프론트 내용이 없어 일반적인 구성을 제안한 것이다
 - [ ] 프론트 코드 위치와 Node 버전
 - [ ] 토큰 보관 방식(`sessionStorage` 유지 여부)
 - [ ] 개발 중 프록시 병행 여부
