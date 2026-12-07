@@ -10,7 +10,7 @@ WMS 운영자가 “FEFO란 무엇인가?”, “검수 불합격 상품은 어�
 
 ### 포함
 
-- `docs/wiki-draft/*.md`와 README를 문서 원본으로 사용
+- `docs/**/*.md`와 README를 문서 원본으로 사용
 - 문서를 작은 단위로 분할해 VectorStore에 적재
 - 질문과 유사한 문서 조각을 Top-K로 검색
 - 검색 결과를 Spring AI `ChatClient`의 컨텍스트로 전달
