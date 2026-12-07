@@ -73,21 +73,21 @@ flowchart TD
 
 전체 문서 목록과 문서별 요약·키워드는 [docs/INDEX.md](docs/INDEX.md)에 있습니다. 자주 보는 문서는 아래와 같습니다.
 
-- [프로젝트 개요](docs/wiki-draft/프로젝트-개요.md)
-- [도메인 모델](docs/wiki-draft/도메인-모델.md)
-- [ERD](docs/wiki-draft/ERD.md)
-- [API 명세](docs/wiki-draft/API-명세.md)
-- [코드 컨벤션](docs/wiki-draft/코드-컨벤션.md)
-- [클래스 다이어그램](docs/wiki-draft/클래스-다이어그램.md)
-- [기술 스택](docs/wiki-draft/기술-스택.md)
-- [설계 결정 기록](docs/wiki-draft/설계-결정-기록.md)
-- [작업 분배](docs/wiki-draft/작업-분배.md)
-- [기능 목록](docs/wiki-draft/기능-목록.md)
-- [구독·결제](docs/wiki-draft/구독-결제.md)
-- [팀 작업 규칙](docs/wiki-draft/팀-작업-규칙.md)
-- [AWS 배포](docs/wiki-draft/AWS-배포.md)
-- [트러블슈팅](docs/wiki-draft/트러블슈팅.md)
-- [12월 개발 일정](docs/wiki-draft/개발-일정.md)
+- [프로젝트 개요](docs/프로젝트/프로젝트-개요.md)
+- [도메인 모델](docs/설계/도메인-모델.md)
+- [ERD](docs/설계/ERD.md)
+- [API 명세](docs/설계/API-명세.md)
+- [코드 컨벤션](docs/설계/코드-컨벤션.md)
+- [클래스 다이어그램](docs/설계/클래스-다이어그램.md)
+- [기술 스택](docs/설계/기술-스택.md)
+- [설계 결정 기록](docs/프로젝트/설계-결정-기록.md)
+- [작업 분배](docs/프로젝트/작업-분배.md)
+- [기능 목록](docs/설계/기능-목록.md)
+- [구독·결제](docs/기능/구독-결제.md)
+- [팀 작업 규칙](docs/프로젝트/팀-작업-규칙.md)
+- [AWS 배포](docs/가이드/AWS-배포.md)
+- [트러블슈팅](docs/가이드/트러블슈팅.md)
+- [12월 개발 일정](docs/프로젝트/개발-일정.md)
 
 ## 실행 예정 환경
 
@@ -175,7 +175,7 @@ $env:SPRING_PROFILES_ACTIVE = "local"; .\gradlew.bat bootRun
 - 답변에는 출처 문서와 Issue를 표시합니다.
 - 재고 변경·입고 확정·출고 확정 등 업무 API는 호출하지 않습니다.
 - 실시간 재고 판단이나 자율 에이전트 기능은 범위에서 제외합니다.
-- 상세 설계는 [AI-RAG 문서 질의](docs/wiki-draft/AI-RAG-문서질의.md)를 참고합니다.
+- 상세 설계는 [AI-RAG 문서 질의](docs/기능/AI-RAG-문서질의.md)를 참고합니다.
 
 ## 협업 규칙
 

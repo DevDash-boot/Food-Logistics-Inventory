@@ -44,6 +44,9 @@ dependencies {
 
     // Spring Boot 4.x에서 호환되는 springdoc-openapi는 3.x.x 입니다.
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+
+    // JWT
+    implementation 'com.auth0:java-jwt:4.6.2'
 }
 
 tasks.named('test') {
