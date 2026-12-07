@@ -1,9 +1,13 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes.OrderDto;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,13 +28,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional
 class OutboundOrderServiceTest {
 
-    private static final Long ORG_ID = 1L;
-    private static final Long OTHER_ORG_ID = 2L;
     private static final int STUB_AVAILABLE = 100;
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
     @Autowired
     OutboundOrderService outboundOrderService;
+
+    @Autowired
+    OrganizationRepository organizationRepository;
+
+    // 조직 FK 때문에 실제 조직 행을 만들어 쓴다. 테스트 트랜잭션과 함께 롤백된다.
+    private Long orgId;
+    private Long otherOrgId;
+
+    @BeforeEach
+    void setUpOrganizations() {
+        orgId = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "테스트 조직")).getId();
+        otherOrgId = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직")).getId();
+    }
 
     // 오늘부터 N일 뒤 오전 9시 (요청일 규칙이 "오늘 이후"라서 고정 날짜를 쓰지 않는다)
     private static LocalDateTime futureAt(int days) {
@@ -60,7 +75,7 @@ class OutboundOrderServiceTest {
 
     @Test
     void 재고가_충분하면_REQUESTED로_저장된다() {
-        OrderDto res = create(ORG_ID, 20);
+        OrderDto res = create(orgId, 20);
 
         assertThat(res.getId()).isNotNull();
         assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
@@ -71,14 +86,14 @@ class OutboundOrderServiceTest {
 
     @Test
     void 가용과_요청이_같으면_REQUESTED() {
-        OrderDto res = create(ORG_ID, STUB_AVAILABLE);
+        OrderDto res = create(orgId, STUB_AVAILABLE);
 
         assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
     }
 
     @Test
     void 한_상품이라도_재고가_부족하면_WAITING_STOCK() {
-        OrderDto res = outboundOrderService.create(ORG_ID, createReq(futureAt(7),
+        OrderDto res = outboundOrderService.create(orgId, createReq(futureAt(7),
                 line(10L, 5),
                 line(20L, STUB_AVAILABLE + 1)));
 
@@ -87,11 +102,11 @@ class OutboundOrderServiceTest {
 
     @Test
     void 같은_상품을_여러_줄로_요청하면_VALIDATION_FAILED이고_저장되지_않는다() {
-        assertApiError(() -> outboundOrderService.create(ORG_ID, createReq(futureAt(7),
+        assertApiError(() -> outboundOrderService.create(orgId, createReq(futureAt(7),
                 line(10L, 60),
                 line(10L, 40))), ErrorCode.VALIDATION_FAILED);
 
-        PageResponse<OrderDto> all = outboundOrderService.search(ORG_ID,
+        PageResponse<OrderDto> all = outboundOrderService.search(orgId,
                 new OutboundOrderReq.SearchDto(null, null, null), PageRequest.of(0, 20));
         assertThat(all.content()).isEmpty();
     }
@@ -100,7 +115,7 @@ class OutboundOrderServiceTest {
     void 요청일이_어제이면_VALIDATION_FAILED() {
         LocalDateTime yesterday = LocalDate.now(BUSINESS_ZONE).minusDays(1).atTime(9, 0);
 
-        assertApiError(() -> outboundOrderService.create(ORG_ID,
+        assertApiError(() -> outboundOrderService.create(orgId,
                 createReq(yesterday, line(10L, 10))), ErrorCode.VALIDATION_FAILED);
     }
 
@@ -110,7 +125,7 @@ class OutboundOrderServiceTest {
         LocalDateTime earliest = OutboundRequestDatePolicy
                 .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE)).atStartOfDay();
 
-        OrderDto res = outboundOrderService.create(ORG_ID, createReq(earliest, line(10L, 10)));
+        OrderDto res = outboundOrderService.create(orgId, createReq(earliest, line(10L, 10)));
 
         assertThat(res.getId()).isNotNull();
         assertThat(res.getRequestedDate()).isEqualTo(earliest);
@@ -121,7 +136,7 @@ class OutboundOrderServiceTest {
         LocalDateTime tooEarly = OutboundRequestDatePolicy
                 .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE)).minusDays(1).atStartOfDay();
 
-        assertApiError(() -> outboundOrderService.create(ORG_ID, createReq(tooEarly, line(10L, 10))),
+        assertApiError(() -> outboundOrderService.create(orgId, createReq(tooEarly, line(10L, 10))),
                 ErrorCode.VALIDATION_FAILED);
     }
 
@@ -129,9 +144,9 @@ class OutboundOrderServiceTest {
 
     @Test
     void 상세는_라인마다_현재_가용_수량을_보여준다() {
-        OrderDto created = create(ORG_ID, 20);
+        OrderDto created = create(orgId, 20);
 
-        OrderDto res = outboundOrderService.detail(ORG_ID, created.getId());
+        OrderDto res = outboundOrderService.detail(orgId, created.getId());
 
         assertThat(res.getId()).isEqualTo(created.getId());
         assertThat(res.getLines().get(0).getAvailableQuantity()).isEqualTo(STUB_AVAILABLE);
@@ -139,32 +154,32 @@ class OutboundOrderServiceTest {
 
     @Test
     void 다른_조직의_요청은_NOT_FOUND() {
-        OrderDto created = create(ORG_ID, 20);
+        OrderDto created = create(orgId, 20);
 
-        assertApiError(() -> outboundOrderService.detail(OTHER_ORG_ID, created.getId()), ErrorCode.NOT_FOUND);
+        assertApiError(() -> outboundOrderService.detail(otherOrgId, created.getId()), ErrorCode.NOT_FOUND);
     }
 
     @Test
     void 없는_요청은_NOT_FOUND() {
-        assertApiError(() -> outboundOrderService.detail(ORG_ID, 999_999L), ErrorCode.NOT_FOUND);
+        assertApiError(() -> outboundOrderService.detail(orgId, 999_999L), ErrorCode.NOT_FOUND);
     }
 
     // ---------- 목록 ----------
 
     @Test
     void 목록은_같은_조직만_조회하고_상태와_기간으로_거른다() {
-        OrderDto requested = outboundOrderService.create(ORG_ID,
+        OrderDto requested = outboundOrderService.create(orgId,
                 createReq(futureAt(7), line(10L, 10)));
-        OrderDto waiting = outboundOrderService.create(ORG_ID,
+        OrderDto waiting = outboundOrderService.create(orgId,
                 createReq(futureAt(14), line(10L, STUB_AVAILABLE + 1)));
-        outboundOrderService.create(OTHER_ORG_ID,
+        outboundOrderService.create(otherOrgId,
                 createReq(futureAt(7), line(10L, 10)));
 
-        PageResponse<OrderDto> all = outboundOrderService.search(ORG_ID,
+        PageResponse<OrderDto> all = outboundOrderService.search(orgId,
                 new OutboundOrderReq.SearchDto(null, null, null), PageRequest.of(0, 20));
-        PageResponse<OrderDto> onlyWaiting = outboundOrderService.search(ORG_ID,
+        PageResponse<OrderDto> onlyWaiting = outboundOrderService.search(orgId,
                 new OutboundOrderReq.SearchDto(OutboundStatus.WAITING_STOCK, null, null), PageRequest.of(0, 20));
-        PageResponse<OrderDto> inRange = outboundOrderService.search(ORG_ID,
+        PageResponse<OrderDto> inRange = outboundOrderService.search(orgId,
                 new OutboundOrderReq.SearchDto(null, LocalDate.now(BUSINESS_ZONE).plusDays(5), LocalDate.now(BUSINESS_ZONE).plusDays(10)),
                 PageRequest.of(0, 20));
 
@@ -178,10 +193,10 @@ class OutboundOrderServiceTest {
 
     @Test
     void 수량을_늘려_재고가_부족해지면_WAITING_STOCK() {
-        OrderDto created = create(ORG_ID, 20);
+        OrderDto created = create(orgId, 20);
         Long lineId = created.getLines().get(0).getId();
 
-        OrderDto res = outboundOrderService.changeQuantity(ORG_ID, created.getId(), lineId,
+        OrderDto res = outboundOrderService.changeQuantity(orgId, created.getId(), lineId,
                 new OutboundOrderReq.ChangeQuantityDto(STUB_AVAILABLE + 1));
 
         assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
@@ -190,10 +205,10 @@ class OutboundOrderServiceTest {
 
     @Test
     void 수량을_줄여_재고가_충분해지면_REQUESTED로_돌아간다() {
-        OrderDto created = create(ORG_ID, STUB_AVAILABLE + 1);
+        OrderDto created = create(orgId, STUB_AVAILABLE + 1);
         Long lineId = created.getLines().get(0).getId();
 
-        OrderDto res = outboundOrderService.changeQuantity(ORG_ID, created.getId(), lineId,
+        OrderDto res = outboundOrderService.changeQuantity(orgId, created.getId(), lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30));
 
         assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
@@ -201,10 +216,10 @@ class OutboundOrderServiceTest {
 
     @Test
     void 다른_조직의_요청은_수정할_수_없다() {
-        OrderDto created = create(ORG_ID, 20);
+        OrderDto created = create(orgId, 20);
         Long lineId = created.getLines().get(0).getId();
 
-        assertApiError(() -> outboundOrderService.changeQuantity(OTHER_ORG_ID, created.getId(), lineId,
+        assertApiError(() -> outboundOrderService.changeQuantity(otherOrgId, created.getId(), lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30)), ErrorCode.NOT_FOUND);
     }
 
@@ -212,14 +227,14 @@ class OutboundOrderServiceTest {
 
     @Test
     void 취소하면_CANCELLED가_되고_이후_수정과_재취소는_INVALID_STATE() {
-        OrderDto created = create(ORG_ID, 20);
+        OrderDto created = create(orgId, 20);
         Long lineId = created.getLines().get(0).getId();
 
-        OrderDto res = outboundOrderService.cancel(ORG_ID, created.getId());
+        OrderDto res = outboundOrderService.cancel(orgId, created.getId());
 
         assertThat(res.getStatus()).isEqualTo(OutboundStatus.CANCELLED);
-        assertApiError(() -> outboundOrderService.cancel(ORG_ID, created.getId()), ErrorCode.INVALID_STATE);
-        assertApiError(() -> outboundOrderService.changeQuantity(ORG_ID, created.getId(), lineId,
+        assertApiError(() -> outboundOrderService.cancel(orgId, created.getId()), ErrorCode.INVALID_STATE);
+        assertApiError(() -> outboundOrderService.changeQuantity(orgId, created.getId(), lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30)), ErrorCode.INVALID_STATE);
     }
 }

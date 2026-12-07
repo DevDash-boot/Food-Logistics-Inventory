@@ -1,5 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
@@ -22,13 +24,15 @@ import java.util.Map;
 @Transactional(readOnly = true)
 public class OutboundOrderService {
     private final OutboundOrderRepository outboundOrderRepository;
+    private final OrganizationRepository organizationRepository;
     private final ShippableStockPort shippableStockPort;
     private final Clock outboundClock;
 
     // 출고 요청 등록
     @Transactional
     public OutboundOrderRes.OrderDto create(Long organizationId, OutboundOrderReq.CreateDto req) {
-        OutboundOrder order = OutboundOrder.create(organizationId, req.requestedDate());
+        Organization organization = organizationId == null ? null : findOrganization(organizationId);
+        OutboundOrder order = OutboundOrder.create(organization, req.requestedDate());
         validateRequestedDate(req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
             order.addLine(lineDto.productId(), lineDto.requestedQuantity());
@@ -91,6 +95,12 @@ public class OutboundOrderService {
         OutboundRequestDatePolicy.validate(requestedDate, LocalDateTime.now(outboundClock));
     }
 
+    // 등록 시 요청 조직 조회
+    private Organization findOrganization(Long organizationId) {
+        return organizationRepository.findById(organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "조직을 찾을 수 없습니다."));
+    }
+
     // 같은 조직의 출고 요청 조회
     private OutboundOrder findOrder(Long organizationId, Long id) {
         return outboundOrderRepository.findDetail(id, organizationId)
@@ -108,7 +118,6 @@ public class OutboundOrderService {
         for (Long productId : requested.keySet()) {
             int requestedQty = requested.get(productId);
             int availableQty = available.getOrDefault(productId, 0);
-
             if (availableQty < requestedQty) {
                 return false;
             }

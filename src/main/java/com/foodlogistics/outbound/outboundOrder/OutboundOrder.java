@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import jakarta.persistence.*;
@@ -21,9 +22,9 @@ public class OutboundOrder {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // todo - Organization 엔터티가 생기면 @ManyToOne + @JoinColumn(name = "organization_id")로 바꾼다.
-    @Column(nullable = false)
-    private Long organizationId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "organization_id", nullable = false)
+    private Organization organization;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -35,21 +36,21 @@ public class OutboundOrder {
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
 
-    private OutboundOrder(Long organizationId, LocalDateTime requestedDate) {
-        this.organizationId = organizationId;
+    private OutboundOrder(Organization organization, LocalDateTime requestedDate) {
+        this.organization = organization;
         this.requestedDate = requestedDate;
         this.status = OutboundStatus.REQUESTED;
     }
 
     // 출고 요청 생성
-    public static OutboundOrder create(Long organizationId, LocalDateTime requestedDate) {
-        if (organizationId == null) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "organizationId는 필수입니다.");
+    public static OutboundOrder create(Organization organization, LocalDateTime requestedDate) {
+        if (organization == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조직은 필수입니다.");
         }
         if (requestedDate == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고 요청일은 필수입니다.");
         }
-        return new OutboundOrder(organizationId, requestedDate);
+        return new OutboundOrder(organization, requestedDate);
     }
 
     // 출고 라인 추가

@@ -1,5 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
@@ -15,11 +17,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 // 출고 요청 엔터티의 생성·라인 추가·상태 전이 규칙을 DB 없이 확인한다.
 class OutboundOrderTest {
 
-    private static final Long ORG_ID = 1L;
+    private static final Organization ORG = new Organization(1L, OrganizationStatus.ACTIVE, "테스트 조직");
     private static final LocalDateTime REQUESTED_DATE = LocalDateTime.of(2026, 12, 10, 9, 0);
 
     private OutboundOrder newOrder() {
-        return OutboundOrder.create(ORG_ID, REQUESTED_DATE);
+        return OutboundOrder.create(ORG, REQUESTED_DATE);
     }
 
     // 저장 전 라인은 id가 없으므로, 수량 수정 테스트에서는 저장된 것처럼 id를 넣어 둔다.
@@ -43,7 +45,7 @@ class OutboundOrderTest {
         OutboundOrder order = newOrder();
 
         assertThat(order.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
-        assertThat(order.getOrganizationId()).isEqualTo(ORG_ID);
+        assertThat(order.getOrganization()).isSameAs(ORG);
         assertThat(order.getRequestedDate()).isEqualTo(REQUESTED_DATE);
         assertThat(order.getLines()).isEmpty();
     }
@@ -51,7 +53,7 @@ class OutboundOrderTest {
     @Test
     void 조직이나_요청일이_없으면_생성할_수_없다() {
         assertApiError(() -> OutboundOrder.create(null, REQUESTED_DATE), ErrorCode.VALIDATION_FAILED);
-        assertApiError(() -> OutboundOrder.create(ORG_ID, null), ErrorCode.VALIDATION_FAILED);
+        assertApiError(() -> OutboundOrder.create(ORG, null), ErrorCode.VALIDATION_FAILED);
     }
 
     // ---------- 라인 추가 ----------
