@@ -2,6 +2,9 @@ package com.foodlogistics.outbound.outboundOrder;
 
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -24,17 +27,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OutboundOrderControllerTest {
 
     private static final String BASE = "/api/outbound-orders";
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     @Autowired
     MockMvc mockMvc;
 
+    // 오늘부터 7일 뒤 오전 9시 (요청일은 오늘 이후여야 하므로 고정 날짜를 쓰지 않는다)
+    private static String futureRequestedDate() {
+        return LocalDate.now(BUSINESS_ZONE).plusDays(7).atTime(9, 0).format(DATE_TIME);
+    }
+
     private String createBody(int quantity) {
         return """
                 {
-                  "requestedDate": "2026-12-10T09:00:00",
+                  "requestedDate": "%s",
                   "lines": [ { "productId": 1, "requestedQuantity": %d } ]
                 }
-                """.formatted(quantity);
+                """.formatted(futureRequestedDate(), quantity);
     }
 
     // 등록하고 응답 본문을 돌려준다
@@ -64,7 +74,7 @@ class OutboundOrderControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.status").value("REQUESTED"))
-                .andExpect(jsonPath("$.data.requestedDate").value("2026-12-10T09:00:00"))
+                .andExpect(jsonPath("$.data.requestedDate").value(futureRequestedDate()))
                 .andExpect(jsonPath("$.data.lines[0].productId").value(1))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 // 가용 수량은 상세에서만 채우므로 등록 응답에는 없다
@@ -93,6 +103,39 @@ class OutboundOrderControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field").value(hasItem("lines[0].requestedQuantity")));
+    }
+
+    @Test
+    void 같은_상품을_여러_줄로_보내면_400_VALIDATION_FAILED() throws Exception {
+        mockMvc.perform(post(BASE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "requestedDate": "%s",
+                                  "lines": [
+                                    { "productId": 1, "requestedQuantity": 5 },
+                                    { "productId": 1, "requestedQuantity": 3 }
+                                  ]
+                                }
+                                """.formatted(futureRequestedDate())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void 요청일이_어제이면_400_VALIDATION_FAILED() throws Exception {
+        String yesterday = LocalDate.now(BUSINESS_ZONE).minusDays(1).atTime(9, 0).format(DATE_TIME);
+
+        mockMvc.perform(post(BASE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "requestedDate": "%s",
+                                  "lines": [ { "productId": 1, "requestedQuantity": 5 } ]
+                                }
+                                """.formatted(yesterday)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     // ---------- 조회 ----------

@@ -70,6 +70,26 @@ class OutboundOrderTest {
     }
 
     @Test
+    void 같은_상품을_두_번_추가하면_VALIDATION_FAILED이고_라인은_하나만_남는다() {
+        OutboundOrder order = newOrder();
+        order.addLine(10L, 5);
+
+        assertApiError(() -> order.addLine(10L, 3), ErrorCode.VALIDATION_FAILED);
+        assertThat(order.getLines()).hasSize(1);
+        assertThat(order.getLines().get(0).getRequestedQuantity()).isEqualTo(5);
+    }
+
+    @Test
+    void 다른_상품은_각각_한_라인씩_추가할_수_있다() {
+        OutboundOrder order = newOrder();
+
+        order.addLine(10L, 5);
+        order.addLine(20L, 3);
+
+        assertThat(order.getLines()).hasSize(2);
+    }
+
+    @Test
     void 요청_수량이_1이면_라인을_추가할_수_있다() {
         OutboundOrder order = newOrder();
 

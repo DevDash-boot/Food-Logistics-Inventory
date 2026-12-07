@@ -10,6 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -22,11 +23,13 @@ import java.util.Map;
 public class OutboundOrderService {
     private final OutboundOrderRepository outboundOrderRepository;
     private final ShippableStockPort shippableStockPort;
+    private final Clock outboundClock;
 
     // 출고 요청 등록
     @Transactional
     public OutboundOrderRes.OrderDto create(Long organizationId, OutboundOrderReq.CreateDto req) {
         OutboundOrder order = OutboundOrder.create(organizationId, req.requestedDate());
+        validateRequestedDate(req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
             order.addLine(lineDto.productId(), lineDto.requestedQuantity());
         }
@@ -81,6 +84,11 @@ public class OutboundOrderService {
         OutboundOrder order = findOrder(organizationId, id);
         order.cancel();
         return new OutboundOrderRes.OrderDto(order);
+    }
+
+    // 출고 요청일은 신청 시각 기준 가장 이른 출고일 이후여야 한다(오전 12시 이전 오늘, 이후 내일)
+    private void validateRequestedDate(LocalDateTime requestedDate) {
+        OutboundRequestDatePolicy.validate(requestedDate, LocalDateTime.now(outboundClock));
     }
 
     // 같은 조직의 출고 요청 조회

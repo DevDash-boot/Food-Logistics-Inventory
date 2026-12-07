@@ -162,6 +162,8 @@
 ```
 
 - `requestedDate`는 출고 일자와 시각을 함께 담는 로컬 날짜시간(`yyyy-MM-ddTHH:mm:ss`, 서버 시간대 기준)이다. 날짜만 보내면 `400`이다.
+- `requestedDate`는 신청 시각(`Asia/Seoul` 기준) 기준으로 가장 이른 출고일 이후여야 한다. 오전 12시 이전에 신청하면 오늘부터, 12시 이후에 신청하면 내일부터 요청할 수 있다. 그보다 이른 날짜면 `400 VALIDATION_FAILED`다.
+- 같은 상품은 한 라인으로만 요청한다. 같은 `productId`가 두 번 있으면 `400 VALIDATION_FAILED`다.
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
 - 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `lines`를 담는다.
 

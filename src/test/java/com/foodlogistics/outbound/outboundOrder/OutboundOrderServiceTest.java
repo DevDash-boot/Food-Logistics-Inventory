@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,9 +27,15 @@ class OutboundOrderServiceTest {
     private static final Long ORG_ID = 1L;
     private static final Long OTHER_ORG_ID = 2L;
     private static final int STUB_AVAILABLE = 100;
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
     @Autowired
     OutboundOrderService outboundOrderService;
+
+    // 오늘부터 N일 뒤 오전 9시 (요청일 규칙이 "오늘 이후"라서 고정 날짜를 쓰지 않는다)
+    private static LocalDateTime futureAt(int days) {
+        return LocalDate.now(BUSINESS_ZONE).plusDays(days).atTime(9, 0);
+    }
 
     private OutboundOrderReq.CreateDto createReq(LocalDateTime date, OutboundOrderReq.LineDto... lines) {
         return new OutboundOrderReq.CreateDto(date, List.of(lines));
@@ -39,7 +46,7 @@ class OutboundOrderServiceTest {
     }
 
     private OrderDto create(Long orgId, int quantity) {
-        return outboundOrderService.create(orgId, createReq(LocalDateTime.of(2026, 12, 10, 9, 0), line(10L, quantity)));
+        return outboundOrderService.create(orgId, createReq(futureAt(7), line(10L, quantity)));
     }
 
     private void assertApiError(Runnable action, ErrorCode expected) {
@@ -71,7 +78,7 @@ class OutboundOrderServiceTest {
 
     @Test
     void 한_상품이라도_재고가_부족하면_WAITING_STOCK() {
-        OrderDto res = outboundOrderService.create(ORG_ID, createReq(LocalDateTime.of(2026, 12, 10, 9, 0),
+        OrderDto res = outboundOrderService.create(ORG_ID, createReq(futureAt(7),
                 line(10L, 5),
                 line(20L, STUB_AVAILABLE + 1)));
 
@@ -79,14 +86,43 @@ class OutboundOrderServiceTest {
     }
 
     @Test
-    void 같은_상품이_여러_줄이면_수량을_합쳐서_재고와_비교한다() {
-        // 각 줄은 60으로 가용(100) 안이지만 합치면 120이라 부족하다
-        OrderDto res = outboundOrderService.create(ORG_ID, createReq(LocalDateTime.of(2026, 12, 10, 9, 0),
+    void 같은_상품을_여러_줄로_요청하면_VALIDATION_FAILED이고_저장되지_않는다() {
+        assertApiError(() -> outboundOrderService.create(ORG_ID, createReq(futureAt(7),
                 line(10L, 60),
-                line(10L, 60)));
+                line(10L, 40))), ErrorCode.VALIDATION_FAILED);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
-        assertThat(res.getLines()).hasSize(2);
+        PageResponse<OrderDto> all = outboundOrderService.search(ORG_ID,
+                new OutboundOrderReq.SearchDto(null, null, null), PageRequest.of(0, 20));
+        assertThat(all.content()).isEmpty();
+    }
+
+    @Test
+    void 요청일이_어제이면_VALIDATION_FAILED() {
+        LocalDateTime yesterday = LocalDate.now(BUSINESS_ZONE).minusDays(1).atTime(9, 0);
+
+        assertApiError(() -> outboundOrderService.create(ORG_ID,
+                createReq(yesterday, line(10L, 10))), ErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void 가장_이른_출고일이면_등록된다() {
+        // 실행 시각에 따라 가장 이른 출고일(오늘 또는 내일)이 달라지므로 규칙 함수로 계산한다
+        LocalDateTime earliest = OutboundRequestDatePolicy
+                .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE)).atStartOfDay();
+
+        OrderDto res = outboundOrderService.create(ORG_ID, createReq(earliest, line(10L, 10)));
+
+        assertThat(res.getId()).isNotNull();
+        assertThat(res.getRequestedDate()).isEqualTo(earliest);
+    }
+
+    @Test
+    void 가장_이른_출고일_하루_전이면_VALIDATION_FAILED() {
+        LocalDateTime tooEarly = OutboundRequestDatePolicy
+                .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE)).minusDays(1).atStartOfDay();
+
+        assertApiError(() -> outboundOrderService.create(ORG_ID, createReq(tooEarly, line(10L, 10))),
+                ErrorCode.VALIDATION_FAILED);
     }
 
     // ---------- 상세 ----------
@@ -118,18 +154,18 @@ class OutboundOrderServiceTest {
     @Test
     void 목록은_같은_조직만_조회하고_상태와_기간으로_거른다() {
         OrderDto requested = outboundOrderService.create(ORG_ID,
-                createReq(LocalDateTime.of(2026, 12, 10, 9, 0), line(10L, 10)));
+                createReq(futureAt(7), line(10L, 10)));
         OrderDto waiting = outboundOrderService.create(ORG_ID,
-                createReq(LocalDateTime.of(2026, 12, 20, 9, 0), line(10L, STUB_AVAILABLE + 1)));
+                createReq(futureAt(14), line(10L, STUB_AVAILABLE + 1)));
         outboundOrderService.create(OTHER_ORG_ID,
-                createReq(LocalDateTime.of(2026, 12, 10, 9, 0), line(10L, 10)));
+                createReq(futureAt(7), line(10L, 10)));
 
         PageResponse<OrderDto> all = outboundOrderService.search(ORG_ID,
                 new OutboundOrderReq.SearchDto(null, null, null), PageRequest.of(0, 20));
         PageResponse<OrderDto> onlyWaiting = outboundOrderService.search(ORG_ID,
                 new OutboundOrderReq.SearchDto(OutboundStatus.WAITING_STOCK, null, null), PageRequest.of(0, 20));
         PageResponse<OrderDto> inRange = outboundOrderService.search(ORG_ID,
-                new OutboundOrderReq.SearchDto(null, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 15)),
+                new OutboundOrderReq.SearchDto(null, LocalDate.now(BUSINESS_ZONE).plusDays(5), LocalDate.now(BUSINESS_ZONE).plusDays(10)),
                 PageRequest.of(0, 20));
 
         assertThat(all.content()).extracting(OrderDto::getId)
