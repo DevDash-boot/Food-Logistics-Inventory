@@ -45,7 +45,13 @@
 
 | 번호 | 시나리오 | 기대 결과 | 결과 | 비고 |
 |---|---|---|---|---|
-|  |  |  |  |  |
+| C-A1 | 출고처 등록(`POST /api/customers`) | 201, `id` 발급, `active: true` | 통과 | 2026-12-08, local, `feat/8-outbound-customer` |
+| C-A2 | 같은 출고처 코드로 다시 등록 | 409 `CONFLICT` | 통과 | 2026-12-08 |
+| C-A3 | 출고처 키워드 검색(`GET /api/customers?keyword=`) | 이름·코드 일부로 조회된다 | 통과 | 2026-12-08 |
+| C-A4 | 출고처를 지정한 출고 요청 등록 | 201, 응답에 `customerId`·`customerName` | 통과 | 2026-12-08 |
+| C-A5 | `customerId` 없이 출고 요청 | 400 `VALIDATION_FAILED`, 필드 `customerId` | 통과 | 2026-12-08 |
+| C-A6 | 없는 `customerId`로 출고 요청 | 404 `NOT_FOUND` | 통과 | 2026-12-08 |
+| C-A7 | 출고 요청 목록·상세의 출고처 표시 | 목록·상세에 `customerId`·`customerName`이 담긴다 | 통과 | 2026-12-08 |
 
 ## 발견 사항
 

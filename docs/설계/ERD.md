@@ -865,7 +865,7 @@ erDiagram
 |---|---|---|
 | `ReceivingInspection` | `measured_temperature`(측정 온도, 소수). 보관 유형별 허용 온도를 벗어나면 불합격 사유 `TEMPERATURE_OUT_OF_RANGE`(온도 불량) | A, #2·#3 |
 | `Product` | `imminent_days`(임박 기준 일수), `min_shippable_days`(출고 허용 최소 잔여 일수). 값이 없으면 기본값을 쓴다 | B, #5 (출고 적용은 C, #6) |
-| `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. B의 `Supplier`와 함께 쓸지 별도로 둘지는 B·D와 합의하며, 합의 결과에 따라 이 표를 고친다 | C, #8 |
+| `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓸지 별도로 둘지는 B·D와 합의하며, 합의 결과에 따라 이 표를 고친다 | C, #8 |
 
 - 창고 안 만료 재고 폐기(#12, 선택 기능)에 필요한 `DisposalRecord` 출처 구분은 진행이 정해지면 추가한다.
 
@@ -874,9 +874,10 @@ erDiagram
 | 엔터티 | 상태 | 이슈 |
 |---|---|---|
 | Organization, User, Role, UserRole | 구현됨 | #66 |
-| OutboundOrder, OutboundLine | 구현됨(조직·상품은 `Long` 임시 참조) | #8 |
+| OutboundOrder, OutboundLine | 구현됨(상품은 `Long` 임시 참조) | #8 |
+| Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
 | RefreshToken | 설계만 있음 | #66 후속(JWT 구현) |
-| Customer, 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 #8 |
+| 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
