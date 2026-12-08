@@ -1,6 +1,13 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -9,10 +16,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -20,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // 출고 요청 API의 상태 코드와 공통 응답·에러 형식이 API 명세와 맞는지 확인한다.
-// 로그인 연동(#13) 전이라 SecurityConfig가 모든 요청을 허용하고, 조직은 Controller의 임시 ID를 쓴다.
+// 조직은 로그인 사용자(JwtPrincipal)에서 가져오므로 테스트마다 인증 정보를 넣고 호출한다.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -33,6 +47,31 @@ class OutboundOrderControllerTest {
     @Autowired
     MockMvc mockMvc;
 
+    @Autowired
+    OrganizationRepository organizationRepository;
+
+    @Autowired
+    CustomerRepository customerRepository;
+
+    private Long customerId;
+
+    // 조직과 그 조직의 출고처를 만들고, 그 조직 사용자로 로그인한 상태에서 시작한다. 테스트 트랜잭션과 함께 롤백된다.
+    @BeforeEach
+    void setUpOrganizationAndCustomer() {
+        Organization organization = saveOrganization("테스트 조직");
+        customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
+        TestSecurityContextHolder.setAuthentication(loginOf(organization));
+    }
+
+    private Organization saveOrganization(String name) {
+        return organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, name));
+    }
+
+    private static Authentication loginOf(Organization organization) {
+        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "outbound-tester", List.of());
+        return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
+    }
+
     // 오늘부터 7일 뒤 오전 9시 (요청일은 오늘 이후여야 하므로 고정 날짜를 쓰지 않는다)
     private static String futureRequestedDate() {
         return LocalDate.now(BUSINESS_ZONE).plusDays(7).atTime(9, 0).format(DATE_TIME);
@@ -42,9 +81,10 @@ class OutboundOrderControllerTest {
         return """
                 {
                   "requestedDate": "%s",
+                  "customerId": %d,
                   "lines": [ { "productId": 1, "requestedQuantity": %d } ]
                 }
-                """.formatted(futureRequestedDate(), quantity);
+                """.formatted(futureRequestedDate(), customerId, quantity);
     }
 
     // 등록하고 응답 본문을 돌려준다
@@ -88,8 +128,8 @@ class OutboundOrderControllerTest {
         mockMvc.perform(post(BASE)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                { "requestedDate": "2026-12-10T09:00:00", "lines": [] }
-                                """))
+                                { "requestedDate": "2026-12-10T09:00:00", "customerId": %d, "lines": [] }
+                                """.formatted(customerId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field").value(hasItem("lines")));
@@ -112,12 +152,13 @@ class OutboundOrderControllerTest {
                         .content("""
                                 {
                                   "requestedDate": "%s",
+                                  "customerId": %d,
                                   "lines": [
                                     { "productId": 1, "requestedQuantity": 5 },
                                     { "productId": 1, "requestedQuantity": 3 }
                                   ]
                                 }
-                                """.formatted(futureRequestedDate())))
+                                """.formatted(futureRequestedDate(), customerId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -131,9 +172,10 @@ class OutboundOrderControllerTest {
                         .content("""
                                 {
                                   "requestedDate": "%s",
+                                  "customerId": %d,
                                   "lines": [ { "productId": 1, "requestedQuantity": 5 } ]
                                 }
-                                """.formatted(yesterday)))
+                                """.formatted(yesterday, customerId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -168,6 +210,25 @@ class OutboundOrderControllerTest {
                 .andExpect(jsonPath("$.data.page").value(0))
                 .andExpect(jsonPath("$.data.size").value(20))
                 .andExpect(jsonPath("$.data.totalElements").isNumber());
+    }
+
+    // ---------- 인증·조직 범위 ----------
+
+    @Test
+    void 로그인하지_않으면_401_UNAUTHORIZED() throws Exception {
+        mockMvc.perform(get(BASE).with(anonymous()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void 다른_조직_사용자에게는_요청이_404_NOT_FOUND() throws Exception {
+        long id = idOf(createOrder(20));
+        Organization other = saveOrganization("다른 조직");
+
+        mockMvc.perform(get(BASE + "/{id}", id).with(authentication(loginOf(other))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     // ---------- 수량 수정 ----------
