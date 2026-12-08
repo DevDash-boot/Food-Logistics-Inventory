@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -22,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // 실제 애플리케이션 설정에서 화면용 에러 템플릿과 검증 메시지 언어 고정이 동작하는지 확인한다.
 // MockMvc는 서블릿 컨테이너의 /error 전달을 하지 않으므로, 에러 화면은 /error를 직접 호출해 확인한다.
+// 공개 경로가 아닌 주소는 인증이 필요하므로 로그인한 사용자로 호출한다.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(ErrorPageAndLocaleTest.LocaleTestController.class)
@@ -35,7 +37,7 @@ class ErrorPageAndLocaleTest {
 
     @Test
     void 화면_404는_에러_화면_템플릿으로_보여_준다() throws Exception {
-        mockMvc.perform(get("/error")
+        mockMvc.perform(get("/error").with(user("tester"))
                         .requestAttr(STATUS_CODE, 404)
                         .requestAttr(REQUEST_URI, "/no-such-page")
                         .accept(MediaType.TEXT_HTML))
@@ -46,7 +48,7 @@ class ErrorPageAndLocaleTest {
 
     @Test
     void 화면_500은_서버_오류_화면_템플릿으로_보여_준다() throws Exception {
-        mockMvc.perform(get("/error")
+        mockMvc.perform(get("/error").with(user("tester"))
                         .requestAttr(STATUS_CODE, 500)
                         .requestAttr(REQUEST_URI, "/inbound")
                         .accept(MediaType.TEXT_HTML))
@@ -56,7 +58,7 @@ class ErrorPageAndLocaleTest {
 
     @Test
     void 영어_Accept_Language로_요청해도_검증_메시지는_한국어로_응답한다() throws Exception {
-        mockMvc.perform(get("/api/test/locale")
+        mockMvc.perform(get("/api/test/locale").with(user("tester"))
                         .param("size", "0")
                         .header("Accept-Language", "en-US"))
                 .andExpect(status().isBadRequest())

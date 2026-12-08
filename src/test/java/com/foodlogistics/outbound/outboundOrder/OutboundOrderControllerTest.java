@@ -1,6 +1,9 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -13,11 +16,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -25,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // 출고 요청 API의 상태 코드와 공통 응답·에러 형식이 API 명세와 맞는지 확인한다.
-// 로그인 연동(#13) 전이라 SecurityConfig가 모든 요청을 허용하고, 조직은 Controller의 임시 ID를 쓴다.
+// 조직은 로그인 사용자(JwtPrincipal)에서 가져오므로 테스트마다 인증 정보를 넣고 호출한다.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -39,28 +48,28 @@ class OutboundOrderControllerTest {
     MockMvc mockMvc;
 
     @Autowired
-    JdbcTemplate jdbcTemplate;
-
-    @Autowired
     OrganizationRepository organizationRepository;
 
     @Autowired
     CustomerRepository customerRepository;
 
-    // Controller가 쓰는 임시 조직 ID(1)와 같다. 로그인 연동(#13) 후 임시 ID가 없어지면 이 준비도 함께 정리한다.
-    private static final long TEMP_ORG_ID = 1L;
-
     private Long customerId;
 
-    // 테스트 DB에는 조직 시드가 없어서 Controller의 임시 조직(1번)을 직접 넣고, 그 조직의 출고처를 만든다.
-    // 테스트 트랜잭션과 함께 롤백된다.
+    // 조직과 그 조직의 출고처를 만들고, 그 조직 사용자로 로그인한 상태에서 시작한다. 테스트 트랜잭션과 함께 롤백된다.
     @BeforeEach
     void setUpOrganizationAndCustomer() {
-        if (!organizationRepository.existsById(TEMP_ORG_ID)) {
-            jdbcTemplate.update("insert into organization_tb (id, status, name) values (?, 'ACTIVE', '테스트 조직')", TEMP_ORG_ID);
-        }
-        customerId = customerRepository.save(Customer.create(
-                organizationRepository.findById(TEMP_ORG_ID).orElseThrow(), "C001", "테스트 출고처", null)).getId();
+        Organization organization = saveOrganization("테스트 조직");
+        customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
+        TestSecurityContextHolder.setAuthentication(loginOf(organization));
+    }
+
+    private Organization saveOrganization(String name) {
+        return organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, name));
+    }
+
+    private static Authentication loginOf(Organization organization) {
+        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "outbound-tester", List.of());
+        return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 
     // 오늘부터 7일 뒤 오전 9시 (요청일은 오늘 이후여야 하므로 고정 날짜를 쓰지 않는다)
@@ -201,6 +210,25 @@ class OutboundOrderControllerTest {
                 .andExpect(jsonPath("$.data.page").value(0))
                 .andExpect(jsonPath("$.data.size").value(20))
                 .andExpect(jsonPath("$.data.totalElements").isNumber());
+    }
+
+    // ---------- 인증·조직 범위 ----------
+
+    @Test
+    void 로그인하지_않으면_401_UNAUTHORIZED() throws Exception {
+        mockMvc.perform(get(BASE).with(anonymous()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void 다른_조직_사용자에게는_요청이_404_NOT_FOUND() throws Exception {
+        long id = idOf(createOrder(20));
+        Organization other = saveOrganization("다른 조직");
+
+        mockMvc.perform(get(BASE + "/{id}", id).with(authentication(loginOf(other))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     // ---------- 수량 수정 ----------
