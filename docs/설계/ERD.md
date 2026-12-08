@@ -27,6 +27,8 @@ erDiagram
   Organization ||--o{ Warehouse : owns
   Organization ||--o{ InboundOrder : owns
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o{ Customer : owns
+  Customer ||--o{ OutboundOrder : receives
   Organization ||--o{ ReturnOrder : owns
   Organization ||--o{ Stocktake : owns
   SubscriptionPlan ||--o{ Subscription : defines
@@ -170,6 +172,8 @@ erDiagram
     string name
     string storage_type
     boolean active
+    int imminent_days
+    int min_shippable_days
   }
   Warehouse {
     bigint id PK
@@ -205,6 +209,7 @@ erDiagram
     bigint inbound_order_id FK
     string result
     string reason
+    decimal measured_temperature
   }
   PutawayTask {
     bigint id PK
@@ -284,8 +289,17 @@ erDiagram
   OutboundOrder {
     bigint id PK
     bigint organization_id FK
+    bigint customer_id FK
     string status
     datetime requested_date
+  }
+  Customer {
+    bigint id PK
+    bigint organization_id FK
+    string code
+    string name
+    string address
+    boolean active
   }
   OutboundLine {
     bigint id PK
@@ -481,6 +495,7 @@ erDiagram
     bigint inbound_order_id FK
     string result
     string reason
+    decimal measured_temperature
   }
   PutawayTask {
     bigint id PK
@@ -545,6 +560,8 @@ erDiagram
     string name
     string storage_type
     boolean active
+    int imminent_days
+    int min_shippable_days
   }
   Warehouse {
     bigint id PK
@@ -627,6 +644,8 @@ erDiagram
 ```mermaid
 erDiagram
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o{ Customer : owns
+  Customer ||--o{ OutboundOrder : receives
   OutboundOrder ||--|{ OutboundLine : includes
   Product ||--o{ OutboundLine : shipped
   OutboundOrder ||--o{ Allocation : reserves
@@ -641,8 +660,17 @@ erDiagram
   OutboundOrder {
     bigint id PK
     bigint organization_id FK
+    bigint customer_id FK
     string status
     datetime requested_date
+  }
+  Customer {
+    bigint id PK
+    bigint organization_id FK
+    string code
+    string name
+    string address
+    boolean active
   }
   OutboundLine {
     bigint id PK
@@ -829,6 +857,18 @@ erDiagram
 - `UserRole`은 자체 `id`를 갖고 `(user_id, role_id)` 복합 유일 제약을 건다.
 - 아직 다른 파트 엔터티가 없는 연관은 임시로 `organizationId`·`productId` 같은 `Long` 필드로 두고, 엔터티가 생기면 `@ManyToOne`으로 바꾼다(`OutboundOrder`·`OutboundLine`의 `todo` 주석).
 
+### 식품 기능 추가분 (제안)
+
+식품 WMS 기능 논의로 추가한 엔터티·컬럼이다. 아래 이름은 **제안**이다. 담당 파트가 이미 진행 중인 구현(브랜치·PR·코드)에서 다른 이름을 쓰고 있으면 그 이름을 기준으로 삼고 이 문서와 [API 명세](API-명세.md)를 그에 맞춰 고친다. 고칠 때는 관련 이슈에도 바뀐 이름을 적는다.
+
+| 엔터티 | 추가 내용 | 담당·이슈 |
+|---|---|---|
+| `ReceivingInspection` | `measured_temperature`(측정 온도, 소수). 보관 유형별 허용 온도를 벗어나면 불합격 사유 `TEMPERATURE_OUT_OF_RANGE`(온도 불량) | A, #2·#3 |
+| `Product` | `imminent_days`(임박 기준 일수), `min_shippable_days`(출고 허용 최소 잔여 일수). 값이 없으면 기본값을 쓴다 | B, #5 (출고 적용은 C, #6) |
+| `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. B의 `Supplier`와 함께 쓸지 별도로 둘지는 B·D와 합의하며, 합의 결과에 따라 이 표를 고친다 | C, #8 |
+
+- 창고 안 만료 재고 폐기(#12, 선택 기능)에 필요한 `DisposalRecord` 출처 구분은 진행이 정해지면 추가한다.
+
 ### 구현 현황
 
 | 엔터티 | 상태 | 이슈 |
@@ -836,6 +876,7 @@ erDiagram
 | Organization, User, Role, UserRole | 구현됨 | #66 |
 | OutboundOrder, OutboundLine | 구현됨(조직·상품은 `Long` 임시 참조) | #8 |
 | RefreshToken | 설계만 있음 | #66 후속(JWT 구현) |
+| Customer, 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 #8 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
@@ -853,6 +894,7 @@ erDiagram
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.
 - `ReturnToSupplier`: `REQUESTED`, `COMPLETED`, `CANCELLED`
+- `ReceivingInspection.reason`(불합격 사유)에는 `TEMPERATURE_OUT_OF_RANGE`(온도 불량, #2)를 포함한다. 그 밖의 사유 코드는 #2에서 정한다.
 - `SubscriptionPlan`: `ACTIVE`, `INACTIVE`
 - `BillingKey`: `ACTIVE`, `DELETED`
 - `Subscription`: `PENDING`, `ACTIVE`, `PAST_DUE`, `CANCEL_SCHEDULED`, `CANCELLED`
