@@ -7,10 +7,9 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 
 public interface UserRoleRepository extends JpaRepository<UserRole , Long> {
-
     @Query("""
-    select ur.role.code from UserRole ur 
+    select ur.role.roleCode from UserRole ur 
     where ur.user.id = :userId
 """)
-    List<RoleCode> findRoleCodesByLoginId(@Param("userId") Long userId);
+    List<RoleCode> findRoleCodesByUserId(@Param("userId") Long userId);
 }

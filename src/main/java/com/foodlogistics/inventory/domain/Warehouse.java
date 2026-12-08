@@ -1,0 +1,32 @@
+package com.foodlogistics.inventory.domain;
+
+import com.foodlogistics.account.organization.Organization;
+import jakarta.persistence.*;
+import lombok.Getter;
+
+@Entity
+@Getter
+@Table(
+        name = "warehouse",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_warehouse_organization_code",
+                columnNames = {"organization_id", "code"}
+        )
+)
+public class Warehouse {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id; //	창고의 DB 식별자
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "organization_id", nullable = false)
+    private Organization organization;
+
+    @Column(nullable = false)
+    private String code; // 조직 내 창고 코드
+
+    @Column(nullable = false)
+    private String name; //	화면에 표시할 창고명
+
+}

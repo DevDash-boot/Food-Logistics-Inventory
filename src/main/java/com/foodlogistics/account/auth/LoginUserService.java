@@ -14,8 +14,8 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class LoginUserService implements UserDetailsService {
-    private UserRepository userRepository;
-    private UserRoleRepository userRoleRepository;
+    private final UserRepository userRepository;
+    private final UserRoleRepository userRoleRepository;
 
     // 로그인 인증 진행할 때 사용. DB에서 매칭되는 User 가져옴.
     @Override
@@ -24,8 +24,8 @@ public class LoginUserService implements UserDetailsService {
         User user = userRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new UsernameNotFoundException("사용자를 찾을 수 없습니다"));
 
-        List<RoleCode> codes = userRoleRepository.findRoleCodesByLoginId(user.getId());
+        List<RoleCode> roleCodes = userRoleRepository.findRoleCodesByUserId(user.getId());
 
-        return new LoginUser(user, codes);
+        return new LoginUser(user, roleCodes);
     }
 }

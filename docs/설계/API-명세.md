@@ -9,7 +9,7 @@
 - 검증 실패는 `400`, 권한 부족은 `403`, 대상 없음은 `404`, 상태·재고 충돌은 `409`를 사용한다.
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
 - 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
-- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다.
+- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면을 React SPA로 전환하는 안은 검토 중이며 확정되면 이 설명을 바꾼다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
 - 로그인(#66)과 권한 검사(#13)가 끝나기 전까지 `SecurityConfig`는 임시로 모든 요청을 허용하고 CSRF를 끈다. 운영 배포 전에 제거한다.
 - 응답·에러 형식(`ApiResponse`·`ErrorResponse`·`PageResponse`)과 공통 에러 코드는 구현되어 있다(#14). 아래 엔드포인트는 기준 설계이며 파트별 Issue에서 구현한다. 현재는 컨트롤러 골격만 있고 구현된 엔드포인트가 없다.
 
@@ -70,7 +70,7 @@
     - 클래스 단위 검증(예: 시작일이 종료일보다 앞서야 함)처럼 특정 필드가 없는 오류는 `field`가 `null`이다
   - `reason`: 해당 필드의 실패 사유. 서버 OS 언어나 요청 `Accept-Language`와 관계없이 한국어로 응답한다(`spring.web.locale: ko_KR` 고정)
 - `500`은 `message`를 고정 문구로 응답하고, 상세 원인은 서버 로그에만 남긴다.
-- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다.
+- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. SPA로 전환하면 화면 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다(제안, #96).
 
 ### 공통 에러 코드표
 
@@ -133,14 +133,14 @@
 
 소셜 로그인과 이메일 인증은 제공하지 않는다. 내부 인증 방식은 JWT 기반으로 최소한으로 구현하며 세션(쿠키)은 사용하지 않는다. 웹 화면과 이후 핸디 스캐너·모바일 단말이 같은 방식으로 호출한다.
 
-- **발급**: 로그인에 성공하면 응답 헤더 `Authorization: Bearer <access 토큰>`과 `Refresh-Token: <refresh 토큰>`으로 돌려주고, 본문에는 사용자 정보(`id`, `loginId`, `name`)만 담는다. 비밀번호와 토큰은 본문에 넣지 않는다. 브라우저 JS가 헤더를 읽을 수 있도록 CORS 설정에서 두 헤더를 노출한다.
+- **발급**: 로그인에 성공하면 응답 헤더 `Authorization: Bearer <access 토큰>`과 `Refresh-Token: <refresh 토큰>`으로 돌려주고, 본문에는 사용자 정보(`id`, `loginId`, `name`)만 담는다. 비밀번호와 토큰은 본문에 넣지 않는다. 브라우저 JS가 헤더를 읽을 수 있도록 CORS 설정에서 두 헤더를 노출한다. CORS는 화면과 API의 출처가 다른 SPA 전환 때 도입하며(#94), 같은 출처의 mustache 화면에서는 필요하지 않다.
 - **access 토큰**: JWT(HS512 서명), 기준 만료 30분이다. 클레임은 `sub`(로그인 ID), `iat`, `exp`, `id`(사용자 번호)와 조직·역할 식별에 필요한 값만 담고, 비밀번호·개인정보는 넣지 않는다. 인증이 필요한 `/api` 요청은 `Authorization: Bearer <access 토큰>` 헤더로 보낸다.
 - **refresh 토큰**: 추측할 수 없는 무작위 문자열(UUID)이며 서버 DB(`refresh_token_tb`)에 저장한다. 기준 만료는 14일이고 쿠키로 보내지 않는다. 재발급·로그아웃 요청은 본문 `{"refreshToken": "..."}`으로 보낸다.
 - **재발급**: access 토큰이 만료되면 `401 ACCESS_TOKEN_EXPIRED`를 받고, 클라이언트는 `/api/auth/refresh`로 새 토큰을 받아 요청을 다시 보낸다. 재발급할 때마다 쓴 refresh 토큰을 지우고 새 refresh 토큰을 준다(교체). 새 access 토큰의 역할은 DB의 현재 값을 읽어 만든다. 서명이 틀린 토큰은 만료 여부와 관계없이 `401 UNAUTHORIZED`다.
 - **폐기**: 로그아웃하면 그 refresh 토큰을 지운다. 사용자 비밀번호를 바꾸거나 계정을 비활성화하면 그 사용자의 refresh 토큰을 모두 지운다. 이미 발급된 access 토큰은 만료까지 유효하다. 역할 변경은 refresh 토큰을 지우지 않으며, 다음 재발급부터 새 역할이 반영된다.
 - **요청 처리**: 인증 필터는 잘못된 토큰이어도 요청을 막지 않고 인증 정보만 넣지 않는다. 막는 일은 주소 규칙이 한다. 인증 없이 열리는 주소는 `/api/organizations`, `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, 화면 경로이고, 나머지 `/api/**`는 인증이 필요하다. 서버는 세션을 만들지 않는다(STATELESS).
 - **필터 단계 오류**: 필터에서 발생한 `401`·`403`은 `GlobalExceptionHandler`에 도달하지 않으므로 인증 진입점과 접근 거부 핸들러가 같은 `ErrorResponse` 형식으로 직접 응답한다.
-- 토큰 값은 로그·응답 메시지·문서에 남기지 않는다. 서명 키는 환경 변수로만 주입한다. 화면은 access·refresh 토큰을 `sessionStorage`에 두고 `/api` 호출 때 헤더에 실으며, 화면 경로 자체는 인증 없이 열린다([기술 스택](기술-스택.md)).
+- 토큰 값은 로그·응답 메시지·문서에 남기지 않는다. 서명 키는 환경 변수로만 주입한다. 화면은 access·refresh 토큰을 `sessionStorage`에 두고 `/api` 호출 때 헤더에 실으며, 화면 경로 자체는 인증 없이 열린다([기술 스택](기술-스택.md)). SPA로 전환하면 토큰 보관 방식을 다시 검토한다(#93).
 - 만료 시간은 설정 값(`app.jwt.*`)이며 위 값은 기준이다.
 - 이 단계에서는 이미 사용한 refresh 토큰의 재사용 탐지와 access 토큰 차단 목록을 구현하지 않는다([기술 스택](기술-스택.md) 확장 과제).
 
@@ -154,15 +154,57 @@
 
 ```json
 {
-  "requestedDate": "2026-12-10",
+  "requestedDate": "2026-12-10T09:00:00",
   "lines": [
     { "productId": 1, "requestedQuantity": 20 }
   ]
 }
 ```
 
+- `requestedDate`는 출고 일자와 시각을 함께 담는 로컬 날짜시간(`yyyy-MM-ddTHH:mm:ss`, 서버 시간대 기준)이다. 날짜만 보내면 `400`이다.
+- `requestedDate`는 신청 시각(`Asia/Seoul` 기준) 기준으로 가장 이른 출고일 이후여야 한다. 오전 12시 이전에 신청하면 오늘부터, 12시 이후에 신청하면 내일부터 요청할 수 있다. 그보다 이른 날짜면 `400 VALIDATION_FAILED`다.
+- 같은 상품은 한 라인으로만 요청한다. 같은 `productId`가 두 번 있으면 `400 VALIDATION_FAILED`다.
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
 - 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `lines`를 담는다.
+
+출고 요청 상품 수량 수정(`PATCH /api/outbound-orders/{id}/lines/{lineId}`, #8).
+
+```json
+{ "requestedQuantity": 30 }
+```
+
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 수정할 수 있다. 할당 이후(`ALLOCATED`부터)나 `CANCELLED`이면 `409 INVALID_STATE`다.
+- `requestedQuantity`는 1 이상이어야 한다(`400 VALIDATION_FAILED`).
+- 수정 후 모든 상품의 가용 재고를 다시 판단해 충분하면 `REQUESTED`, 하나라도 부족하면 `WAITING_STOCK`으로 맞춘다.
+- 판단 순서는 다음과 같다. ① 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다. ② 요청 상태가 수정 불가(`ALLOCATED` 이후·`CANCELLED`)이면 라인 존재 여부와 관계없이 `409 INVALID_STATE`다. ③ 요청 상태가 수정 가능한데 `lineId`가 없으면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+
+출고 요청 취소(`POST /api/outbound-orders/{id}/cancel`, #8). 요청 본문은 없다.
+
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 취소할 수 있고, 취소하면 `CANCELLED`가 된다. 그 밖의 상태(이미 취소된 요청 포함)는 `409 INVALID_STATE`다.
+- 취소된 요청은 수정·할당(#6)할 수 없다.
+- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+
+출고 요청 재고 확인(`GET /api/outbound-orders/{id}/stock-check`, #8). 요청 본문은 없다.
+
+- 조회 전용이다. 요청 상태(`status`)와 수량은 바꾸지 않는다. 상태 판단은 등록·수정 시 `applyStockCheck`가 한다.
+- 요청 상태와 관계없이 조회할 수 있다(`REQUESTED`·`WAITING_STOCK`·`ALLOCATED`·`CANCELLED` 등 모든 상태 허용).
+- 상품별 출고 가능 수량은 B의 재고 계약(`ShippableStockPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다.
+- `shortage`는 `max(0, requestedQuantity - availableQuantity)`다.
+- `allAvailable`은 모든 라인의 `shortage`가 0이면 `true`다.
+- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 다음과 같다.
+
+```json
+{
+  "id": 1,
+  "allAvailable": false,
+  "lines": [
+    { "lineId": 10, "productId": 1, "requestedQuantity": 20, "availableQuantity": 15, "shortage": 5 }
+  ]
+}
+```
 
 ### 기준정보
 
@@ -225,6 +267,9 @@
 | POST | `/api/outbound-orders` | 출고 요청 등록 |
 | GET | `/api/outbound-orders` | 출고 요청 목록 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
+| PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
+| POST | `/api/outbound-orders/{id}/cancel` | 출고 요청 취소(할당 전만) |
+| GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | GET | `/api/picking-tasks` | 피킹 작업 목록 |
@@ -246,7 +291,7 @@
 
 ### 구독·결제
 
-조직 관리자 역할만 구독 신청·해지·환불을 할 수 있다. 상세 규칙은 [구독·결제](구독-결제.md)를 참고한다.
+조직 관리자 역할만 구독 신청·해지·환불을 할 수 있다. 상세 규칙은 [구독·결제](../기능/구독-결제.md)를 참고한다.
 
 | Method | Path | 설명 |
 |---|---|---|
