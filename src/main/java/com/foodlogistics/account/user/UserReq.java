@@ -1,4 +1,24 @@
 package com.foodlogistics.account.user;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
 public class UserReq {
+
+    public record SignupDto(
+            @NotBlank(message = "ID는 필수입력입니다") String loginId ,
+
+            @Pattern( regexp = "[A-Za-z]+", message = "비밀번호는 영문 대소문자만 사용할 수 있습니다.")
+            @NotBlank(message = "패스워드는 필수입력입니다")
+            @Size(min = 7 , message = "패스워드는 7자 이상입니다")
+            String password ,
+
+            @NotBlank(message = "사용자 이름을 입력해주세요") String name ,
+            @NotBlank(message = "가입할 조직의 이름을 입력해주세요") String organizationName){}
+
+    public record SigninDto(
+            @NotBlank(message = "ID는 필수입력입니다") String loginId ,
+            @NotBlank(message = "패스워드는 필수입력입니다") @Size(min = 7 , message = "패스워드는 7자 이상입니다") String password ){}
+
 }

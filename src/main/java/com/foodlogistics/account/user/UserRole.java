@@ -22,4 +22,9 @@ public class UserRole {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(nullable = false)
     private Role role;
+
+    public UserRole(User user , Role role){
+        this.user = user;
+        this.role = role;
+    }
 }

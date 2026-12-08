@@ -19,6 +19,7 @@ public class LoginUser implements UserDetails , CredentialsContainer {
     private Long organizationId;
     private String loginId;
     private String password; // DAO 방식이므로 password 필드 추가.
+    private String name;
     private UserStatus status;
     private List<GrantedAuthority> authority;
 
@@ -28,6 +29,7 @@ public class LoginUser implements UserDetails , CredentialsContainer {
         this.loginId = user.getLoginId();
         this.password = user.getPassword();
         this.status = user.getStatus();
+        this.name = user.getName();
 
         // 한명의 유저는 여러 권한을 가질수 있음. 스프링이 Enum타입인 code를 객체로 인식하지 못하므로
         // 권한객체(GrantedAuthority)로 생성.
@@ -45,6 +47,8 @@ public class LoginUser implements UserDetails , CredentialsContainer {
     // 스프링 시큐리티가 로그인 확인할때 사용할 로그인 식별자(username).
     @Override
     public String getUsername() {return loginId;}
+
+    public String getName(){return name;}
 
     public String getLoginId() {return loginId;}
 
