@@ -190,7 +190,7 @@
 
 - 조회 전용이다. 요청 상태(`status`)와 수량은 바꾸지 않는다. 상태 판단은 등록·수정 시 `applyStockCheck`가 한다.
 - 요청 상태와 관계없이 조회할 수 있다(`REQUESTED`·`WAITING_STOCK`·`ALLOCATED`·`CANCELLED` 등 모든 상태 허용).
-- 상품별 출고 가능 수량은 B의 재고 계약(`ShippableStockPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다.
+- 상품별 출고 가능 수량은 B의 재고 계약(`ShippableStockPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다. 출고 요청일 기준으로 출고 허용 잔여 일수(#5 정책값)에 못 미치는 LOT도 제외하며, 판정 규칙과 계약 형태는 #6에서 확정한다.
 - `shortage`는 `max(0, requestedQuantity - availableQuantity)`다.
 - `allAvailable`은 모든 라인의 `shortage`가 0이면 `true`다.
 - 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
@@ -206,16 +206,52 @@
 }
 ```
 
+### 식품 기능 추가분 (제안)
+
+식품 WMS 기능 논의로 추가한 요청·응답 항목이다. 필드·경로 이름은 **제안**이며, 담당 파트가 이미 진행 중인 구현(브랜치·PR·코드)에서 다른 이름을 쓰고 있으면 그 이름을 기준으로 이 문서와 [ERD](ERD.md)를 고친다. 고칠 때는 관련 이슈에도 바뀐 이름을 적는다.
+
+입고 검수 결과 등록(`POST /api/inbound-orders/{id}/inspection`, #2)에 측정 온도를 더한다.
+
+```json
+{ "result": "FAILED", "reason": "TEMPERATURE_OUT_OF_RANGE", "measuredTemperature": 15.5 }
+```
+
+- 허용 온도 범위와 온도 입력 필수 여부는 #2에서 정한다(참고: 냉장 0~10℃, 냉동 -18℃ 이하, 상온은 기록만).
+- 범위를 벗어난 온도로 합격(`PASSED`)을 요청하면 `400 VALIDATION_FAILED`다.
+
+상품 등록·수정(`POST /api/products`, `PATCH /api/products/{id}`, #5)에 유통기한 정책값을 더한다.
+
+```json
+{ "imminentDays": 7, "minShippableDays": 3 }
+```
+
+- 둘 다 0 이상의 정수이고, 보내지 않으면 기본값을 쓴다. 기본값은 #5에서 정한다.
+- `minShippableDays`의 출고 적용(출고 요청일 기준 판정)은 #6에서 한다.
+
+출고 요청 등록(`POST /api/outbound-orders`, #8)에 출고처를 더한다. 위 구현 예시에 `customerId`(같은 조직의 활성 출고처)를 추가하는 형태이며, 필수 여부는 #8에서 정한다.
+
+LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고 확정(`SHIPPED`)된 건만 돌려준다. 다른 조직의 LOT이면 `404 NOT_FOUND`다.
+
+```json
+{
+  "lotId": 3,
+  "lotNumber": "L20261201",
+  "shipments": [
+    { "outboundOrderId": 1, "customerId": 2, "customerName": "가나마트", "quantity": 20, "shippedAt": "2026-12-10T15:00:00" }
+  ]
+}
+```
+
 ### 기준정보
 
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/suppliers` | 거래처 등록 |
 | GET | `/api/suppliers` | 거래처 검색 |
-| POST | `/api/products` | 상품 등록 |
+| POST | `/api/products` | 상품 등록(유통기한 정책값 `imminentDays`·`minShippableDays` 선택 입력, #5) |
 | GET | `/api/products` | 상품 검색·목록 |
 | GET | `/api/products/{id}` | 상품 상세 |
-| PATCH | `/api/products/{id}` | 상품 수정·사용 중지 |
+| PATCH | `/api/products/{id}` | 상품 수정·사용 중지(유통기한 정책값 수정 포함) |
 | POST | `/api/warehouses` | 물류센터 등록 |
 | GET | `/api/warehouses/{id}/locations` | 보관 위치 목록 |
 | POST | `/api/warehouses/{id}/locations` | 보관 위치 등록 |
@@ -228,7 +264,7 @@
 | POST | `/api/inbound-orders` | 입고 요청 등록 |
 | GET | `/api/inbound-orders` | 입고 요청 목록·상태 검색 |
 | GET | `/api/inbound-orders/{id}` | 입고 요청 상세 |
-| POST | `/api/inbound-orders/{id}/inspection` | 입고 검수 결과 등록 |
+| POST | `/api/inbound-orders/{id}/inspection` | 입고 검수 결과 등록(측정 온도 `measuredTemperature` 포함, 허용 범위 밖이면 온도 불량 불합격, #2) |
 | POST | `/api/inbound-orders/{id}/confirm` | 입고 확정 및 LOT 생성 |
 | POST | `/api/inbound-orders/{id}/reject` | 불합격 수량 격리(`QualityHold` 생성) |
 | POST | `/api/inbound-orders/{id}/return-to-supplier` | 격리된 불합격 수량 거래처 반송 확정 |
@@ -249,7 +285,7 @@
 |---|---|---|
 | GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED`로 격리 재고 조회) |
 | GET | `/api/inventory/locations/{locationId}` | 특정 위치의 LOT별 재고 조회(#29) |
-| GET | `/api/inventory/expiring` | 유통기한 임박 재고 조회 |
+| GET | `/api/inventory/expiring` | 유통기한 임박 재고 조회(상품의 `imminentDays` 기준, #5) |
 | GET | `/api/inventory/lots/{lotNumber}` | LOT 상세 재고 조회 |
 | GET | `/api/inventory/movements` | 재고 이동 이력 조회 |
 | POST | `/api/inventory/movements` | 위치 이동 요청 |
@@ -264,7 +300,7 @@
 
 | Method | Path | 설명 |
 |---|---|---|
-| POST | `/api/outbound-orders` | 출고 요청 등록 |
+| POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 추가 예정, #8) |
 | GET | `/api/outbound-orders` | 출고 요청 목록 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
 | PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
@@ -272,6 +308,9 @@
 | GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
+| GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
+| POST | `/api/customers` | 출고처 등록(#8) |
+| GET | `/api/customers` | 출고처 검색·목록(#8) |
 | GET | `/api/picking-tasks` | 피킹 작업 목록 |
 | POST | `/api/picking-tasks/{id}/complete` | 피킹 완료 |
 | POST | `/api/outbound-orders/{id}/inspection` | 출고 검수 |
