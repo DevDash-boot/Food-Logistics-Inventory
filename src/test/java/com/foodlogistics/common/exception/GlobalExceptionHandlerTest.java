@@ -22,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -170,6 +171,14 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/test/unauthorized"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.errors").isEmpty());
+    }
+
+    @Test
+    void 아이디_또는_비밀번호가_틀리면_401_LOGIN_FAILED를_반환한다() throws Exception {
+        mockMvc.perform(get("/test/bad-credentials"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("LOGIN_FAILED"))
                 .andExpect(jsonPath("$.errors").isEmpty());
     }
 
@@ -394,7 +403,12 @@ class GlobalExceptionHandlerTest {
 
         @GetMapping("/test/unauthorized")
         void unauthorized() {
-            throw new BadCredentialsException("로그인 필요");
+            throw new InsufficientAuthenticationException("로그인 필요");
+        }
+
+        @GetMapping("/test/bad-credentials")
+        void badCredentials() {
+            throw new BadCredentialsException("아이디 또는 비밀번호 불일치");
         }
 
         @GetMapping("/test/forbidden")
