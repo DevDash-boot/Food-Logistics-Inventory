@@ -17,7 +17,7 @@ public class LoginUserService implements UserDetailsService {
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
 
-    // 로그인 인증 진행할 때 사용. DB에서 매칭되는 User 가져옴.
+    // 로그인 인증 진행할 때 DaoProvider가 이 메서드를 실행하여 검증.
     @Override
     // 스프링 시큐리티 인증과정중 발생한 예외는 스프링 시큐리티가 제공해주는 예외 사용.
     public UserDetails loadUserByUsername(String loginId) throws UsernameNotFoundException {
