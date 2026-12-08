@@ -15,14 +15,23 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
     @Query("""
             select distinct o from OutboundOrder o
             left join fetch o.lines
+            left join fetch o.customer
             where o.id = :id and o.organization.id = :organizationId
             """)
     Optional<OutboundOrder> findDetail(@Param("id") Long id,
                                        @Param("organizationId") Long organizationId);
 
     // 출고 요청 목록
-    @Query("""
+    @Query(value = """
             select o from OutboundOrder o
+            join fetch o.customer
+            where o.organization.id = :organizationId
+            and (:status is null or o.status = :status)
+            and (:from is null or o.requestedDate >= :from)
+            and (:toExclusive is null or o.requestedDate < :toExclusive)
+            """,
+            countQuery = """
+            select count(o) from OutboundOrder o
             where o.organization.id = :organizationId
             and (:status is null or o.status = :status)
             and (:from is null or o.requestedDate >= :from)

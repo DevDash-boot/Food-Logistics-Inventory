@@ -4,6 +4,7 @@ import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
@@ -21,8 +22,8 @@ public class OutboundOrderController {
     // 출고 요청 목록
     @GetMapping("/api/outbound-orders")
     public ResponseEntity<ApiResponse<PageResponse<OrderDto>>> search(
-            @ModelAttribute OutboundOrderReq.SearchDto searchDto,
-            @PageableDefault(size = 20) Pageable pageable) {
+            @ParameterObject @ModelAttribute OutboundOrderReq.SearchDto searchDto,
+            @ParameterObject @PageableDefault(size = 20) Pageable pageable) {
         PageResponse<OrderDto> res = outboundOrderService.search(TEMP_ORG_ID, searchDto, pageable);
         return ApiResponse.ok(res);
     }

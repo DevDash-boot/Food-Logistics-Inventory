@@ -4,6 +4,7 @@ import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.outbound.customer.Customer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -18,10 +19,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class OutboundOrderTest {
 
     private static final Organization ORG = new Organization(1L, OrganizationStatus.ACTIVE, "테스트 조직");
+    private static final Customer CUSTOMER = Customer.create(ORG, "C001", "테스트 출고처", null);
     private static final LocalDateTime REQUESTED_DATE = LocalDateTime.of(2026, 12, 10, 9, 0);
 
     private OutboundOrder newOrder() {
-        return OutboundOrder.create(ORG, REQUESTED_DATE);
+        return OutboundOrder.create(ORG, CUSTOMER, REQUESTED_DATE);
     }
 
     // 저장 전 라인은 id가 없으므로, 수량 수정 테스트에서는 저장된 것처럼 id를 넣어 둔다.
@@ -46,14 +48,16 @@ class OutboundOrderTest {
 
         assertThat(order.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
         assertThat(order.getOrganization()).isSameAs(ORG);
+        assertThat(order.getCustomer()).isSameAs(CUSTOMER);
         assertThat(order.getRequestedDate()).isEqualTo(REQUESTED_DATE);
         assertThat(order.getLines()).isEmpty();
     }
 
     @Test
-    void 조직이나_요청일이_없으면_생성할_수_없다() {
-        assertApiError(() -> OutboundOrder.create(null, REQUESTED_DATE), ErrorCode.VALIDATION_FAILED);
-        assertApiError(() -> OutboundOrder.create(ORG, null), ErrorCode.VALIDATION_FAILED);
+    void 조직이나_출고처나_요청일이_없으면_생성할_수_없다() {
+        assertApiError(() -> OutboundOrder.create(null, CUSTOMER, REQUESTED_DATE), ErrorCode.VALIDATION_FAILED);
+        assertApiError(() -> OutboundOrder.create(ORG, null, REQUESTED_DATE), ErrorCode.VALIDATION_FAILED);
+        assertApiError(() -> OutboundOrder.create(ORG, CUSTOMER, null), ErrorCode.VALIDATION_FAILED);
     }
 
     // ---------- 라인 추가 ----------
