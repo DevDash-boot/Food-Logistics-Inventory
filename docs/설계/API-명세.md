@@ -155,6 +155,7 @@
 ```json
 {
   "requestedDate": "2026-12-10T09:00:00",
+  "customerId": 1,
   "lines": [
     { "productId": 1, "requestedQuantity": 20 }
   ]
@@ -163,9 +164,20 @@
 
 - `requestedDate`는 출고 일자와 시각을 함께 담는 로컬 날짜시간(`yyyy-MM-ddTHH:mm:ss`, 서버 시간대 기준)이다. 날짜만 보내면 `400`이다.
 - `requestedDate`는 신청 시각(`Asia/Seoul` 기준) 기준으로 가장 이른 출고일 이후여야 한다. 오전 12시 이전에 신청하면 오늘부터, 12시 이후에 신청하면 내일부터 요청할 수 있다. 그보다 이른 날짜면 `400 VALIDATION_FAILED`다.
+- `customerId`(출고처)는 필수다. 없으면 `400 VALIDATION_FAILED`(필드 `customerId`), 같은 조직에 없는 출고처면 `404 NOT_FOUND`, 사용 중지된 출고처면 `400 VALIDATION_FAILED`다.
 - 같은 상품은 한 라인으로만 요청한다. 같은 `productId`가 두 번 있으면 `400 VALIDATION_FAILED`다.
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
-- 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `lines`를 담는다.
+- 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `customerId`, `customerName`, `lines`를 담는다. 목록·상세 조회 응답에도 `customerId`, `customerName`이 들어간다.
+
+출고처 등록(`POST /api/customers`, #8). 같은 조직 안에서 `code`가 겹치면 `409 CONFLICT`다.
+
+```json
+{ "code": "C001", "name": "가나마트", "address": "서울시 ..." }
+```
+
+- `code`(최대 50자)와 `name`(최대 100자)은 필수, `address`(최대 255자)는 선택이다.
+- 응답은 `201 Created`이며 `data`에 `id`, `code`, `name`, `address`, `active`(등록 시 `true`)를 담는다.
+- 출고처 검색(`GET /api/customers?keyword=&active=&page=&size=`)은 `keyword`로 이름·코드 일부를 찾고, 결과를 페이지 응답으로 돌려준다.
 
 출고 요청 상품 수량 수정(`PATCH /api/outbound-orders/{id}/lines/{lineId}`, #8).
 
@@ -228,7 +240,7 @@
 - 둘 다 0 이상의 정수이고, 보내지 않으면 기본값을 쓴다. 기본값은 #5에서 정한다.
 - `minShippableDays`의 출고 적용(출고 요청일 기준 판정)은 #6에서 한다.
 
-출고 요청 등록(`POST /api/outbound-orders`, #8)에 출고처를 더한다. 위 구현 예시에 `customerId`(같은 조직의 활성 출고처)를 추가하는 형태이며, 필수 여부는 #8에서 정한다.
+출고 요청 등록의 출고처(`customerId`, 필수)와 출고처 등록·검색 API는 구현되어 위 구현 예시에 반영했다(#8).
 
 LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고 확정(`SHIPPED`)된 건만 돌려준다. 다른 조직의 LOT이면 `404 NOT_FOUND`다.
 
@@ -300,7 +312,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 | Method | Path | 설명 |
 |---|---|---|
-| POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 추가 예정, #8) |
+| POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 필수, #8) |
 | GET | `/api/outbound-orders` | 출고 요청 목록 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
 | PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |

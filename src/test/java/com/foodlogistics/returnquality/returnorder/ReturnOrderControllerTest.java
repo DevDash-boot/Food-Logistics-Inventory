@@ -7,6 +7,8 @@ import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.account.user.UserStatus;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -50,6 +53,9 @@ class ReturnOrderControllerTest {
 
     @Autowired
     private OutboundOrderRepository outboundOrderRepository;
+
+    @Autowired
+    private CustomerRepository customerRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -184,7 +190,10 @@ class ReturnOrderControllerTest {
             Long productId,
             int quantity
     ) {
-        OutboundOrder outbound = OutboundOrder.create(owner, LocalDateTime.now());
+        // 출고 요청에는 출고처가 필수다(#8). 코드는 조직 안에서 겹치지 않게 만든다.
+        Customer customer = customerRepository.save(
+                Customer.create(owner, UUID.randomUUID().toString(), "반품 테스트 출고처", null));
+        OutboundOrder outbound = OutboundOrder.create(owner, customer, LocalDateTime.now());
         outbound.addLine(productId, quantity);
 
         // 테스트 데이터에서만 출고 완료 상태를 준비한다.

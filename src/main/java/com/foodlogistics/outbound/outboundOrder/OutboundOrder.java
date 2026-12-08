@@ -3,6 +3,7 @@ package com.foodlogistics.outbound.outboundOrder;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.outbound.customer.Customer;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -26,6 +27,10 @@ public class OutboundOrder {
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "customer_id", nullable = false)
+    private Customer customer;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private OutboundStatus status;      // 요청 상태
@@ -36,21 +41,25 @@ public class OutboundOrder {
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
 
-    private OutboundOrder(Organization organization, LocalDateTime requestedDate) {
+    private OutboundOrder(Organization organization, Customer customer, LocalDateTime requestedDate) {
         this.organization = organization;
+        this.customer = customer;
         this.requestedDate = requestedDate;
         this.status = OutboundStatus.REQUESTED;
     }
 
     // 출고 요청 생성
-    public static OutboundOrder create(Organization organization, LocalDateTime requestedDate) {
+    public static OutboundOrder create(Organization organization, Customer customer, LocalDateTime requestedDate) {
         if (organization == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "조직은 필수입니다.");
+        }
+        if (customer == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고처는 필수입니다.");
         }
         if (requestedDate == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고 요청일은 필수입니다.");
         }
-        return new OutboundOrder(organization, requestedDate);
+        return new OutboundOrder(organization, customer, requestedDate);
     }
 
     // 출고 라인 추가
