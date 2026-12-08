@@ -58,10 +58,6 @@ public class SecurityConfig {
     @Bean
     @Order(2)
     SecurityFilterChain filterChain(HttpSecurity http , JwtUtil jwtUtil , SecurityErrorHandler securityErrorHandler) throws Exception {
-        // TODO(#66): 로그인 기능이 완료되면 아래 임시 설정을 제거하고 인증을 다시 적용한다.
-        //  - 임시: 모든 요청 허용 (다른 파트가 로그인 없이 API를 개발·확인할 수 있게 한다)
-        //  - 복원: requestMatchers("/api/health").permitAll() + anyRequest().authenticated()
-        //  - 운영(AWS) 배포 전에 반드시 제거한다.
         // JWT + Authorization 이므로 csrf , 폼로그인 , httpBasic은 비활성화.
         http.csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -74,7 +70,11 @@ public class SecurityConfig {
                         e.authenticationEntryPoint(securityErrorHandler)
                                 .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers("/api/health" , "/api/auth/signup" , "/api/auth/signin" , "/api/auth/refresh")
+                        auth.requestMatchers("/api/health", "/api/auth/login", "/api/organizations", "/api/auth/refresh")
+                                .permitAll()
+                                .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
+                                        "/outbound", "/returns", "/subscription", "/error", "/css/**", "/js/**",
+                                        "/favicon.ico")
                                 .permitAll()
                                 .anyRequest()
                                 .authenticated())

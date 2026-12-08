@@ -44,7 +44,7 @@ public class SecurityErrorHandler implements AuthenticationEntryPoint , AccessDe
         ErrorCode errorCode;
 
         // 검증 실패시 - JwtFilter에서 저장한 속성을 꺼내 토큰만료 /
-        errorCode = exception instanceof TokenExpiredException ? ErrorCode.TOKEN_EXPIRED : ErrorCode.UNAUTHORIZED;
+        errorCode = exception instanceof TokenExpiredException ? ErrorCode.ACCESS_TOKEN_EXPIRED : ErrorCode.UNAUTHORIZED;
 
         errorWriter(res , errorCode);
     }

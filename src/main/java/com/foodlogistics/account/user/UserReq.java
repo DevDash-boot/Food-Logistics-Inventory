@@ -9,7 +9,7 @@ public class UserReq {
     public record SignupDto(
             @NotBlank(message = "ID는 필수입력입니다") String loginId ,
 
-            @Pattern( regexp = "[A-Za-z]+", message = "비밀번호는 영문 대소문자만 사용할 수 있습니다.")
+            @Pattern( regexp = "[A-Za-z0-9]+", message = "비밀번호는 영문 대소문자와 숫자만 사용할 수 있습니다.")
             @NotBlank(message = "패스워드는 필수입력입니다")
             @Size(min = 7 , message = "패스워드는 7자 이상입니다")
             String password ,

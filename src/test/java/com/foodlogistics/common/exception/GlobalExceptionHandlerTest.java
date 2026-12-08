@@ -21,7 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -394,7 +394,7 @@ class GlobalExceptionHandlerTest {
 
         @GetMapping("/test/unauthorized")
         void unauthorized() {
-            throw new BadCredentialsException("로그인 필요");
+            throw new AuthenticationCredentialsNotFoundException("로그인 필요");
         }
 
         @GetMapping("/test/forbidden")

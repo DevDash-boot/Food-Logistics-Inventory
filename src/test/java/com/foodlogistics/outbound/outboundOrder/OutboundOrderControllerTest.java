@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,10 +22,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // 출고 요청 API의 상태 코드와 공통 응답·에러 형식이 API 명세와 맞는지 확인한다.
-// 로그인 연동(#13) 전이라 SecurityConfig가 모든 요청을 허용하고, 조직은 Controller의 임시 ID를 쓴다.
+// 출고 API는 인증된 사용자로 호출하고, 조직 구분은 컨트롤러의 임시 ID를 사용한다.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@WithMockUser
+@Sql(statements = """
+        INSERT INTO organization_tb (id, status, name)
+        SELECT 1, 'ACTIVE', '출고 테스트 조직'
+        WHERE NOT EXISTS (SELECT 1 FROM organization_tb WHERE id = 1);
+        """)
 class OutboundOrderControllerTest {
 
     private static final String BASE = "/api/outbound-orders";
