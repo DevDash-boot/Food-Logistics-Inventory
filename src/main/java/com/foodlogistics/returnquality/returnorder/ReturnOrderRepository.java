@@ -14,16 +14,16 @@ public interface ReturnOrderRepository extends JpaRepository<ReturnOrder, Long> 
             (
                     value = """
                             SELECT r FROM ReturnOrder r 
-                            WHERE r.organizationId = :organizationId
+                            WHERE r.organization.id = :organizationId
                             AND (:status is null or r.status = :status)               
-                            AND (:outboundOrderId is null or r.outboundOrderId = :outboundOrderId)
+                            AND (:outboundOrderId is null or r.outboundOrder.id = :outboundOrderId)
                             """,
 
                     countQuery = """
                             SELECT count(r) FROM ReturnOrder r
-                            WHERE r.organizationId = :organizationId
+                            WHERE r.organization.id = :organizationId
                             AND (:status is null or r.status = :status)
-                            AND (:outboundOrderId is null or r.outboundOrderId = :outboundOrderId)
+                            AND (:outboundOrderId is null or r.outboundOrder.id = :outboundOrderId)
                             """
             )
     Page<ReturnOrder> search(
@@ -36,7 +36,7 @@ public interface ReturnOrderRepository extends JpaRepository<ReturnOrder, Long> 
     @Query("""
             SELECT DISTINCT r FROM ReturnOrder r
             LEFT JOIN FETCH r.lines
-            WHERE r.id = :id AND r.organizationId = :organizationId
+            WHERE r.id = :id AND r.organization.id = :organizationId
             """)
     Optional<ReturnOrder> findDetail(
             @Param("id") Long id,
@@ -46,8 +46,8 @@ public interface ReturnOrderRepository extends JpaRepository<ReturnOrder, Long> 
     @Query("""
         select coalesce(sum(l.quantity), 0)
         from ReturnLine l
-        where l.returnOrder.organizationId = :organizationId
-          and l.returnOrder.outboundOrderId = :outboundOrderId
+        where l.returnOrder.organization.id = :organizationId
+          and l.returnOrder.outboundOrder.id = :outboundOrderId
           and l.productId = :productId
           and not exists (
               select i.id

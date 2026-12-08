@@ -1,5 +1,7 @@
 package com.foodlogistics.returnquality.returnorder;
 
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -21,11 +23,13 @@ public class ReturnOrder {
     @OneToMany(mappedBy = "returnOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ReturnLine> lines = new ArrayList<>();
 
-    @Column(nullable = false)
-    private Long organizationId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "organization_id", nullable = false)
+    private Organization organization;
 
-    @Column(nullable = false)
-    private Long outboundOrderId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "outbound_order_id", nullable = false)
+    private OutboundOrder outboundOrder;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -56,19 +60,19 @@ public class ReturnOrder {
         status = ReturnOrderStatus.INSPECTING;
     }
 
-    public static ReturnOrder create(Long organizationId, Long outboundOrderId, String reason) {
-        if (organizationId == null || outboundOrderId == null) {
-            throw new IllegalArgumentException("조직과 원출고 정보는 필수입니다");
+    public static ReturnOrder create(OutboundOrder outboundOrder, String reason) {
+        if (outboundOrder == null || outboundOrder.getOrganization() == null) {
+            throw new IllegalArgumentException("원출고와 조직 정보는 필수입니다");
         }
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("반품 사유는 필수입니다");
         }
+
         ReturnOrder returnOrder = new ReturnOrder();
-        returnOrder.organizationId = organizationId;
-        returnOrder.outboundOrderId = outboundOrderId;
+        returnOrder.organization = outboundOrder.getOrganization();
+        returnOrder.outboundOrder = outboundOrder;
         returnOrder.reason = reason;
         returnOrder.status = ReturnOrderStatus.REQUESTED;
-
         return returnOrder;
     }
 }

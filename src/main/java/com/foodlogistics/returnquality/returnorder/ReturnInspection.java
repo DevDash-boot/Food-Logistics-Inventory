@@ -1,5 +1,6 @@
 package com.foodlogistics.returnquality.returnorder;
 
+import com.foodlogistics.account.user.User;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -25,15 +26,16 @@ public class ReturnInspection {
     @Column(nullable = false, length = 20)
     private InspectionResult result;
 
-    @Column(nullable = false)
-    private Long inspectedBy;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "inspected_by", nullable = false)
+    private User inspectedBy;
 
     @Column(nullable = false)
     private LocalDateTime inspectedAt;
 
     private String note;
 
-    public static ReturnInspection create(ReturnOrder returnOrder, InspectionResult result, Long inspectedBy, LocalDateTime inspectedAt, String note) {
+    public static ReturnInspection create(ReturnOrder returnOrder, InspectionResult result, User inspectedBy, LocalDateTime inspectedAt, String note) {
         if (returnOrder == null || result == null || inspectedBy == null || inspectedAt == null) {
             throw new IllegalArgumentException("반품, 검수 결과, 처리자, 검수 시각은 필수입니다");
         }
