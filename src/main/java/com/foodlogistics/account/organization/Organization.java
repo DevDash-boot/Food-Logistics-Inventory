@@ -22,4 +22,5 @@ public class Organization {
     @Column(nullable = false)
     private String name;
 
+
 }
