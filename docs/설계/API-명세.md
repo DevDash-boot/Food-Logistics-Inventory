@@ -186,6 +186,7 @@
 ```
 
 - `REQUESTED`·`WAITING_STOCK` 상태에서만 수정할 수 있다. 할당 이후(`ALLOCATED`부터)나 `CANCELLED`이면 `409 INVALID_STATE`다.
+- 부분 할당으로 `WAITING_STOCK`이어도 `ALLOCATED` 할당이 남아 있으면 `409 INVALID_STATE`다. 먼저 `release`로 할당을 해제해야 수정할 수 있다. (#6)
 - `requestedQuantity`는 1 이상이어야 한다(`400 VALIDATION_FAILED`).
 - 수정 후 모든 상품의 가용 재고를 다시 판단해 충분하면 `REQUESTED`, 하나라도 부족하면 `WAITING_STOCK`으로 맞춘다.
 - 판단 순서는 다음과 같다. ① 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다. ② 요청 상태가 수정 불가(`ALLOCATED` 이후·`CANCELLED`)이면 라인 존재 여부와 관계없이 `409 INVALID_STATE`다. ③ 요청 상태가 수정 가능한데 `lineId`가 없으면 `404 NOT_FOUND`다.
@@ -194,6 +195,7 @@
 출고 요청 취소(`POST /api/outbound-orders/{id}/cancel`, #8). 요청 본문은 없다.
 
 - `REQUESTED`·`WAITING_STOCK` 상태에서만 취소할 수 있고, 취소하면 `CANCELLED`가 된다. 그 밖의 상태(이미 취소된 요청 포함)는 `409 INVALID_STATE`다.
+- 부분 할당으로 `WAITING_STOCK`이어도 `ALLOCATED` 할당이 남아 있으면 취소할 수 없고 `409 INVALID_STATE`다. 먼저 `release`로 할당을 해제해야 한다. (#6)
 - 취소된 요청은 수정·할당(#6)할 수 없다.
 - 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
@@ -224,7 +226,7 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 - 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
 - 모든 라인이 충족되면 출고 요청은 `ALLOCATED`가 된다. 재고가 부족하면 가능한 만큼 할당하고 `WAITING_STOCK`이 된다.
 - 이미 `ALLOCATED` 상태인 할당이 있으면 다시 할당하지 않고 기존 결과를 돌려준다. 부분 할당(`WAITING_STOCK`) 뒤에는 부족분만 추가 할당하지 않는다. 부족분은 할당을 해제(`release`)한 뒤 다시 할당한다.
-- 할당 대상 LOT는 출고 요청일(`requestedDate`의 날짜)을 기준으로 고른다. 유통기한까지 남은 일수가 상품의 출고 허용 잔여 일수(`minShippableDays`, #5)보다 적은 LOT와 격리 LOT, 가용 수량이 0인 LOT는 제외한다. 잔여 일수가 기준과 같으면 포함한다. (`minShippableDays`가 0일 때 유통기한 당일 출고를 허용할지는 미확정이며, 지금은 최소 1일로 보정한다.)
+- 할당 대상 LOT는 출고 요청일(`requestedDate`의 날짜)을 기준으로 고른다. 유통기한까지 남은 일수가 상품의 출고 허용 잔여 일수(`minShippableDays`, #5)보다 적은 LOT와 격리 LOT, 가용 수량이 0인 LOT는 제외한다. 잔여 일수가 기준과 같으면 포함한다. `minShippableDays`가 0이면 유통기한 당일까지 출고할 수 있고, 유통기한이 출고 요청일보다 이르면(만료) 제외한다.
 - 대상 LOT는 유통기한 오름차순(같으면 LOT id, 위치 재고 id 순)으로 분할 할당하고, 가용 수량을 넘겨 할당하지 않는다.
 - 동시 요청은 출고 요청과 후보 재고를 잠가 처리하므로 같은 재고가 중복·초과 할당되지 않는다. 중간에 실패하면 재고 수량과 할당이 함께 롤백된다.
 - 응답은 `200 OK`이며 `data`는 다음과 같다. 바깥 `status`는 출고 요청 상태, `allocations[].status`는 할당 상태다.
