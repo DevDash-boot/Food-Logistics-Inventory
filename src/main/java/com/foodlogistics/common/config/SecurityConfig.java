@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -72,10 +73,15 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth ->
                         auth.requestMatchers("/api/health", "/api/auth/login", "/api/organizations", "/api/auth/refresh")
                                 .permitAll()
+
                                 .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
                                         "/outbound", "/returns", "/subscription", "/error", "/css/**", "/js/**",
                                         "/favicon.ico")
                                 .permitAll()
+
+                                .requestMatchers(HttpMethod.POST , "/api/users")
+                                .hasRole("ORG_ADMIN")
+
                                 .anyRequest()
                                 .authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtUtil) , UsernamePasswordAuthenticationFilter.class);
