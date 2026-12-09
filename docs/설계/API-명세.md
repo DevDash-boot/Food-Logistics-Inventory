@@ -218,6 +218,26 @@
 }
 ```
 
+FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문은 없다. 응답 구조는 정해졌고 API는 구현 중이다.
+
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 할당할 수 있다. 그 밖의 상태는 `409 INVALID_STATE`다.
+- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 모든 라인이 충족되면 출고 요청은 `ALLOCATED`가 된다. 재고가 부족하면 가능한 만큼 할당하고 `WAITING_STOCK`이 된다.
+- 이미 `ALLOCATED` 상태인 할당이 있으면 다시 할당하지 않고 기존 결과를 돌려준다.
+- 응답은 `200 OK`이며 `data`는 다음과 같다. 바깥 `status`는 출고 요청 상태, `allocations[].status`는 할당 상태다.
+
+```json
+{
+  "outboundOrderId": 1,
+  "status": "ALLOCATED",
+  "allocations": [
+    { "id": 100, "outboundLineId": 10, "inventoryBalanceId": 5, "inventoryLotId": 3, "quantity": 20, "status": "ALLOCATED" }
+  ]
+}
+```
+
+할당 결과 조회(`GET /api/outbound-orders/{id}/allocations`, #6). 응답은 `200 OK`이며 `data`는 위 `allocations`와 같은 구조의 배열이다. 할당이 없으면 빈 배열이고, 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+
 ### 식품 기능 추가분 (제안)
 
 식품 WMS 기능 논의로 추가한 요청·응답 항목이다. 필드·경로 이름은 **제안**이며, 담당 파트가 이미 진행 중인 구현(브랜치·PR·코드)에서 다른 이름을 쓰고 있으면 그 이름을 기준으로 이 문서와 [ERD](ERD.md)를 고친다. 고칠 때는 관련 이슈에도 바뀐 이름을 적는다.
