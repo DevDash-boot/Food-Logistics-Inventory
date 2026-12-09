@@ -6,12 +6,15 @@ import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes.OrderDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -37,14 +40,24 @@ class OutboundOrderServiceTest {
     @Autowired
     OrganizationRepository organizationRepository;
 
+    @Autowired
+    CustomerRepository customerRepository;
+
     // 조직 FK 때문에 실제 조직 행을 만들어 쓴다. 테스트 트랜잭션과 함께 롤백된다.
     private Long orgId;
     private Long otherOrgId;
+    // 출고처 FK 때문에 조직마다 출고처 행을 하나씩 만든다.
+    private Long customerId;
+    private Long otherCustomerId;
 
     @BeforeEach
     void setUpOrganizations() {
-        orgId = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "테스트 조직")).getId();
-        otherOrgId = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직")).getId();
+        Organization org = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "테스트 조직"));
+        Organization otherOrg = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
+        orgId = org.getId();
+        otherOrgId = otherOrg.getId();
+        customerId = customerRepository.save(Customer.create(org, "C001", "테스트 출고처", null)).getId();
+        otherCustomerId = customerRepository.save(Customer.create(otherOrg, "C001", "다른 조직 출고처", null)).getId();
     }
 
     // 오늘부터 N일 뒤 오전 9시 (요청일 규칙이 "오늘 이후"라서 고정 날짜를 쓰지 않는다)
@@ -52,8 +65,13 @@ class OutboundOrderServiceTest {
         return LocalDate.now(BUSINESS_ZONE).plusDays(days).atTime(9, 0);
     }
 
+    // 테스트 조직(orgId)의 출고처로 요청을 만든다
     private OutboundOrderReq.CreateDto createReq(LocalDateTime date, OutboundOrderReq.LineDto... lines) {
-        return new OutboundOrderReq.CreateDto(date, List.of(lines));
+        return createReqWithCustomer(customerId, date, lines);
+    }
+
+    private OutboundOrderReq.CreateDto createReqWithCustomer(Long customerId, LocalDateTime date, OutboundOrderReq.LineDto... lines) {
+        return new OutboundOrderReq.CreateDto(date, customerId, List.of(lines));
     }
 
     private OutboundOrderReq.LineDto line(Long productId, int quantity) {
@@ -82,6 +100,37 @@ class OutboundOrderServiceTest {
         assertThat(res.getLines()).hasSize(1);
         assertThat(res.getLines().get(0).getId()).isNotNull();
         assertThat(res.getLines().get(0).getRequestedQuantity()).isEqualTo(20);
+    }
+
+    // ---------- 출고처 ----------
+
+    @Test
+    void 등록_응답에_출고처_id와_이름이_담긴다() {
+        OrderDto res = create(orgId, 20);
+
+        assertThat(res.getCustomerId()).isEqualTo(customerId);
+        assertThat(res.getCustomerName()).isEqualTo("테스트 출고처");
+    }
+
+    @Test
+    void 다른_조직의_출고처로_등록하면_NOT_FOUND() {
+        assertApiError(() -> outboundOrderService.create(orgId,
+                createReqWithCustomer(otherCustomerId, futureAt(7), line(10L, 10))), ErrorCode.NOT_FOUND);
+    }
+
+    @Test
+    void 없는_출고처로_등록하면_NOT_FOUND() {
+        assertApiError(() -> outboundOrderService.create(orgId,
+                createReqWithCustomer(Long.MAX_VALUE, futureAt(7), line(10L, 10))), ErrorCode.NOT_FOUND);
+    }
+
+    @Test
+    void 사용_중지된_출고처로_등록하면_VALIDATION_FAILED() {
+        // 사용 중지 메서드는 아직 없으므로 상태만 직접 바꿔 규칙을 확인한다.
+        Customer customer = customerRepository.findById(customerId).orElseThrow();
+        ReflectionTestUtils.setField(customer, "active", false);
+
+        assertApiError(() -> create(orgId, 10), ErrorCode.VALIDATION_FAILED);
     }
 
     @Test
@@ -173,7 +222,7 @@ class OutboundOrderServiceTest {
         OrderDto waiting = outboundOrderService.create(orgId,
                 createReq(futureAt(14), line(10L, STUB_AVAILABLE + 1)));
         outboundOrderService.create(otherOrgId,
-                createReq(futureAt(7), line(10L, 10)));
+                createReqWithCustomer(otherCustomerId, futureAt(7), line(10L, 10)));
 
         PageResponse<OrderDto> all = outboundOrderService.search(orgId,
                 new OutboundOrderReq.SearchDto(null, null, null), PageRequest.of(0, 20));

@@ -5,6 +5,8 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -27,12 +29,14 @@ public class OutboundOrderService {
     private final OrganizationRepository organizationRepository;
     private final ShippableStockPort shippableStockPort;
     private final Clock outboundClock;
+    private final CustomerService customerService;
 
     // 출고 요청 등록
     @Transactional
     public OutboundOrderRes.OrderDto create(Long organizationId, OutboundOrderReq.CreateDto req) {
         Organization organization = organizationId == null ? null : findOrganization(organizationId);
-        OutboundOrder order = OutboundOrder.create(organization, req.requestedDate());
+        Customer customer = customerService.getActiveCustomer(organizationId, req.customerId());
+        OutboundOrder order = OutboundOrder.create(organization, customer, req.requestedDate());
         validateRequestedDate(req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
             order.addLine(lineDto.productId(), lineDto.requestedQuantity());

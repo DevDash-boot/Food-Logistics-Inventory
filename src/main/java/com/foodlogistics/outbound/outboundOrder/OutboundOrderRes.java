@@ -1,6 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -17,12 +18,16 @@ public class OutboundOrderRes {
         private Long id;
         private OutboundStatus status;
         private LocalDateTime requestedDate;
+        private Long customerId;
+        private String customerName;
         private List<LineDto> lines = new ArrayList<>();
 
         public OrderDto(OutboundOrder order){
             this.id = order.getId();
             this.status = order.getStatus();
             this.requestedDate = order.getRequestedDate();
+            this.customerId = order.getCustomer().getId();
+            this.customerName = order.getCustomer().getName();
             for (OutboundLine line : order.getLines()) {
                 this.lines.add(new LineDto(line));
             }
@@ -74,6 +79,7 @@ public class OutboundOrderRes {
     // 출고 요청 상품 목록
     @Getter
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name = "OutboundOrderLineResDto")
     public static class LineDto {
         private Long id;
         private Long productId;
