@@ -34,7 +34,7 @@ public class LoginUser implements UserDetails , CredentialsContainer {
         // 한명의 유저는 여러 권한을 가질수 있음. 스프링이 Enum타입인 code를 객체로 인식하지 못하므로
         // 권한객체(GrantedAuthority)로 생성.
         this.authority = roleCode.stream()
-                .<GrantedAuthority>map(rc -> new SimpleGrantedAuthority(rc.name())).toList();
+                .<GrantedAuthority>map(rc -> new SimpleGrantedAuthority("ROLE_" + rc.name())).toList();
     }
 
 

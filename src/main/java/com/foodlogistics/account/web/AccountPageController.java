@@ -10,6 +10,6 @@ public class AccountPageController {
     @GetMapping("/login")
     public String login(Model model) {
         model.addAttribute("title", "로그인");
-        return "com/foodlogistics/auth/login";
+        return "account/login";
     }
 }
