@@ -47,6 +47,14 @@
 
 - `size`가 최대값을 넘거나 `page`가 음수이면 `400 VALIDATION_FAILED`를 반환한다.
 - 허용하지 않은 `sort` 필드도 `400 VALIDATION_FAILED`를 반환한다.
+- `sort`는 한 번에 하나만 지정할 수 있다. 둘 이상이면 `400 VALIDATION_FAILED`다. 방향을 생략하면 `asc`로 본다.
+- `sort`를 보내지 않으면 API마다 정한 기본 정렬을 따른다.
+- API별 허용 `sort` 필드
+
+| API | 허용 필드 |
+|---|---|
+| `GET /api/outbound-orders` | `requestedDate`, `id` |
+| `GET /api/customers` | `name`, `code`, `id` |
 
 ## 에러 응답 형식
 
