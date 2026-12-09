@@ -5,6 +5,8 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.outbound.allocation.AllocationRepository;
+import com.foodlogistics.outbound.allocation.AllocationStatus;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerService;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +32,7 @@ public class OutboundOrderService {
     private final ShippableStockPort shippableStockPort;
     private final Clock outboundClock;
     private final CustomerService customerService;
+    private final AllocationRepository allocationRepository;
 
     // 출고 요청 등록
     @Transactional
@@ -76,11 +79,21 @@ public class OutboundOrderService {
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }
 
+    // 수량 수정·취소 조회
+    private OutboundOrder findOrderForModify(Long organizationId, Long id) {
+        OutboundOrder order = outboundOrderRepository.findForUpdate(id, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        if (allocationRepository.existsByOutboundOrderIdAndAllocationStatus(id, AllocationStatus.ALLOCATED)) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당이 남아 있어 수정·취소할 수 없습니다. 먼저 할당을 해제하세요.");
+        }
+        return order;
+    }
+
     // 출고 요청 수량 수정
     @Transactional
     public OutboundOrderRes.OrderDto changeQuantity(Long organizationId, Long id, Long lineId,
                                                     OutboundOrderReq.ChangeQuantityDto req) {
-        OutboundOrder order = findOrder(organizationId, id);
+        OutboundOrder order = findOrderForModify(organizationId, id);
         order.changeLineQuantity(lineId, req.requestedQuantity());
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         return new OutboundOrderRes.OrderDto(order);
@@ -89,7 +102,7 @@ public class OutboundOrderService {
     // 출고 요청 취소
     @Transactional
     public OutboundOrderRes.OrderDto cancel(Long organizationId, Long id) {
-        OutboundOrder order = findOrder(organizationId, id);
+        OutboundOrder order = findOrderForModify(organizationId, id);
         order.cancel();
         return new OutboundOrderRes.OrderDto(order);
     }
@@ -112,6 +125,7 @@ public class OutboundOrderService {
     }
 
     // 재고 충분 여부
+    // TODO 머지 후
     private boolean hasEnoughStock(Long organizationId, OutboundOrder outboundOrder) {
         Map<Long, Integer> requested = new HashMap<>();
         for (OutboundLine line : outboundOrder.getLines()) {
