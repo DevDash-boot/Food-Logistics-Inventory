@@ -76,6 +76,11 @@ public class OutboundOrderService {
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }
 
+    // TODO [#6 순서 9] changeQuantity, cancel 모두 할당이 남아 있으면 막는다.
+    //   - findOrder 대신 findForUpdate로 조회한다. (할당과 동시에 실행되는 것을 막는다)
+    //   - allocationRepository.existsByOutboundOrder_IdAndAllocationStatus(id, ALLOCATED)가 true면 409 INVALID_STATE
+    //   - 부분 할당 요청은 WAITING_STOCK이라 지금은 수정·취소가 그대로 통과한다.
+
     // 출고 요청 수량 수정
     @Transactional
     public OutboundOrderRes.OrderDto changeQuantity(Long organizationId, Long id, Long lineId,
