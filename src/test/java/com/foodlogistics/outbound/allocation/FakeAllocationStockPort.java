@@ -1,0 +1,193 @@
+package com.foodlogistics.outbound.allocation;
+
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+
+/*
+ * 테스트 전용 가짜 재고 구현. B의 재고 API를 쓰는 실제 어댑터(작업 3/4)가 붙기 전까지 쓴다. (@Component 금지)
+ * 수량을 메모리에서 관리하고, 실제 구현이 지켜야 할 계약을 흉내 낸다.
+ *
+ * - 후보 조회·할당·해제는 호출한 쪽의 트랜잭션 안에서만 할 수 있다.
+ * - 재고 잠금: 처음 호출한 트랜잭션이 끝날 때까지 다른 트랜잭션은 기다린다. (DB 행 잠금 대용, 전역 잠금 1개)
+ * - 롤백: 트랜잭션이 롤백되면 그 트랜잭션이 바꾼 수량을 되돌린다.
+ * - 실패 주입: failOnAllocateCall(n)이면 n번째 allocate 호출에서 예외를 던진다. (중간 오류 원복 테스트용)
+ *
+ * 한계: 실제 DB의 잠금·격리 수준·격리(quarantine) LOT 제외·거래 이력은 확인하지 못한다.
+ *       이 부분은 실제 어댑터가 붙은 뒤 통합 테스트(가능하면 Testcontainers MySQL)로 확인한다.
+ */
+public class FakeAllocationStockPort implements AllocationStockPort {
+
+    // LOT·위치 단위 재고 1건
+    public static class Balance {
+        private final Long balanceId;
+        private final Long lotId;
+        private final Long productId;
+        private final LocalDate expirationDate;
+        private int available;
+        private int allocated;
+
+        private Balance(Long balanceId, Long lotId, Long productId, LocalDate expirationDate, int available) {
+            this.balanceId = balanceId;
+            this.lotId = lotId;
+            this.productId = productId;
+            this.expirationDate = expirationDate;
+            this.available = available;
+        }
+
+        public int getAvailable() {
+            return available;
+        }
+
+        public int getAllocated() {
+            return allocated;
+        }
+    }
+
+    private static final int DEFAULT_MIN_SHIPPABLE_DAYS = 1;
+    private static final long LOCK_WAIT_SECONDS = 10;
+
+    private final Map<Long, Balance> balances = new LinkedHashMap<>();
+    private final Map<Long, Integer> minShippableDaysByProduct = new HashMap<>();
+    private final ReentrantLock stockLock = new ReentrantLock();
+    private int allocateCalls;
+    private int failAtCall = -1;
+    private Map<Long, int[]> snapshot = Map.of();
+
+    // ---------- 테스트에서 쓰는 준비·확인 메서드 ----------
+
+    public void reset() {
+        balances.clear();
+        minShippableDaysByProduct.clear();
+        allocateCalls = 0;
+        failAtCall = -1;
+    }
+
+    public void addLot(long balanceId, long lotId, long productId, LocalDate expirationDate, int available) {
+        balances.put(balanceId, new Balance(balanceId, lotId, productId, expirationDate, available));
+    }
+
+    public void minShippableDays(long productId, int days) {
+        minShippableDaysByProduct.put(productId, days);
+    }
+
+    // n번째 allocate 호출에서 예외를 던진다. 호출 횟수는 이 메서드를 부를 때 0으로 돌아간다.
+    public void failOnAllocateCall(int n) {
+        this.allocateCalls = 0;
+        this.failAtCall = n;
+    }
+
+    public Balance balance(long balanceId) {
+        return balances.get(balanceId);
+    }
+
+    // ---------- AllocationStockPort ----------
+
+    @Override
+    public StockCandidates getCandidatesForUpdate(Long organizationId, Long productId) {
+        lockUntilTransactionEnd();
+        List<FefoAllocator.Candidate> candidates = new ArrayList<>();
+        for (Balance b : balances.values()) {
+            if (b.productId.equals(productId)) {
+                candidates.add(new FefoAllocator.Candidate(b.balanceId, b.lotId, b.expirationDate, b.available));
+            }
+        }
+        int minDays = minShippableDaysByProduct.getOrDefault(productId, DEFAULT_MIN_SHIPPABLE_DAYS);
+        return new StockCandidates(minDays, candidates);
+    }
+
+    @Override
+    public void allocate(Long organizationId, Long userId, Long inventoryBalanceId, int quantity) {
+        lockUntilTransactionEnd();
+        allocateCalls++;
+        if (allocateCalls == failAtCall) {
+            throw new IllegalStateException("재고 반영 중 오류 (테스트용 실패 주입)");
+        }
+        Balance b = find(inventoryBalanceId);
+        if (b.available < quantity) {
+            throw new ApiException(ErrorCode.INSUFFICIENT_STOCK);
+        }
+        b.available -= quantity;
+        b.allocated += quantity;
+    }
+
+    @Override
+    public void release(Long organizationId, Long userId, Long inventoryBalanceId, int quantity) {
+        lockUntilTransactionEnd();
+        Balance b = find(inventoryBalanceId);
+        if (b.allocated < quantity) {
+            throw new IllegalStateException("해제 수량이 할당 수량보다 큽니다.");
+        }
+        b.allocated -= quantity;
+        b.available += quantity;
+    }
+
+    // ---------- 내부 ----------
+
+    private Balance find(Long balanceId) {
+        Balance b = balances.get(balanceId);
+        if (b == null) {
+            throw new IllegalStateException("없는 위치 재고입니다: " + balanceId);
+        }
+        return b;
+    }
+
+    // 트랜잭션이 끝날 때까지 재고를 잠근다. 롤백되면 잠그기 전 수량으로 되돌린다.
+    private void lockUntilTransactionEnd() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("재고 변경은 트랜잭션 안에서만 할 수 있습니다.");
+        }
+        if (stockLock.isHeldByCurrentThread()) {
+            return;
+        }
+        boolean locked;
+        try {
+            locked = stockLock.tryLock(LOCK_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("재고 잠금 대기 중 중단되었습니다.", e);
+        }
+        if (!locked) {
+            throw new IllegalStateException("재고 잠금 대기 시간을 넘었습니다.");
+        }
+        snapshot = takeSnapshot();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                try {
+                    if (status == STATUS_ROLLED_BACK) {
+                        restore(snapshot);
+                    }
+                } finally {
+                    stockLock.unlock();
+                }
+            }
+        });
+    }
+
+    private Map<Long, int[]> takeSnapshot() {
+        Map<Long, int[]> copy = new HashMap<>();
+        balances.forEach((id, b) -> copy.put(id, new int[]{b.available, b.allocated}));
+        return copy;
+    }
+
+    private void restore(Map<Long, int[]> saved) {
+        saved.forEach((id, values) -> {
+            Balance b = balances.get(id);
+            if (b != null) {
+                b.available = values[0];
+                b.allocated = values[1];
+            }
+        });
+    }
+}
