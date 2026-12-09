@@ -7,12 +7,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
-/*
- * [임시 구현] B의 실제 AllocationStockPort 구현이 들어오면 이 클래스를 삭제하고 교체한다.
- * - 후보는 고정값(LOT 2건, 합계 100개)이고 allocate·release는 아무것도 하지 않는다.
- * - 한계: 수량이 줄지 않아 서로 다른 출고 요청이 같은 재고를 또 할당받는다.
- *   중복·초과 할당과 동시성 테스트에는 쓰지 말고, 수량을 메모리에 관리하는 Fake를 src/test에 만든다.
- */
+// todo [임시 구현] B의 재고 API가 공개되면 C가 실제 어댑터를 쓰고 이 클래스를 삭제해 교체한다.
 @Component
 @RequiredArgsConstructor
 public class TemporaryAllocationStockPort implements AllocationStockPort{

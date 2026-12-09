@@ -30,8 +30,7 @@ public class Allocation {
     @JoinColumn(name = "outbound_line_id", nullable = false)
     private OutboundLine outboundLine;
 
-    // todo - inventoryBalanceId, inventoryLotId 엔터티 생성시 @ManyToOne로 변경한다.
-    //        (#5 B가 InventoryLot·InventoryBalance를 만든 뒤 연관관계로 바꾼다. 그전까지는 ID 값만 보관)
+    // TODO 머지 후 inventoryBalanceId, inventoryLotId를 @ManyToOne으로 바꾼다. 그전까지는 ID 값만 보관한다.
     private Long inventoryBalanceId;
     private Long inventoryLotId;
 
