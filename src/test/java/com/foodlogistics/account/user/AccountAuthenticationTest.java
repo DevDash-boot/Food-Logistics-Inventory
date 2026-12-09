@@ -1,7 +1,10 @@
 package com.foodlogistics.account.user;
 
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,10 +43,11 @@ class AccountAuthenticationTest {
                 .andExpect(status().isOk());
     }
 
-    @Test
-    void 가입한_관리자가_로그인해_발급받은_토큰으로_인증한다() throws Exception {
-        String loginId = "signup-flow-admin";
-        String password = "Letter1";
+    @ParameterizedTest
+    @ValueSource(ints = {4, 72})
+    void 가입한_관리자가_비밀번호_경계값으로_로그인해_토큰으로_인증한다(int passwordLength) throws Exception {
+        String loginId = "signup-flow-admin-" + passwordLength;
+        String password = "A".repeat(passwordLength);
         signup(loginId, password, "테스트 조직")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.id").isNumber());
@@ -67,12 +71,16 @@ class AccountAuthenticationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "Letter", "Letter!", "한글Letters"})
-    void 가입_비밀번호는_영문_대소문자와_숫자로_최소_일곱_자여야_한다(String password) throws Exception {
+    @MethodSource("invalidSignupPasswords")
+    void 가입_비밀번호가_허용_문자나_길이_규칙을_위반하면_거부한다(String password) throws Exception {
         signup("invalid-password-admin", password, "검증 테스트 조직")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field").value(hasItem("password")));
+    }
+
+    private static Stream<String> invalidSignupPasswords() {
+        return Stream.of("", "Abc", "A".repeat(73), "Letter!", "한글Letters");
     }
 
     @Test

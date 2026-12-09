@@ -38,12 +38,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
-@WithMockUser
-@Sql(statements = """
-        INSERT INTO organization_tb (id, status, name)
-        SELECT 1, 'ACTIVE', '출고 테스트 조직'
-        WHERE NOT EXISTS (SELECT 1 FROM organization_tb WHERE id = 1);
-        """)
 class OutboundOrderControllerTest {
 
     private static final String BASE = "/api/outbound-orders";
