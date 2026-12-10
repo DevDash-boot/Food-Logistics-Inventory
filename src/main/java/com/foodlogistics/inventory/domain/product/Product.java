@@ -1,9 +1,12 @@
-package com.foodlogistics.inventory.domain;
+package com.foodlogistics.inventory.domain.product;
 
 import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.inventory.domain.StorageType;
 import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Getter
@@ -15,6 +18,8 @@ import lombok.Getter;
         )
 )
 @Builder
+@AllArgsConstructor
+@NoArgsConstructor
 public class Product {
 
     @Id
@@ -37,4 +42,12 @@ public class Product {
 
     @Column(nullable = false)
     private boolean active; // 신규 입고·출고에 사용할 수 있는지 나타냄
+
+    public void changeName(String name) {
+        this.name = name;
+    }
+
+    public void changeActive(boolean active) {
+        this.active = active;
+    }
 }
