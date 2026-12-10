@@ -85,9 +85,9 @@
 | HTTP | code | 사용 상황 |
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | 필수 값 누락, 형식·범위 오류, 잘못된 페이징·정렬 값 |
-| 400 | `INVALID_REQUEST` | JSON 파싱 실패, 파라미터 타입 불일치(검색 조건 객체 포함), 필수 쿼리 파라미터·헤더 누락, 표에 없는 그 밖의 요청 오류 |
-| 401 | `UNAUTHORIZED` | 로그인이 필요함. access 토큰이 없거나 서명이 틀리거나 형식이 잘못됨 |
-| 401 | `ACCESS_TOKEN_EXPIRED` | access 토큰의 서명은 맞지만 만료됨. 클라이언트가 재발급을 시도하는 신호다 |
+| 400 | `INVALID_REQUEST` | JSON 파싱 실패, 파라미터 타입 불일치, 필수 쿼리 파라미터·헤더 누락, 표에 없는 그 밖의 요청 오류 |
+| 401 | `UNAUTHORIZED` | access 토큰이 없거나 서명·형식이 잘못된 경우, 또는 비활성 계정의 로그인 요청 |
+| 401 | `ACCESS_TOKEN_EXPIRED` | access 토큰의 서명은 맞지만 만료됨. #66 1단계 클라이언트는 다시 로그인한다 |
 | 401 | `LOGIN_FAILED` | 로그인 실패. 로그인 ID가 없거나 비밀번호가 틀린 경우를 같은 응답으로 돌려준다 |
 | 401 | `REFRESH_TOKEN_INVALID` | refresh 토큰이 없거나 만료됐거나 이미 사용·폐기됨. 다시 로그인해야 한다 |
 | 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
@@ -127,32 +127,54 @@
 
 ### 사용자·권한
 
-| Method | Path | 설명 |
+#### #66 1단계 구현
+
+1단계 시나리오 테스트를 통과했다. 이 단계의 조직 범위 제한은 관리자 기능인 직원 생성에 적용된다. 직원 역할은 계정 생성 시 부여할 수 있다. 입고·재고·출고·반품 및 품질 담당자가 맡은 기능에만 접근하도록 하는 역할별 권한 검사는 각 기능의 병합이 어느 정도 진행된 뒤 #13에서 설계하고 적용할 예정이다.
+
+| Method | Path | 접근 조건 | 성공 | `data` 필드 |
+|---|---|---|---|---|
+| POST | `/api/organizations` | 공개 | `201` | `id`, `loginId`, `name`, `organizationId`, `organizationName` |
+| POST | `/api/auth/login` | 공개 | `200` | `id`, `loginId`, `name` |
+| GET | `/api/users/me` | 로그인 | `200` | `id`, `loginId`, `name`, `organizationId`, `organizationName`, `roleCodes` |
+| POST | `/api/users` | `ORG_ADMIN` | `201` | `id`, `loginId`, `name`, `organizationId`, `organizationName`, `roleCodes` |
+
+- **조직 가입**은 조직과 최초 `ORG_ADMIN` 계정을 함께 생성한다. 요청 본문에 `organizationName`, `loginId`, `password`, `name`이 필요하다. 응답의 `id`는 최초 관리자 사용자 ID다.
+- **로그인**은 `loginId`, `password`를 받으며 access 토큰을 응답 헤더 `Authorization: Bearer <access 토큰>`으로 발급한다. 비밀번호와 토큰은 응답 본문에 포함하지 않는다. 등록되지 않은 로그인 ID 또는 잘못된 비밀번호로 요청하면 `401 LOGIN_FAILED`, 비활성 계정은 `401 UNAUTHORIZED`로 응답한다.
+- **내 정보 조회**는 JWT의 사용자 ID로 본인 정보만 반환한다. 요청에서 대상 사용자나 조직을 지정할 수 없다.
+- **직원 생성**은 `loginId`, `password`, `name`, `roleCodes`를 받는다. 직원은 관리자 JWT의 `organizationId`에 해당하는 조직에 생성된다. `loginId`와 `name`은 각각 최대 255자이고 `roleCodes`에는 역할 코드가 하나 이상 있어야 한다. 코드는 `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`다. 일반 직원이 요청하면 `403 FORBIDDEN`이다.
+- 조직 가입과 직원 생성의 비밀번호는 영문 대소문자·숫자로 구성된 4~72자다. 입력 제약 위반은 `400 VALIDATION_FAILED`, JSON 파싱 실패나 정의되지 않은 역할 코드는 `400 INVALID_REQUEST`, 중복 로그인 ID는 `409 CONFLICT`다. 로그인 ID는 조직과 무관하게 유일하다.
+- **JWT 인증**은 서버 세션 없이 처리한다. 인증이 필요한 요청은 `Authorization: Bearer <access 토큰>`을 보낸다. access 토큰은 HS512로 서명하고 만료 기준은 `jwt.access-token-expiration`의 `30m`이다. 클레임은 `sub`(문자열로 표현한 사용자 ID), `iss`, `iat`, `exp`, `loginId`, `organizationId`, `roles`이며 `roles`에는 `ROLE_` 접두사가 붙는다. 보호된 요청에서 토큰이 없거나 형식·서명이 잘못되면 `401 UNAUTHORIZED`, 서명이 맞고 만료됐으면 `401 ACCESS_TOKEN_EXPIRED`다. 인증·인가 실패에는 공통 `ErrorResponse`를 사용한다.
+- **로그아웃**은 클라이언트가 보관한 access 토큰을 삭제하고 이후 요청에서 인증 헤더를 생략하는 방식이다. 이미 발급된 토큰은 만료까지 유효하다. 토큰 만료 후에는 다시 로그인한다.
+
+조직 가입 요청 예시
+
+```json
+{"organizationName":"물류센터 A","loginId":"center-admin","password":"Example1234","name":"조직 관리자"}
+```
+
+직원 생성 요청 예시
+
+```json
+{"loginId":"inbound-worker","password":"Example1234","name":"입고 담당자","roleCodes":["INBOUND_STAFF"]}
+```
+
+직원 생성 및 내 정보 조회 응답의 `data` 예시
+
+```json
+{"id":2,"loginId":"inbound-worker","name":"입고 담당자","organizationId":1,"organizationName":"물류센터 A","roleCodes":["INBOUND_STAFF"]}
+```
+
+#### #66 2단계 계획
+
+| Method | Path | 예정 동작 |
 |---|---|---|
-| POST | `/api/organizations` | 조직 가입과 최초 조직 관리자 생성(인증 제외) |
-| POST | `/api/auth/login` | 로그인하고 access·refresh 토큰을 응답 헤더로 발급(인증 제외) |
-| POST | `/api/auth/refresh` | 본문의 refresh 토큰으로 access 토큰 재발급(인증 제외). 쓴 refresh 토큰은 지우고 새 것으로 교체한다 |
-| POST | `/api/auth/logout` | 본문의 refresh 토큰을 서버에서 삭제한다(인증 제외). 없는 토큰이어도 성공으로 응답한다 |
-| GET | `/api/users/me` | 현재 사용자와 역할 조회 |
-| GET | `/api/users` | 관리자용 사용자 목록(같은 조직만) |
-| POST | `/api/users` | 관리자가 사용자 계정 생성 |
-| PATCH | `/api/users/{id}/status` | 관리자가 사용자 활성·비활성 전환 |
-| PATCH | `/api/users/{id}/roles` | 사용자 역할 변경 |
+| POST | `/api/auth/refresh` | 요청 본문의 refresh 토큰을 검증한 후 access 토큰과 새 refresh 토큰을 발급한다 |
+| POST | `/api/auth/logout` | 요청 본문의 refresh 토큰을 폐기한다. 이미 없는 토큰이어도 성공으로 응답한다 |
+| GET | `/api/users` | 조직 관리자가 같은 조직의 사용자 목록을 조회한다 |
+| PATCH | `/api/users/{id}/status` | 조직 관리자가 같은 조직 사용자의 활성·비활성 상태를 전환한다 |
+| PATCH | `/api/users/{id}/roles` | 조직 관리자가 같은 조직 사용자의 역할을 변경한다 |
 
-소셜 로그인과 이메일 인증은 제공하지 않는다. 내부 인증 방식은 JWT 기반으로 최소한으로 구현하며 세션(쿠키)은 사용하지 않는다. 웹 화면과 이후 핸디 스캐너·모바일 단말이 같은 방식으로 호출한다.
-
-- **발급**: 로그인에 성공하면 응답 헤더 `Authorization: Bearer <access 토큰>`과 `Refresh-Token: <refresh 토큰>`으로 돌려주고, 본문에는 사용자 정보(`id`, `loginId`, `name`)만 담는다. 비밀번호와 토큰은 본문에 넣지 않는다. 브라우저 JS가 헤더를 읽을 수 있도록 CORS 설정에서 두 헤더를 노출한다. CORS는 화면과 API의 출처가 다른 SPA 전환 때 도입하며(#94), 같은 출처의 mustache 화면에서는 필요하지 않다.
-- **access 토큰**: JWT(HS512 서명), 기준 만료 30분이다. 클레임은 `sub`(로그인 ID), `iat`, `exp`, `id`(사용자 번호)와 조직·역할 식별에 필요한 값만 담고, 비밀번호·개인정보는 넣지 않는다. 인증이 필요한 `/api` 요청은 `Authorization: Bearer <access 토큰>` 헤더로 보낸다.
-- **refresh 토큰**: 추측할 수 없는 무작위 문자열(UUID)이며 서버 DB(`refresh_token_tb`)에 저장한다. 기준 만료는 14일이고 쿠키로 보내지 않는다. 재발급·로그아웃 요청은 본문 `{"refreshToken": "..."}`으로 보낸다.
-- **재발급**: access 토큰이 만료되면 `401 ACCESS_TOKEN_EXPIRED`를 받고, 클라이언트는 `/api/auth/refresh`로 새 토큰을 받아 요청을 다시 보낸다. 재발급할 때마다 쓴 refresh 토큰을 지우고 새 refresh 토큰을 준다(교체). 새 access 토큰의 역할은 DB의 현재 값을 읽어 만든다. 서명이 틀린 토큰은 만료 여부와 관계없이 `401 UNAUTHORIZED`다.
-- **폐기**: 로그아웃하면 그 refresh 토큰을 지운다. 사용자 비밀번호를 바꾸거나 계정을 비활성화하면 그 사용자의 refresh 토큰을 모두 지운다. 이미 발급된 access 토큰은 만료까지 유효하다. 역할 변경은 refresh 토큰을 지우지 않으며, 다음 재발급부터 새 역할이 반영된다.
-- **요청 처리**: 인증 필터는 잘못된 토큰이어도 요청을 막지 않고 인증 정보만 넣지 않는다. 막는 일은 주소 규칙이 한다. 인증 없이 열리는 주소는 `/api/organizations`, `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, 화면 경로이고, 나머지 `/api/**`는 인증이 필요하다. 서버는 세션을 만들지 않는다(STATELESS).
-- **필터 단계 오류**: 필터에서 발생한 `401`·`403`은 `GlobalExceptionHandler`에 도달하지 않으므로 인증 진입점과 접근 거부 핸들러가 같은 `ErrorResponse` 형식으로 직접 응답한다.
-- 토큰 값은 로그·응답 메시지·문서에 남기지 않는다. 서명 키는 환경 변수로만 주입한다. 화면은 access·refresh 토큰을 `sessionStorage`에 두고 `/api` 호출 때 헤더에 실으며, 화면 경로 자체는 인증 없이 열린다([기술 스택](기술-스택.md)). SPA로 전환하면 토큰 보관 방식을 다시 검토한다(#93).
-- 만료 시간은 설정 값(`app.jwt.*`)이며 위 값은 기준이다.
-- 이 단계에서는 이미 사용한 refresh 토큰의 재사용 탐지와 access 토큰 차단 목록을 구현하지 않는다([기술 스택](기술-스택.md) 확장 과제).
-
-사용자·역할 변경은 `ORG_ADMIN`만 할 수 있고, 모든 조회·변경은 사용자의 조직 범위로 제한한다. 역할별 권한은 [기능 목록](기능-목록.md) 14장을 따른다.
+refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14일이다. 로그인·재발급 응답의 `Refresh-Token` 헤더로 전달하고, 재발급·서버 로그아웃 요청은 본문에 `refreshToken`을 보낸다. 재발급 시 이전 refresh 토큰을 교체하고 현재 역할로 access 토큰을 발급한다. 로그아웃, 비밀번호 변경, 계정 비활성화 시 해당 refresh 토큰을 폐기한다. 사용자 관리 시 마지막 조직 관리자를 보호한다.
 
 ### 요청·응답 예시
 

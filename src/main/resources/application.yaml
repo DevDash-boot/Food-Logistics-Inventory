@@ -25,4 +25,4 @@ springdoc:
 jwt:
   secret: ${JWT_SECRET}
   issuer: food-logistics # Jwt를 발급한 주체.
-  access-token-expiration: 24h # 테스트 편의를 위한 시간.
+  access-token-expiration: 30m
