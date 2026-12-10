@@ -57,6 +57,17 @@ public class GlobalExceptionHandler {
     // 클래스 단위 검증(예: 시작일이 종료일보다 앞서야 함) 오류는 특정 필드가 없으므로 field를 null로 담는다
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> exValidation(MethodArgumentNotValidException e) {
+        // 검색 조건 객체(쿼리 파라미터)의 타입 불일치는 검증 실패가 아니라 INVALID_REQUEST다.
+        // 변환 실패의 기본 문구는 영어이고 내부 클래스명이 들어 있어 그대로 내보내지 않는다
+        List<ErrorResponse.FieldErrorDetail> typeErrors = e.getBindingResult()
+                .getFieldErrors()
+                .stream()
+                .filter(FieldError::isBindingFailure)
+                .map(error -> new ErrorResponse.FieldErrorDetail(error.getField(), "형식이 올바르지 않습니다."))
+                .toList();
+        if (!typeErrors.isEmpty()) {
+            return respond(ErrorResponse.fail(ErrorCode.INVALID_REQUEST, typeErrors));
+        }
         List<ErrorResponse.FieldErrorDetail> errors = e.getBindingResult()
                 .getAllErrors()
                 .stream()
