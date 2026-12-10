@@ -1,0 +1,38 @@
+package com.foodlogistics.common.audit;
+
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.common.response.ApiResponse;
+import com.foodlogistics.common.response.PageResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/audit-logs")
+public class AuditLogController {
+
+    private final AuditLogService auditLogService;
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<PageResponse<AuditLogRes>>> search(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PageableDefault(size = 20)Pageable pageable
+            ) {
+        PageResponse<AuditLogRes> result =
+                auditLogService.searchByOrganization(
+                        principal.organizationId(),
+                        pageable
+                );
+
+        return ApiResponse.ok(result);
+    }
+
+}

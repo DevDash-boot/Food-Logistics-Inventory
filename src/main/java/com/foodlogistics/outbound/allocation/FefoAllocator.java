@@ -1,0 +1,54 @@
+package com.foodlogistics.outbound.allocation;
+
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+// FEFO 할당 계산기
+public class FefoAllocator {
+
+    // 입력: 할당 후보 재고 (LOT·위치 단위)
+    public record Candidate(Long inventoryBalanceId, Long inventoryLotId, LocalDate expirationDate, int shippableQty) { }
+
+    // 출력: 후보 하나에서 가져갈 배정 수량
+    public record Pick(Long inventoryBalanceId, Long inventoryLotId, int quantity) { }
+
+    // 결과: 배정 목록 + 부족 수량(shortage)
+    public record Result(List<Pick> picks, int shortage) { }
+
+    // 분할 할당
+    public Result allocate(int requestedQty, List<Candidate> candidates, LocalDate baseDate, int minShippableDays) {
+        if (requestedQty < 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "요청 수량은 음수일 수 없습니다.");
+        }
+        if (requestedQty == 0) {
+            return new Result(List.of(), 0);
+        }
+        int requiredDays = Math.max(minShippableDays, 0);
+        List<Candidate> available = candidates.stream()
+                .filter(candidate -> candidate.shippableQty() > 0)
+                .filter(candidate -> ChronoUnit.DAYS.between(baseDate, candidate.expirationDate()) >= requiredDays)
+                .sorted(Comparator.comparing(Candidate::expirationDate)
+                        .thenComparing(Candidate::inventoryLotId)
+                        .thenComparing(Candidate::inventoryBalanceId))
+                .toList();
+
+        List<Pick> picks = new ArrayList<>();
+        int remaining = requestedQty;
+        for (Candidate c : available) {
+            if (remaining == 0) {
+                break;
+            }
+            int quantity = Math.min(remaining, c.shippableQty());
+            picks.add(new Pick(c.inventoryBalanceId(), c.inventoryLotId(), quantity));
+            remaining -= quantity;
+        }
+
+        return new Result(picks, remaining);
+    }
+}

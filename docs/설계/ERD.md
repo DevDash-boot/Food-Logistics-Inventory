@@ -27,6 +27,8 @@ erDiagram
   Organization ||--o{ Warehouse : owns
   Organization ||--o{ InboundOrder : owns
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o{ Customer : owns
+  Customer ||--o{ OutboundOrder : receives
   Organization ||--o{ ReturnOrder : owns
   Organization ||--o{ Stocktake : owns
   SubscriptionPlan ||--o{ Subscription : defines
@@ -58,6 +60,7 @@ erDiagram
   StocktakeLine ||--o{ InventoryAdjustment : may_create
   OutboundOrder ||--|{ OutboundLine : includes
   OutboundOrder ||--o{ Allocation : reserves
+  OutboundLine ||--o{ Allocation : allocated_for
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o{ PickingTask : creates
@@ -133,7 +136,7 @@ erDiagram
   }
   Role {
     bigint id PK
-    string code
+    string role_code UK
   }
   UserRole {
     bigint id PK
@@ -170,6 +173,8 @@ erDiagram
     string name
     string storage_type
     boolean active
+    int imminent_days
+    int min_shippable_days
   }
   Warehouse {
     bigint id PK
@@ -205,6 +210,7 @@ erDiagram
     bigint inbound_order_id FK
     string result
     string reason
+    decimal measured_temperature
   }
   PutawayTask {
     bigint id PK
@@ -284,8 +290,17 @@ erDiagram
   OutboundOrder {
     bigint id PK
     bigint organization_id FK
+    bigint customer_id FK
     string status
     datetime requested_date
+  }
+  Customer {
+    bigint id PK
+    bigint organization_id FK
+    string code
+    string name
+    string address
+    boolean active
   }
   OutboundLine {
     bigint id PK
@@ -296,10 +311,12 @@ erDiagram
   Allocation {
     bigint id PK
     bigint outbound_order_id FK
+    bigint outbound_line_id FK
     bigint inventory_balance_id FK
     bigint inventory_lot_id FK
     int quantity
     string status
+    datetime created_at
   }
   PickingTask {
     bigint id PK
@@ -382,7 +399,7 @@ erDiagram
 
 ### 계정·감사 ERD
 
-모든 업무 데이터는 `Organization`을 기준으로 나뉘고, 사용자는 한 조직에 속하며 여러 역할을 가질 수 있다.
+사용자는 `user_tb.organization_id`로 한 조직에 소속되며 `user_role_tb`를 통해 여러 역할을 가질 수 있다. #66 1단계에서 `Organization`, `User`, `Role`, `UserRole`을 구현했다. 아래 그림의 `RefreshToken`은 #66 2단계 설계다.
 
 ```mermaid
 erDiagram
@@ -408,7 +425,7 @@ erDiagram
   }
   Role {
     bigint id PK
-    string code
+    string role_code UK
   }
   UserRole {
     bigint id PK
@@ -433,7 +450,10 @@ erDiagram
   }
 ```
 
-`RefreshToken`(`refresh_token_tb`)은 서버가 발급한 refresh 토큰을 저장한다. `token`은 추측할 수 없는 UUID 문자열이고 유일하며, 재발급할 때 행을 지우고 새 행을 만든다. 로그아웃, 비밀번호 변경, 계정 비활성화 때 사용자의 행을 지운다([API 명세](API-명세.md)).
+- `organization_tb`와 `user_tb`의 신규 행은 `ACTIVE`로 생성한다. 조직 가입 시 조직, 최초 관리자 계정, 관리자 계정과 `ORG_ADMIN`을 연결하는 `user_role_tb` 행을 한 트랜잭션에서 생성한다.
+- `user_tb.organization_id`는 필수 외래 키다. `login_id`는 최대 255자이고 전체 조직에서 유일하다. #66 1단계에서 조직 관리자가 직원을 생성하면 관리자 JWT의 조직 ID를 `organization_id`에 적용한다.
+- `role_tb.role_code`는 유일한 문자열 코드이며 애플리케이션 시작 시 정의된 역할 코드를 초기화한다. `user_role_tb`는 `user_id`와 `role_id`를 필수 외래 키로 두고 두 컬럼의 조합을 유일하게 유지한다.
+- 1단계 access 토큰은 JWT로 발급하며 계정 테이블에 저장하지 않는다. 2단계에서 추가할 `refresh_token_tb`는 유일한 UUID 토큰과 만료 시각을 저장한다. 재발급 시 토큰을 교체하고 로그아웃·비밀번호 변경·계정 비활성화 시 폐기할 예정이다. [API 명세](API-명세.md#사용자권한)
 
 ### 입고 ERD
 
@@ -481,6 +501,7 @@ erDiagram
     bigint inbound_order_id FK
     string result
     string reason
+    decimal measured_temperature
   }
   PutawayTask {
     bigint id PK
@@ -545,6 +566,8 @@ erDiagram
     string name
     string storage_type
     boolean active
+    int imminent_days
+    int min_shippable_days
   }
   Warehouse {
     bigint id PK
@@ -622,14 +645,17 @@ erDiagram
 
 ### 출고 ERD
 
-`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`)이고 나머지는 #9·#10에서 추가한다.
+`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이고 나머지는 #9·#10에서 추가한다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
 
 ```mermaid
 erDiagram
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o{ Customer : owns
+  Customer ||--o{ OutboundOrder : receives
   OutboundOrder ||--|{ OutboundLine : includes
   Product ||--o{ OutboundLine : shipped
   OutboundOrder ||--o{ Allocation : reserves
+  OutboundLine ||--o{ Allocation : allocated_for
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o{ PickingTask : creates
@@ -641,8 +667,17 @@ erDiagram
   OutboundOrder {
     bigint id PK
     bigint organization_id FK
+    bigint customer_id FK
     string status
     datetime requested_date
+  }
+  Customer {
+    bigint id PK
+    bigint organization_id FK
+    string code
+    string name
+    string address
+    boolean active
   }
   OutboundLine {
     bigint id PK
@@ -653,10 +688,12 @@ erDiagram
   Allocation {
     bigint id PK
     bigint outbound_order_id FK
+    bigint outbound_line_id FK
     bigint inventory_balance_id FK
     bigint inventory_lot_id FK
     int quantity
     string status
+    datetime created_at
   }
   PickingTask {
     bigint id PK
@@ -825,24 +862,38 @@ erDiagram
 - 문서의 엔터티 이름은 도메인 용어이고, 구현은 JPA 엔터티(`User`)와 테이블(`user_tb`)로 나뉜다. 테이블 이름은 `<엔터티 snake_case>_tb`를 쓴다(예: `organization_tb`, `role_tb`, `user_role_tb`, `outbound_order_tb`, `outbound_line_tb`). 컬럼은 snake_case다.
 - 기본키는 `Long`·`BIGINT AUTO_INCREMENT`이고 상태값은 `@Enumerated(EnumType.STRING)`으로 문자열 저장한다.
 - `User.password`에는 `BCryptPasswordEncoder`로 만든 해시를 저장한다. 컬럼 이름은 `password`다.
-- `Role`은 `code`만 저장한다. 화면에 보이는 역할 이름(예: 조직 관리자)은 `RoleCode` enum의 설명 문구에서 가져오며 DB에 저장하지 않는다.
+- `Role.roleCode`는 `role_tb.role_code` 컬럼에 저장한다. 화면에 보이는 역할 이름(예: 조직 관리자)은 `RoleCode` enum의 설명 문구에서 가져온다.
 - `UserRole`은 자체 `id`를 갖고 `(user_id, role_id)` 복합 유일 제약을 건다.
 - 아직 다른 파트 엔터티가 없는 연관은 임시로 `organizationId`·`productId` 같은 `Long` 필드로 두고, 엔터티가 생기면 `@ManyToOne`으로 바꾼다(`OutboundOrder`·`OutboundLine`의 `todo` 주석).
+
+### 식품 기능 추가분 (제안)
+
+식품 WMS 기능 논의로 추가한 엔터티·컬럼이다. 아래 이름은 **제안**이다. 담당 파트가 이미 진행 중인 구현(브랜치·PR·코드)에서 다른 이름을 쓰고 있으면 그 이름을 기준으로 삼고 이 문서와 [API 명세](API-명세.md)를 그에 맞춰 고친다. 고칠 때는 관련 이슈에도 바뀐 이름을 적는다.
+
+| 엔터티 | 추가 내용 | 담당·이슈 |
+|---|---|---|
+| `ReceivingInspection` | `measured_temperature`(측정 온도, 소수). 보관 유형별 허용 온도를 벗어나면 불합격 사유 `TEMPERATURE_OUT_OF_RANGE`(온도 불량) | A, #2·#3 |
+| `Product` | `imminent_days`(임박 기준 일수), `min_shippable_days`(출고 허용 최소 잔여 일수). 값이 없으면 기본값을 쓴다 | B, #5 (출고 적용은 C, #6) |
+| `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓰지 않고 별도 엔터티로 구현했다 | C, #8 |
+
+- 창고 안 만료 재고 폐기(#12, 선택 기능)에 필요한 `DisposalRecord` 출처 구분은 진행이 정해지면 추가한다.
 
 ### 구현 현황
 
 | 엔터티 | 상태 | 이슈 |
 |---|---|---|
-| Organization, User, Role, UserRole | 구현됨 | #66 |
-| OutboundOrder, OutboundLine | 구현됨(조직·상품은 `Long` 임시 참조) | #8 |
-| RefreshToken | 설계만 있음 | #66 후속(JWT 구현) |
+| Organization, User, Role, UserRole | 구현됨 | #66 1단계 |
+| OutboundOrder, OutboundLine | 구현됨(상품은 `Long` 임시 참조) | #8 |
+| Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
+| RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
+| 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
 
 - `Organization`: `ACTIVE`, `INACTIVE`
 - `User`: `ACTIVE`, `INACTIVE`
-- `Role.code`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
+- `Role.roleCode`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
 
 - `InboundOrder`: `REQUESTED`, `INSPECTING`, `PASSED`, `FAILED`, `PUTAWAY_PENDING`, `COMPLETED`, `CANCELLED`
 - `PutawayTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`, `CANCELLED`
@@ -853,6 +904,7 @@ erDiagram
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.
 - `ReturnToSupplier`: `REQUESTED`, `COMPLETED`, `CANCELLED`
+- `ReceivingInspection.reason`(불합격 사유)에는 `TEMPERATURE_OUT_OF_RANGE`(온도 불량, #2)를 포함한다. 그 밖의 사유 코드는 #2에서 정한다.
 - `SubscriptionPlan`: `ACTIVE`, `INACTIVE`
 - `BillingKey`: `ACTIVE`, `DELETED`
 - `Subscription`: `PENDING`, `ACTIVE`, `PAST_DUE`, `CANCEL_SCHEDULED`, `CANCELLED`

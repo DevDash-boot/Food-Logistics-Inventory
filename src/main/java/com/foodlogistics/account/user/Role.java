@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 @Table(name = "role_tb")
 @AllArgsConstructor
 @NoArgsConstructor
+// TODO 초기 기본 데이터로 {id 1 : 조직관리자 , id 2 : 입고관리자 , id 3 : 출고관리자 ....} 넣어주고 실행해야함.
 public class Role {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -19,4 +20,5 @@ public class Role {
     @Column(nullable = false , unique = true)
     private RoleCode roleCode;
 
+    public Role(RoleCode roleCode){this.roleCode = roleCode;}
 }

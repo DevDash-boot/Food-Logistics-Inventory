@@ -3,6 +3,7 @@ package com.foodlogistics.outbound.outboundOrder;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.outbound.customer.Customer;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -26,6 +27,10 @@ public class OutboundOrder {
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "customer_id", nullable = false)
+    private Customer customer;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private OutboundStatus status;      // 요청 상태
@@ -36,21 +41,25 @@ public class OutboundOrder {
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
 
-    private OutboundOrder(Organization organization, LocalDateTime requestedDate) {
+    private OutboundOrder(Organization organization, Customer customer, LocalDateTime requestedDate) {
         this.organization = organization;
+        this.customer = customer;
         this.requestedDate = requestedDate;
         this.status = OutboundStatus.REQUESTED;
     }
 
     // 출고 요청 생성
-    public static OutboundOrder create(Organization organization, LocalDateTime requestedDate) {
+    public static OutboundOrder create(Organization organization, Customer customer, LocalDateTime requestedDate) {
         if (organization == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "조직은 필수입니다.");
+        }
+        if (customer == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고처는 필수입니다.");
         }
         if (requestedDate == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고 요청일은 필수입니다.");
         }
-        return new OutboundOrder(organization, requestedDate);
+        return new OutboundOrder(organization, customer, requestedDate);
     }
 
     // 출고 라인 추가
@@ -67,10 +76,23 @@ public class OutboundOrder {
 
     // 가용 재고 판단 결과 반영(등록 직후, 수량 수정 후에 호출)
     // 할당 전(REQUESTED, WAITING_STOCK)에만 가능. 충분하면 REQUESTED, 부족하면 WAITING_STOCK
-    // 이미 같은 상태여도 그대로 덮어쓰므로 Service는 현재 상태를 확인하지 않고 호출한다.
     public void applyStockCheck(boolean enoughStock) {
         validateModifiable();
         this.status = enoughStock ? OutboundStatus.REQUESTED : OutboundStatus.WAITING_STOCK;
+    }
+
+    // 할당 결과 반영: 전부 할당이면 ALLOCATED, 부족하면 WAITING_STOCK
+    public void applyAllocationResult(boolean fullyAllocated) {
+        validateModifiable();
+        this.status = fullyAllocated ? OutboundStatus.ALLOCATED : OutboundStatus.WAITING_STOCK;
+    }
+
+    // 할당 해제 반영: ALLOCATED, WAITING_STOCK에서만 REQUESTED로 되돌린다.
+    public void releaseAllocation() {
+        if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.WAITING_STOCK) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당을 해제할 수 없는 상태입니다.");
+        }
+        this.status = OutboundStatus.REQUESTED;
     }
 
     // 출고 요청 취소

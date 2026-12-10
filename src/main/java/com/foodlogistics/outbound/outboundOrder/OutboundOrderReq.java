@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -15,18 +16,22 @@ public class OutboundOrderReq {
     private OutboundOrderReq() {}
 
     // 출고 요청 생성
+    @Schema(name = "OutboundOrderCreateDto")
     public record CreateDto(
             @NotNull(message = "출고일은 필수입니다.") LocalDateTime requestedDate,
+            @NotNull(message = "출고처는 필수입니다.") Long customerId,
             @NotEmpty(message = "출고 상품은 1개 이상입니다.")
             List<@Valid @NotNull LineDto> lines) {}
 
     // 츨고 요청 상품
+    @Schema(name = "OutboundOrderLineReqDto")
     public record LineDto(
             @NotNull(message = "상품은 필수입니다.") Long productId,
             @NotNull(message = "요청 수량은 필수입니다.")
             @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
 
     // 검색 조건
+    @Schema(name = "OutboundOrderSearchDto")
     public record SearchDto(
             OutboundStatus status,
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

@@ -1,8 +1,10 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,14 +17,32 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
     @Query("""
             select distinct o from OutboundOrder o
             left join fetch o.lines
+            left join fetch o.customer
             where o.id = :id and o.organization.id = :organizationId
             """)
     Optional<OutboundOrder> findDetail(@Param("id") Long id,
                                        @Param("organizationId") Long organizationId);
 
-    // 출고 요청 목록
+    // 할당/해제용 조회 + 비관적 쓰기 락
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select o from OutboundOrder o
+            where o.id = :id and o.organization.id = :organizationId
+            """)
+    Optional<OutboundOrder> findForUpdate(@Param("id") Long id,
+                                          @Param("organizationId") Long organizationId);
+
+    // 출고 요청 목록
+    @Query(value = """
+            select o from OutboundOrder o
+            join fetch o.customer
+            where o.organization.id = :organizationId
+            and (:status is null or o.status = :status)
+            and (:from is null or o.requestedDate >= :from)
+            and (:toExclusive is null or o.requestedDate < :toExclusive)
+            """,
+            countQuery = """
+            select count(o) from OutboundOrder o
             where o.organization.id = :organizationId
             and (:status is null or o.status = :status)
             and (:from is null or o.requestedDate >= :from)

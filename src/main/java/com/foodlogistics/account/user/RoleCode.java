@@ -1,7 +1,6 @@
 package com.foodlogistics.account.user;
 
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 
 @Getter
 public enum RoleCode {

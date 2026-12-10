@@ -51,4 +51,5 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    systemProperty 'jwt.secret', 'local-gradle-test-placeholder'
 }

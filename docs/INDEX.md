@@ -48,6 +48,10 @@ docs:
   - 재입고
   - 폐기
   - 제외 기능
+  - 출고처 추적
+  - 온도 불량
+  - 카테고리
+  - 만료 재고 폐기
 
 - path: docs/설계/도메인-모델.md
   title: 도메인 모델·파트별 기준 엔터티와 핵심 재고 정책
@@ -236,6 +240,48 @@ docs:
   - 배포
   - 산출물
 
+- path: docs/테스트/테스트-전략.md
+  title: 자동 테스트 전략·실행 방법과 폴더별 담당, 필수 확인 항목
+  summary: 전체·영역별 테스트 실행 명령과 CI 실행 시점, 도메인 폴더와 담당 파트, 단위·서비스·API 계약·동시성 테스트의 구분, 기능마다 확인할 항목, 작성 규칙, H2와 가짜 재고 구현의 한계를 정리한다
+  keywords:
+  - 자동 테스트
+  - 테스트 전략
+  - 단위 테스트
+  - 통합 테스트
+  - 동시성 테스트
+  - JUnit
+  - MockMvc
+  - gradlew test
+  - H2
+
+- path: docs/테스트/자동/common.md
+  title: 자동 테스트 common — 공통 응답·예외·페이징
+  summary: 공통 응답과 예외 처리, 401·403 형식, 페이징 검증 테스트 클래스와 실행 명령
+  keywords:
+  - 자동 테스트
+  - common
+
+- path: docs/테스트/자동/outbound.md
+  title: 자동 테스트 outbound — 출고·FEFO 할당
+  summary: 출고 요청, 출고처, FEFO 할당 테스트 클래스와 실행 명령, 가짜 재고의 한계
+  keywords:
+  - 자동 테스트
+  - outbound
+
+- path: docs/테스트/자동/account.md
+  title: 자동 테스트 account — 가입·로그인·사용자
+  summary: 가입, 로그인, 직원 생성 테스트 클래스와 실행 명령
+  keywords:
+  - 자동 테스트
+  - account
+
+- path: docs/테스트/자동/returnquality.md
+  title: 자동 테스트 returnquality — 반품·검수
+  summary: 반품 접수와 검수 테스트 클래스와 실행 명령
+  keywords:
+  - 자동 테스트
+  - returnquality
+
 - path: docs/가이드/트러블슈팅.md
   title: 트러블슈팅 기록 규칙·문제 기록 순서
   summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·ECR 로그인·EC2 폴더 누락 기록을 정리한다
@@ -297,7 +343,7 @@ docs:
   - assistant
   - 선택 기능
 
-- path: docs/수동-테스트/A-입고-사용자.md
+- path: docs/테스트/수동/A-입고-사용자.md
   title: 파트 A 수동 테스트 — 입고·사용자
   summary: 사용자 계정·로그인, 입고 검수·확정, 격리·반송, 적치를 직접 실행해 결과를 기록하는 표
   keywords:
@@ -306,7 +352,7 @@ docs:
   - 적치
   - 로그인
 
-- path: docs/수동-테스트/B-재고-창고.md
+- path: docs/테스트/수동/B-재고-창고.md
   title: 파트 B 수동 테스트 — 재고·창고
   summary: 상품·위치 규칙, LOT·유통기한 재고, 실사·조정, 위치 이동을 직접 실행해 결과를 기록하는 표
   keywords:
@@ -315,7 +361,7 @@ docs:
   - 실사
   - LOT
 
-- path: docs/수동-테스트/C-출고-공통.md
+- path: docs/테스트/수동/C-출고-공통.md
   title: 파트 C 수동 테스트 — 출고·공통
   summary: FEFO 할당, 출고 요청·피킹·확정, 공통 응답·페이징, Swagger, 권한, 배포 확인 결과를 기록하는 표
   keywords:
@@ -324,7 +370,7 @@ docs:
   - FEFO
   - Swagger
 
-- path: docs/수동-테스트/D-반품-구독-감사.md
+- path: docs/테스트/수동/D-반품-구독-감사.md
   title: 파트 D 수동 테스트 — 반품·구독·감사
   summary: 반품 접수·검수·재입고·폐기, 감사 로그, 구독 결제·해지·환불을 직접 실행해 결과를 기록하는 표
   keywords:
@@ -333,7 +379,7 @@ docs:
   - 구독
   - 감사 로그
 
-- path: docs/수동-테스트/통합-흐름.md
+- path: docs/테스트/수동/통합-흐름.md
   title: 통합 수동 테스트 — 입고에서 반품까지 흐름과 불변식
   summary: 입고→재고→출고→반품 전체 흐름과 핵심 불변식, 구독·권한·조직 격리를 확인하는 표
   keywords:

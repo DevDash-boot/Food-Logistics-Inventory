@@ -1,17 +1,24 @@
 package com.foodlogistics.common.config;
 
+import com.foodlogistics.account.auth.JwtAuthenticationFilter;
+import com.foodlogistics.account.auth.JwtUtil;
 import com.foodlogistics.account.auth.LoginUserService;
+import com.foodlogistics.common.security.SecurityErrorHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
 public class SecurityConfig {
@@ -51,14 +58,42 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-        // TODO(#66): 로그인 기능이 완료되면 아래 임시 설정을 제거하고 인증을 다시 적용한다.
-        //  - 임시: 모든 요청 허용 (다른 파트가 로그인 없이 API를 개발·확인할 수 있게 한다)
-        //  - 임시: CSRF 비활성화 (허용 상태에서 POST·PATCH가 403으로 막히는 것을 피한다. 세션 로그인 도입 시 정책을 다시 정한다)
-        //  - 복원: requestMatchers("/api/health").permitAll() + anyRequest().authenticated()
-        //  - 운영(AWS) 배포 전에 반드시 제거한다.
+    SecurityFilterChain filterChain(HttpSecurity http , JwtUtil jwtUtil , SecurityErrorHandler securityErrorHandler) throws Exception {
+        // JWT + Authorization 이므로 csrf , 폼로그인 , httpBasic은 비활성화.
         http.csrf(csrf -> csrf.disable())
-                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+                .cors(Customizer.withDefaults())
+                .sessionManagement(s ->
+                        s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .formLogin(f -> f.disable())
+                .httpBasic(b -> b.disable())
+                .logout(l -> l.disable())
+                .exceptionHandling(e ->
+                        e.authenticationEntryPoint(securityErrorHandler)
+                                .accessDeniedHandler(securityErrorHandler))
+                .authorizeHttpRequests(auth ->
+                        auth.requestMatchers("/api/health", "/api/auth/login", "/api/organizations", "/api/auth/refresh")
+                                .permitAll()
+
+                                .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
+                                        "/outbound", "/returns", "/subscription", "/error", "/css/**", "/js/**",
+                                        "/favicon.ico")
+                                .permitAll()
+
+                                .requestMatchers(HttpMethod.POST , "/api/users")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/outbound-orders/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/outbound-orders/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/customers")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/returns/**")
+                                .hasAnyRole("QUALITY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/audit-logs")
+                                .hasRole("ORG_ADMIN")
+                                .anyRequest()
+                                .authenticated())
+                .addFilterBefore(new JwtAuthenticationFilter(jwtUtil) , UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 }

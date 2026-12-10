@@ -1,0 +1,60 @@
+package com.foodlogistics.returnquality.returnorder;
+
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.common.response.ApiResponse;
+import com.foodlogistics.common.response.PageResponse;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import org.springframework.data.domain.Pageable;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/returns")
+public class ReturnOrderController {
+
+    private final ReturnOrderService returnOrderService;
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> create(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @Valid @RequestBody ReturnOrderReq request) {
+        ReturnOrder returnOrder = returnOrderService.register(
+                principal.organizationId(),
+                principal.userId(),
+                request
+        );
+        return ApiResponse.created(new ReturnOrderRes(returnOrder));
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<PageResponse<ReturnOrderRes>>> search(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) ReturnOrderStatus status,
+            @RequestParam(required = false) Long outboundOrderId,
+            @PageableDefault(size = 20) Pageable pageable) {
+        PageResponse<ReturnOrderRes> result = returnOrderService.search(principal.organizationId(), status, outboundOrderId, pageable);
+        return ApiResponse.ok(result);
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> detail(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        ReturnOrderRes result = returnOrderService.detail(principal.organizationId(), id);
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/{id}/inspection")
+    public ResponseEntity<ApiResponse<ReturnOrderRes.InspectionRes>> inspection(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody ReturnInspectionReq request) {
+        ReturnInspection inspection = returnOrderService.inspection(principal.organizationId(), principal.userId(), id, request);
+        return ApiResponse.created(new ReturnOrderRes.InspectionRes(inspection));
+    }
+}
