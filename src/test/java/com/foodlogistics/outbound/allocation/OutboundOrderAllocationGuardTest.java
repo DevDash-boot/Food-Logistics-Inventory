@@ -3,6 +3,8 @@ package com.foodlogistics.outbound.allocation;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.outbound.customer.Customer;
@@ -53,9 +55,14 @@ class OutboundOrderAllocationGuardTest {
     CustomerRepository customerRepository;
 
     @Autowired
+    UserRepository userRepository;
+
+    @Autowired
     FakeAllocationStockPort stock;
 
     private Organization org;
+    // 수정·취소는 감사 로그를 남기므로 조직에 속한 실제 사용자가 필요하다.
+    private Long userId;
     private OutboundOrder partiallyAllocated;
     private Long lineId;
 
@@ -63,6 +70,12 @@ class OutboundOrderAllocationGuardTest {
     void setUp() {
         stock.reset();
         org = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "수정 차단 테스트 조직"));
+        userId = userRepository.save(User.builder()
+                .loginId("guard-tester-" + org.getId())
+                .encodedPassword("test-hash")
+                .name("수정 차단 테스트")
+                .organization(org)
+                .build()).getId();
         Customer customer = customerRepository.save(Customer.create(org, "C001", "테스트 출고처", null));
         stock.addLot(1, 1, PRODUCT, BASE.plusDays(30), 50);
 
@@ -84,7 +97,7 @@ class OutboundOrderAllocationGuardTest {
 
     @Test
     void 부분_할당이_남아_있으면_수량_수정은_INVALID_STATE() {
-        assertInvalidState(() -> outboundOrderService.changeQuantity(org.getId(), partiallyAllocated.getId(), lineId,
+        assertInvalidState(() -> outboundOrderService.changeQuantity(org.getId(), userId, partiallyAllocated.getId(), lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30)));
 
         assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
@@ -92,7 +105,7 @@ class OutboundOrderAllocationGuardTest {
 
     @Test
     void 부분_할당이_남아_있으면_취소는_INVALID_STATE이고_할당_재고가_유지된다() {
-        assertInvalidState(() -> outboundOrderService.cancel(org.getId(), partiallyAllocated.getId()));
+        assertInvalidState(() -> outboundOrderService.cancel(org.getId(), userId, partiallyAllocated.getId()));
 
         assertThat(partiallyAllocated.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
@@ -102,9 +115,9 @@ class OutboundOrderAllocationGuardTest {
     void 할당을_해제하면_다시_수량을_수정하고_취소할_수_있다() {
         allocationService.release(org.getId(), USER_ID, partiallyAllocated.getId());
 
-        outboundOrderService.changeQuantity(org.getId(), partiallyAllocated.getId(), lineId,
+        outboundOrderService.changeQuantity(org.getId(), userId, partiallyAllocated.getId(), lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30));
-        outboundOrderService.cancel(org.getId(), partiallyAllocated.getId());
+        outboundOrderService.cancel(org.getId(), userId, partiallyAllocated.getId());
 
         assertThat(partiallyAllocated.getStatus()).isEqualTo(OutboundStatus.CANCELLED);
     }
