@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,7 +70,7 @@ class AllocationApiContractTest {
     }
 
     private void login(Long organizationId) {
-        JwtPrincipal principal = new JwtPrincipal(1L, organizationId, "allocation-tester", List.of());
+        JwtPrincipal principal = new JwtPrincipal(1L, organizationId, "allocation-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         TestSecurityContextHolder.setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
     }

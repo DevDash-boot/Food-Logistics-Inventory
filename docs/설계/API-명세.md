@@ -10,7 +10,7 @@
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
 - 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
 - 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면을 React SPA로 전환하는 안은 검토 중이며 확정되면 이 설명을 바꾼다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
-- `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용한다.
+- `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용하며, 적용 현황은 아래 "역할별 권한"을 따른다.
 - 응답·에러 형식(`ApiResponse`·`ErrorResponse`·`PageResponse`)과 공통 에러 코드는 구현되어 있다(#14). 아래 엔드포인트는 기준 설계이며 파트별 Issue에서 구현한다. 구현이 끝난 API는 "요청·응답 예시"에 상세를 적는다.
 
 ## 기준 응답 형식
@@ -153,6 +153,22 @@
 - 이 단계에서는 이미 사용한 refresh 토큰의 재사용 탐지와 access 토큰 차단 목록을 구현하지 않는다([기술 스택](기술-스택.md) 확장 과제).
 
 사용자·역할 변경은 `ORG_ADMIN`만 할 수 있고, 모든 조회·변경은 사용자의 조직 범위로 제한한다. 역할별 권한은 [기능 목록](기능-목록.md) 14장을 따른다.
+
+#### 역할별 권한 (#13)
+
+원칙: 조회(`GET`)는 로그인한 사용자 전체에게 허용하고, 변경은 담당 역할과 `ORG_ADMIN`만 허용한다. 권한이 없으면 `403 FORBIDDEN`, 인증이 없으면 `401`이다. 다른 조직의 데이터는 역할과 관계없이 접근할 수 없다.
+
+| Method | Path | 허용 역할 | 적용 |
+|---|---|---|---|
+| POST | `/api/users` | `ORG_ADMIN` | 적용 |
+| POST | `/api/outbound-orders/**` (등록·취소·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/outbound-orders/**` (수량 수정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/audit-logs` | `ORG_ADMIN` | 미적용 |
+
+- "미적용"인 API는 지금 로그인만 하면 호출할 수 있다.
+- 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`)·피킹(`OUTBOUND_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
 
 ### 요청·응답 예시
 

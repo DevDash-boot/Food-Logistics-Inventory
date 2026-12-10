@@ -81,7 +81,14 @@ public class SecurityConfig {
 
                                 .requestMatchers(HttpMethod.POST , "/api/users")
                                 .hasRole("ORG_ADMIN")
-
+                                .requestMatchers(HttpMethod.POST, "/api/outbound-orders/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/outbound-orders/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/customers")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/returns/**")
+                                .hasAnyRole("QUALITY_STAFF", "ORG_ADMIN")
                                 .anyRequest()
                                 .authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtUtil) , UsernamePasswordAuthenticationFilter.class);

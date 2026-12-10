@@ -16,4 +16,4 @@
 |---|---|
 | `ReturnLineTest` | 반품 라인의 수량은 1 이상 |
 | `ReturnOrderServiceTest` | 접수 가능 조건과 수량 한도, 검수 판정, 조직 범위 |
-| `ReturnOrderControllerTest` | 접수·목록·상세·검수 API의 상태 코드와 응답 |
+| `ReturnOrderControllerTest` | 접수·목록·상세·검수 API의 상태 코드와 응답, 다른 담당 역할의 접수 `403` |

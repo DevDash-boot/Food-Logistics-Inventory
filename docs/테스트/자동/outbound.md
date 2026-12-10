@@ -18,7 +18,7 @@
 | `OutboundRequestDatePolicyTest` | 신청 시각에 따른 가장 이른 출고일 |
 | `OutboundOrderServiceTest` | 등록·조회·수정·취소, 출고처 검사, 조직 범위 |
 | `OutboundOrderStockCheckTest` | 부족 수량 계산, 상태를 바꾸지 않는 조회 |
-| `OutboundOrderControllerTest` | 출고 요청 API의 정상 흐름과 응답 형식 |
+| `OutboundOrderControllerTest` | 출고 요청 API의 정상 흐름과 응답 형식, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
 | `OutboundOrderApiContractTest` | 출고 요청 API의 `400`·`404`·`405`·`409`·`415` |
 | `OutboundOrderPagingTest` | 출고 요청 목록의 페이징·정렬 검증 |
 
@@ -32,7 +32,7 @@
 
 | 클래스 | 확인하는 것 |
 |---|---|
-| `CustomerControllerTest` | 출고처 등록·검색, 길이 경계, 중복 코드, 조직 범위 |
+| `CustomerControllerTest` | 출고처 등록·검색, 길이 경계, 중복 코드, 조직 범위, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
 | `CustomerPagingTest` | 출고처 목록의 페이징·정렬 검증 |
 
 ## FEFO 할당 (`outbound/allocation`)
