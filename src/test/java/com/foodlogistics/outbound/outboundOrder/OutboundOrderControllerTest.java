@@ -4,6 +4,8 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -18,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +56,9 @@ class OutboundOrderControllerTest {
     @Autowired
     CustomerRepository customerRepository;
 
+    @Autowired
+    UserRepository userRepository;
+
     private Long customerId;
 
     // 조직과 그 조직의 출고처를 만들고, 그 조직 사용자로 로그인한 상태에서 시작한다. 테스트 트랜잭션과 함께 롤백된다.
@@ -67,8 +73,16 @@ class OutboundOrderControllerTest {
         return organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, name));
     }
 
-    private static Authentication loginOf(Organization organization) {
-        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "outbound-tester", List.of());
+    // 출고 요청 등록·수정·취소는 감사 로그를 남기므로 조직에 속한 실제 사용자로 로그인한다.
+    private Authentication loginOf(Organization organization) {
+        User user = userRepository.save(User.builder()
+                .loginId("outbound-tester-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("출고 테스트 사용자")
+                .organization(organization)
+                .build());
+        JwtPrincipal principal = new JwtPrincipal(user.getId(), organization.getId(), user.getLoginId(),
+                List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 
@@ -328,5 +342,39 @@ class OutboundOrderControllerTest {
         mockMvc.perform(get(BASE + "/{id}/stock-check", 999_999))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void 다른_담당_역할은_출고_변경이_403_FORBIDDEN() throws Exception {
+        JwtPrincipal principal = new JwtPrincipal(2L, 1L, "inbound-tester",
+                List.of(new SimpleGrantedAuthority("ROLE_INBOUND_STAFF")));
+        Authentication inbound = new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
+
+        mockMvc.perform(post(BASE).with(authentication(inbound))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(1)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(patch(BASE + "/{id}/lines/{lineId}", 1, 1).with(authentication(inbound))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestedQuantity\": 1}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 조직_관리자는_출고_등록과_수정이_가능하다() throws Exception {
+        JwtPrincipal current = (JwtPrincipal) TestSecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        JwtPrincipal principal = new JwtPrincipal(current.userId(), current.organizationId(), "admin-tester",
+                List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN")));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+
+        String created = createOrder(20);
+
+        mockMvc.perform(patch(BASE + "/{id}/lines/{lineId}", idOf(created), lineIdOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestedQuantity\": 30}"))
+                .andExpect(status().isOk());
     }
 }

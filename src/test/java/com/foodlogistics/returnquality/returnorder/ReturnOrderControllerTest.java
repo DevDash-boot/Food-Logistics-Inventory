@@ -185,6 +185,43 @@ class ReturnOrderControllerTest {
         return ((Number) JsonPath.read(response, "$.data.id")).longValue();
     }
 
+    @Test
+    void 다른_담당_역할은_반품_접수가_403_FORBIDDEN() throws Exception {
+        JwtPrincipal principal = new JwtPrincipal(
+                inspector.getId(),
+                organization.getId(),
+                "outbound-user",
+                List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF"))
+        );
+
+        mockMvc.perform(post(BASE)
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.authorities())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(returnRequest(1L, 101L, 1)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void 다른_담당_역할은_반품_검수가_403_FORBIDDEN() throws Exception {
+        JwtPrincipal principal = new JwtPrincipal(
+                inspector.getId(),
+                organization.getId(),
+                "outbound-user",
+                List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF"))
+        );
+
+        // 권한 거부는 조회 전에 일어나므로 반품 건이 없어도 된다.
+        mockMvc.perform(post(BASE + "/{id}/inspection", 1L)
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.authorities())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\": \"RESTOCKABLE\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
     private OutboundOrder createShippedOutbound(
             Organization owner,
             Long productId,
@@ -226,7 +263,7 @@ class ReturnOrderControllerTest {
                 userId,
                 organizationId,
                 "test-user",
-                List.of(new SimpleGrantedAuthority("QUALITY_STAFF"))
+                List.of(new SimpleGrantedAuthority("ROLE_QUALITY_STAFF"))
         );
 
         UsernamePasswordAuthenticationToken auth =

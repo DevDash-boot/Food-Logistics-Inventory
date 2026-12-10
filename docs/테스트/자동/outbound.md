@@ -1,0 +1,64 @@
+# 자동 테스트 — outbound
+
+담당: C. 출고 요청, 출고처, FEFO 할당을 확인한다. 공통 규칙은 [테스트 전략](../테스트-전략.md)을 따른다.
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.outbound.*"
+```
+
+## 출고 요청 (`outbound/outboundOrder`)
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.outbound.outboundOrder.*"
+```
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `OutboundOrderTest` | 출고 요청의 생성, 라인 추가, 상태 전이 규칙 |
+| `OutboundRequestDatePolicyTest` | 신청 시각에 따른 가장 이른 출고일 |
+| `OutboundOrderServiceTest` | 등록·조회·수정·취소, 출고처 검사, 조직 범위 |
+| `OutboundOrderStockCheckTest` | 부족 수량 계산, 상태를 바꾸지 않는 조회 |
+| `OutboundOrderControllerTest` | 출고 요청 API의 정상 흐름과 응답 형식, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
+| `OutboundOrderApiContractTest` | 출고 요청 API의 `400`·`404`·`405`·`409`·`415` |
+| `OutboundOrderPagingTest` | 출고 요청 목록의 페이징·정렬 검증 |
+
+`FakeShippableStockPort`는 테스트용 가짜 재고 구현이다.
+
+## 출고처 (`outbound/customer`)
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.outbound.customer.*"
+```
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `CustomerControllerTest` | 출고처 등록·검색, 길이 경계, 중복 코드, 조직 범위, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
+| `CustomerPagingTest` | 출고처 목록의 페이징·정렬 검증 |
+
+## FEFO 할당 (`outbound/allocation`)
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.outbound.allocation.*"
+```
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `FefoAllocatorTest` | 유통기한 순 분할, 만료·잔여 일수 경계, 부족분 계산 |
+| `AllocationServiceTest` | 할당·해제의 수량 정합성, 부분 할당, 재호출 |
+| `AllocationServiceConcurrencyTest` | 동시 출고의 중복·초과 할당 방지, 중간 오류 원복 |
+| `OutboundOrderAllocationGuardTest` | 할당이 남은 요청의 수정·취소 차단 |
+| `AllocationApiContractTest` | 할당·해제·조회 API의 상태 코드와 응답, 다른 담당 역할의 할당·해제 `403` |
+
+`FakeAllocationStockPort`와 `AllocationTestConfig`는 테스트용 보조 코드다.
+
+## 공통(검색 조건) (`outbound`)
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `QueryParamTypeMismatchTest` | 타입이 틀린 검색 조건의 `400 INVALID_REQUEST` |
+
+## 아직 확인하지 못하는 것
+
+- 재고는 가짜 구현이나 임시 구현을 쓴다. 실제 재고 반영, 격리 LOT 제외, 거래 이력은 B의 재고 연동 뒤에 확인한다.
+- H2를 사용하므로 MySQL의 잠금 동작은 확인하지 못한다.
+- 피킹, 출고 검수, 출고 확정은 구현 전이다.
