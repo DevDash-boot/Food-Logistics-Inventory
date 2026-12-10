@@ -165,7 +165,8 @@ $env:SPRING_PROFILES_ACTIVE = "local"; .\gradlew.bat bootRun
 
 - 컨트롤러가 없으면 `No operations defined in spec!`이 보이는 것이 정상입니다. 새 API는 설정 변경 없이 자동으로 목록에 나타납니다.
 - 문서에는 비밀번호·토큰·포트원 키 같은 민감 정보를 예시로 넣지 않습니다.
-- 인증이 필요한 API 시험 설정은 인증 기능(#66) 완료 후 추가합니다.
+- 인증이 필요한 API는 `POST /api/auth/login` 응답의 `Authorization` 헤더에서 토큰을 복사해 Swagger UI의 **Authorize**에 입력한 뒤 호출합니다. (`Bearer ` 접두어는 빼고 토큰만 입력)
+- 모든 API의 `default` 응답은 공통 에러 형식(`code`, `message`, `timestamp`, `errors`)입니다.
 
 ## 선택 기능: 문서 질의 RAG
 
