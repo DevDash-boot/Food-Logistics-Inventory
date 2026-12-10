@@ -47,7 +47,7 @@
 | `AllocationServiceTest` | 할당·해제의 수량 정합성, 부분 할당, 재호출 |
 | `AllocationServiceConcurrencyTest` | 동시 출고의 중복·초과 할당 방지, 중간 오류 원복 |
 | `OutboundOrderAllocationGuardTest` | 할당이 남은 요청의 수정·취소 차단 |
-| `AllocationApiContractTest` | 할당·해제·조회 API의 상태 코드와 응답 |
+| `AllocationApiContractTest` | 할당·해제·조회 API의 상태 코드와 응답, 다른 담당 역할의 할당·해제 `403` |
 
 `FakeAllocationStockPort`와 `AllocationTestConfig`는 테스트용 보조 코드다.
 
