@@ -100,6 +100,18 @@ CI: GitHub Actions
 
 ## 로컬 실행
 
+### 필수 환경 변수: `JWT_SECRET`
+
+`JWT_SECRET`은 기본값이 없어, 설정하지 않으면 앱 실행과 테스트가 실패합니다. 32바이트 이상의 임의 문자열을 직접 정해 넣고, 운영 값은 쓰지 않습니다.
+
+- Docker 실행: `.env`의 `JWT_SECRET=`에 값을 넣습니다.
+- IntelliJ 실행: `.env`를 읽지 않으므로 실행 구성의 **환경 변수**에 넣습니다.
+- 터미널 실행·테스트: 먼저 같은 창에서 아래를 실행합니다.
+
+```powershell
+$env:JWT_SECRET = "local-only-change-this-secret-at-least-32-bytes"
+```
+
 ### H2 기본 실행
 
 ```powershell
@@ -139,7 +151,7 @@ docker compose up -d mysql
 
 ### 앱 실행 (IntelliJ)
 
-1. 실행 구성(Edit Configurations)(디버그 옆의 세로 점3개 > 편집)의 **Spring profiles** 칸에 `local`을 입력합니다. 
+1. 실행 구성(Edit Configurations)(디버그 옆의 세로 점3개 > 편집)의 **Spring profiles** 칸에 `local`을 입력하고, **환경 변수** 칸에 `JWT_SECRET`을 추가합니다.
 2. 기본 포트(3306)가 아니라면 **환경 변수** 칸에 접속 URL을 추가합니다. (포트 3307 예시)
 
 ```text

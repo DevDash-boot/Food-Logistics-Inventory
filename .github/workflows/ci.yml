@@ -35,6 +35,14 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew build --no-daemon
+      # 테스트가 실패해도 원인을 볼 수 있게 리포트를 올림 (Actions 실행 화면의 Artifacts)
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report
+          path: build/reports/tests/test
+          retention-days: 7
 
   # B) main push 또는 수동 실행일 때: 이미지 만들어 ECR에 올리고 EC2에 배포
   deploy:
@@ -91,15 +99,15 @@ jobs:
             cd ~/app
             # 롤백용으로 지금 돌고 있는 태그를 기억
             PREV_TAG=$(grep '^APP_TAG=' .env | cut -d= -f2)
-            # .env의 APP_TAG= 줄을 찾아 값을 이번 커밋 번호로 바꿈
-            sed -i "s/^APP_TAG=.*/APP_TAG=${{ github.sha }}/" .env
             # EC2의 IAM 역할로 ECR 로그인 (끝의 \ = 다음 줄로 이어짐)
             aws ecr get-login-password --region ${{ env.AWS_REGION }} \
               | docker login --username AWS \
                 --password-stdin ${{ steps.login-ecr.outputs.registry }}
-            # 새 태그의 앱 이미지만 받기
-            docker compose pull my-server
-            # 바뀐 my-server만 다시 만듦 (MySQL·Redis·데이터는 그대로)
+            # 새 태그의 앱 이미지만 받기 (실패하면 .env는 이전 태그 그대로)
+            APP_TAG=${{ github.sha }} docker compose pull my-server
+            # 받기에 성공한 뒤에 .env의 APP_TAG= 값을 이번 커밋 번호로 바꿈
+            sed -i "s/^APP_TAG=.*/APP_TAG=${{ github.sha }}/" .env
+            # 바뀐 my-server만 다시 만듦 (MySQL·데이터는 그대로)
             docker compose up -d
             # 헬스체크: 5초 간격 최대 24번(약 2분) 확인
             for i in $(seq 1 24); do

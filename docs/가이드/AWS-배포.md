@@ -184,6 +184,7 @@ http://<EC2_IP>:8080/api/health
 # EC2 안
 cd ~/app && docker compose ps
 docker compose logs --tail 100 my-server
+docker compose logs my-server | grep "profile is active"   # prod인지 확인
 ```
 
 정상 응답은 `{"data":{"status":"UP"},"message":"성공","timestamp":"..."}`이다. 배포 job의 헬스체크는 EC2 안(`localhost`)에서 하므로, 외부에서만 안 열리면 보안 그룹 8080 포트를 확인한다.
@@ -274,7 +275,7 @@ main을 건드리지 않고 수동 실행으로 확인한다.
 
 ### 한계
 
-- DB 스키마는 되돌리지 않는다. `ddl-auto: update`로 추가된 컬럼은 롤백 후에도 남는다. 컬럼 이름 변경·삭제는 롤백으로 복구되지 않는다.
+- DB 스키마는 되돌리지 않는다. `prod`는 `ddl-auto: validate`라 앱이 스키마를 바꾸지 않으므로, 새 테이블·컬럼은 배포 전에 DB에 직접 반영해야 한다(빠지면 기동에 실패한다). 직접 추가한 컬럼은 롤백 후에도 남고, 컬럼 이름 변경·삭제는 롤백으로 복구되지 않는다.
 - 롤백 가능한 범위는 ECR에 남아 있는 태그까지다. ECR 수명 주기 정책을 걸면 그 보관 개수 안에서만 되돌릴 수 있다.
 - 첫 배포에서 실패하면 되돌아갈 이전 이미지가 없다.
 
