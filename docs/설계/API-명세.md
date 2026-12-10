@@ -156,7 +156,7 @@
 
 #### 역할별 권한 (#13)
 
-원칙: 조회(`GET`)는 로그인한 사용자 전체에게 허용하고, 변경은 담당 역할과 `ORG_ADMIN`만 허용한다. 권한이 없으면 `403 FORBIDDEN`, 인증이 없으면 `401`이다. 다른 조직의 데이터는 역할과 관계없이 접근할 수 없다.
+원칙: 조회(`GET`)는 로그인한 사용자 전체에게 허용하고(감사 로그는 `ORG_ADMIN`만), 변경은 담당 역할과 `ORG_ADMIN`만 허용한다. 권한이 없으면 `403 FORBIDDEN`, 인증이 없으면 `401`이다. 다른 조직의 데이터는 역할과 관계없이 접근할 수 없다.
 
 | Method | Path | 허용 역할 | 적용 |
 |---|---|---|---|
@@ -165,9 +165,8 @@
 | PATCH | `/api/outbound-orders/**` (수량 수정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
-| GET | `/api/audit-logs` | `ORG_ADMIN` | 미적용 |
+| GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
 
-- "미적용"인 API는 지금 로그인만 하면 호출할 수 있다.
 - 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`)·피킹(`OUTBOUND_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
 
 ### 요청·응답 예시

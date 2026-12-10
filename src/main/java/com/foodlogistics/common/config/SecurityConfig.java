@@ -89,6 +89,8 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/returns/**")
                                 .hasAnyRole("QUALITY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/audit-logs")
+                                .hasRole("ORG_ADMIN")
                                 .anyRequest()
                                 .authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtUtil) , UsernamePasswordAuthenticationFilter.class);

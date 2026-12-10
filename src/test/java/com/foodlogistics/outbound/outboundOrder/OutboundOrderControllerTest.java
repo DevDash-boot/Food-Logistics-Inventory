@@ -365,7 +365,7 @@ class OutboundOrderControllerTest {
     @Test
     void 조직_관리자는_출고_등록과_수정이_가능하다() throws Exception {
         JwtPrincipal current = (JwtPrincipal) TestSecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        JwtPrincipal principal = new JwtPrincipal(3L, current.organizationId(), "admin-tester",
+        JwtPrincipal principal = new JwtPrincipal(current.userId(), current.organizationId(), "admin-tester",
                 List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN")));
         TestSecurityContextHolder.setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
