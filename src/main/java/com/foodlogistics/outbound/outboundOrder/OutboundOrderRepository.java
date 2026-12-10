@@ -1,8 +1,10 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,6 +22,15 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             """)
     Optional<OutboundOrder> findDetail(@Param("id") Long id,
                                        @Param("organizationId") Long organizationId);
+
+    // 할당/해제용 조회 + 비관적 쓰기 락
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select o from OutboundOrder o
+            where o.id = :id and o.organization.id = :organizationId
+            """)
+    Optional<OutboundOrder> findForUpdate(@Param("id") Long id,
+                                          @Param("organizationId") Long organizationId);
 
     // 출고 요청 목록
     @Query(value = """

@@ -14,23 +14,7 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 
 import java.util.List;
 
-/**
- * page·size·sort 원본 요청 파라미터를 검증해 Pageable 을 만드는 리졸버 (#14)
- *
- * <p>ArgumentResolver 는 컨트롤러 메서드의 파라미터에 들어갈 값을 스프링이 대신 만들어 넣어 주는 부품이다.
- * Spring Data 기본 리졸버는 음수 page 를 0으로 바꾸고 size 를 2000까지 허용해서, 잘못된 값을 400 으로 막을 수 없다.
- * 그래서 원본 요청 파라미터를 직접 읽어 검증한다.
- *
- * <p>규칙 (API-명세.md 의 페이징 항목과 같다)
- * <ul>
- *   <li>page: 0 이상, 기본 0</li>
- *   <li>size: 1 이상 100 이하, 기본 20</li>
- *   <li>sort: {@code 필드,asc|desc} 하나만 허용. 방향을 생략하면 asc. 필드는 {@link AllowedSort} 목록만 허용</li>
- *   <li>위반하면 ApiException(VALIDATION_FAILED) → GlobalExceptionHandler 가 400 으로 응답</li>
- * </ul>
- *
- * <p>등록: common/config/WebMvcConfig 에서 직접 등록한다. (@Component 아님)
- */
+// page·size·sort 원본 요청 파라미터를 검증해 Pageable 을 만드는 리졸버
 public class ValidatedPageableArgumentResolver implements HandlerMethodArgumentResolver {
 
     private static final int DEFAULT_PAGE = 0;
