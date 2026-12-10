@@ -4,6 +4,8 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -51,6 +53,9 @@ class OutboundOrderApiContractTest {
     @Autowired
     CustomerRepository customerRepository;
 
+    @Autowired
+    UserRepository userRepository;
+
     private Organization organization;
     private Long customerId;
 
@@ -58,9 +63,19 @@ class OutboundOrderApiContractTest {
     void login() {
         organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "계약 테스트 조직"));
         customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
-        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "contract-tester", List.of());
-        Authentication authentication = new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
-        TestSecurityContextHolder.setAuthentication(authentication);
+        TestSecurityContextHolder.setAuthentication(loginOf(organization));
+    }
+
+    // 출고 요청 등록·수정·취소는 감사 로그를 남기므로 조직에 속한 실제 사용자로 로그인한다.
+    private Authentication loginOf(Organization organization) {
+        User user = userRepository.save(User.builder()
+                .loginId("contract-tester-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("출고 테스트 사용자")
+                .organization(organization)
+                .build());
+        JwtPrincipal principal = new JwtPrincipal(user.getId(), organization.getId(), user.getLoginId(), List.of());
+        return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 
     private static String futureRequestedDate() {

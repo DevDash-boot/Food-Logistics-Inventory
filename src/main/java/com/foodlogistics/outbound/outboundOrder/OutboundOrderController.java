@@ -33,7 +33,7 @@ public class OutboundOrderController {
     public ResponseEntity<ApiResponse<OrderDto>> create(
             @AuthenticationPrincipal JwtPrincipal principal,
             @Valid @RequestBody OutboundOrderReq.CreateDto createDto) {
-        OrderDto res = outboundOrderService.create(principal.organizationId(), createDto);
+        OrderDto res = outboundOrderService.create(principal.organizationId(), principal.userId(), createDto);
         return ApiResponse.created(res);
     }
 
@@ -52,7 +52,7 @@ public class OutboundOrderController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id, @PathVariable Long lineId,
             @Valid @RequestBody OutboundOrderReq.ChangeQuantityDto changeQuantityDto) {
-        OrderDto res = outboundOrderService.changeQuantity(principal.organizationId(), id, lineId, changeQuantityDto);
+        OrderDto res = outboundOrderService.changeQuantity(principal.organizationId(), principal.userId(), id, lineId, changeQuantityDto);
         return ApiResponse.ok(res);
     }
 
@@ -70,7 +70,7 @@ public class OutboundOrderController {
     public ResponseEntity<ApiResponse<OrderDto>> cancel(
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id) {
-        OrderDto res = outboundOrderService.cancel(principal.organizationId(), id);
+        OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id);
         return ApiResponse.ok(res);
     }
 }
