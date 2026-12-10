@@ -2,6 +2,7 @@ package com.foodlogistics.outbound.outboundOrder;
 
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
@@ -9,6 +10,7 @@ import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -30,10 +32,11 @@ public class OutboundOrderService {
     private final ShippableStockPort shippableStockPort;
     private final Clock outboundClock;
     private final CustomerService customerService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 출고 요청 등록
     @Transactional
-    public OutboundOrderRes.OrderDto create(Long organizationId, OutboundOrderReq.CreateDto req) {
+    public OutboundOrderRes.OrderDto create(Long organizationId, Long userId, OutboundOrderReq.CreateDto req) {
         Organization organization = organizationId == null ? null : findOrganization(organizationId);
         Customer customer = customerService.getActiveCustomer(organizationId, req.customerId());
         OutboundOrder order = OutboundOrder.create(organization, customer, req.requestedDate());
@@ -43,6 +46,15 @@ public class OutboundOrderService {
         }
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         OutboundOrder saved = outboundOrderRepository.save(order);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "OUTBOUND_REQUESTED",
+                "OutboundOrder",
+                saved.getId(),
+                "출고 요청 생성, 상태 " + saved.getStatus()
+        ));
+
         return new OutboundOrderRes.OrderDto(saved);
     }
 
@@ -51,7 +63,7 @@ public class OutboundOrderService {
         OutboundOrder order = findOrder(organizationId, id);
         OutboundOrderRes.OrderDto res = new OutboundOrderRes.OrderDto(order);
         Map<Long, Integer> available = getAvailableQuantities(organizationId, order);
-        for (OutboundOrderRes.LineDto lineDto : res.getLines()){
+        for (OutboundOrderRes.LineDto lineDto : res.getLines()) {
             lineDto.setAvailableQuantity(available.getOrDefault(lineDto.getProductId(), 0));
         }
         return res;
@@ -78,19 +90,47 @@ public class OutboundOrderService {
 
     // 출고 요청 수량 수정
     @Transactional
-    public OutboundOrderRes.OrderDto changeQuantity(Long organizationId, Long id, Long lineId,
+    public OutboundOrderRes.OrderDto changeQuantity(Long organizationId, Long userId, Long id, Long lineId,
                                                     OutboundOrderReq.ChangeQuantityDto req) {
         OutboundOrder order = findOrder(organizationId, id);
+        OutboundLine line = order.getLines().stream()
+                .filter(item -> item.getId().equals(lineId))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 라인을 찾을 수 없습니다."));
+        int previousQuantity = line.getRequestedQuantity();
+        OutboundStatus previousStatus = order.getStatus();
         order.changeLineQuantity(lineId, req.requestedQuantity());
         order.applyStockCheck(hasEnoughStock(organizationId, order));
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "OUTBOUND_LINE_QUANTITY_CHANGED",
+                "OutboundOrder",
+                order.getId(),
+                "출고 라인 " + lineId
+                        + " 요청 수량: " + previousQuantity
+                        + " -> " + req.requestedQuantity()
+                        + ", 상태: " + previousStatus
+                        + " -> " + order.getStatus()
+        ));
         return new OutboundOrderRes.OrderDto(order);
     }
 
     // 출고 요청 취소
     @Transactional
-    public OutboundOrderRes.OrderDto cancel(Long organizationId, Long id) {
+    public OutboundOrderRes.OrderDto cancel(Long organizationId, Long userId, Long id) {
         OutboundOrder order = findOrder(organizationId, id);
+        OutboundStatus previousStatus = order.getStatus();
         order.cancel();
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "OUTBOUND_CANCELLED",
+                "OutboundOrder",
+                order.getId(),
+                "출고 요청 상태: " + previousStatus
+                        + " -> " + order.getStatus()
+        ));
         return new OutboundOrderRes.OrderDto(order);
     }
 
