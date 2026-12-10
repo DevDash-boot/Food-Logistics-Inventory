@@ -75,6 +75,32 @@ class AllocationApiContractTest {
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
     }
 
+    // 출고 담당이 아닌 역할로 바꾼다. 권한 거부는 보안 필터에서 일어난다.
+    private void loginAsInboundStaff() {
+        JwtPrincipal principal = new JwtPrincipal(2L, organization.getId(), "inbound-tester",
+                List.of(new SimpleGrantedAuthority("ROLE_INBOUND_STAFF")));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+    }
+
+    @Test
+    void 다른_담당_역할은_할당이_403_FORBIDDEN() throws Exception {
+        loginAsInboundStaff();
+
+        mockMvc.perform(post(BASE + "/allocate", orderId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void 다른_담당_역할은_할당_해제가_403_FORBIDDEN() throws Exception {
+        loginAsInboundStaff();
+
+        mockMvc.perform(post(BASE + "/release", orderId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
     private void lot(int quantity) {
         stock.addLot(1, 1, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(30), quantity);
     }
