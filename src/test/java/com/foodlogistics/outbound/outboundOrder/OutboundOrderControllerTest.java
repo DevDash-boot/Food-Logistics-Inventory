@@ -20,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,7 +81,8 @@ class OutboundOrderControllerTest {
                 .name("출고 테스트 사용자")
                 .organization(organization)
                 .build());
-        JwtPrincipal principal = new JwtPrincipal(user.getId(), organization.getId(), user.getLoginId(), List.of());
+        JwtPrincipal principal = new JwtPrincipal(user.getId(), organization.getId(), user.getLoginId(),
+                List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 
@@ -340,5 +342,39 @@ class OutboundOrderControllerTest {
         mockMvc.perform(get(BASE + "/{id}/stock-check", 999_999))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void 다른_담당_역할은_출고_변경이_403_FORBIDDEN() throws Exception {
+        JwtPrincipal principal = new JwtPrincipal(2L, 1L, "inbound-tester",
+                List.of(new SimpleGrantedAuthority("ROLE_INBOUND_STAFF")));
+        Authentication inbound = new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
+
+        mockMvc.perform(post(BASE).with(authentication(inbound))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody(1)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(patch(BASE + "/{id}/lines/{lineId}", 1, 1).with(authentication(inbound))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestedQuantity\": 1}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 조직_관리자는_출고_등록과_수정이_가능하다() throws Exception {
+        JwtPrincipal current = (JwtPrincipal) TestSecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        JwtPrincipal principal = new JwtPrincipal(current.userId(), current.organizationId(), "admin-tester",
+                List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN")));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+
+        String created = createOrder(20);
+
+        mockMvc.perform(patch(BASE + "/{id}/lines/{lineId}", idOf(created), lineIdOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestedQuantity\": 30}"))
+                .andExpect(status().isOk());
     }
 }

@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,9 +70,35 @@ class AllocationApiContractTest {
     }
 
     private void login(Long organizationId) {
-        JwtPrincipal principal = new JwtPrincipal(1L, organizationId, "allocation-tester", List.of());
+        JwtPrincipal principal = new JwtPrincipal(1L, organizationId, "allocation-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         TestSecurityContextHolder.setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+    }
+
+    // 출고 담당이 아닌 역할로 바꾼다. 권한 거부는 보안 필터에서 일어난다.
+    private void loginAsInboundStaff() {
+        JwtPrincipal principal = new JwtPrincipal(2L, organization.getId(), "inbound-tester",
+                List.of(new SimpleGrantedAuthority("ROLE_INBOUND_STAFF")));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+    }
+
+    @Test
+    void 다른_담당_역할은_할당이_403_FORBIDDEN() throws Exception {
+        loginAsInboundStaff();
+
+        mockMvc.perform(post(BASE + "/allocate", orderId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void 다른_담당_역할은_할당_해제가_403_FORBIDDEN() throws Exception {
+        loginAsInboundStaff();
+
+        mockMvc.perform(post(BASE + "/release", orderId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     private void lot(int quantity) {
