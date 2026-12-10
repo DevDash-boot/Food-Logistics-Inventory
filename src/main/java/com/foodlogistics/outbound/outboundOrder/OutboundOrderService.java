@@ -6,6 +6,8 @@ import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.outbound.allocation.AllocationRepository;
+import com.foodlogistics.outbound.allocation.AllocationStatus;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerService;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,7 @@ public class OutboundOrderService {
     private final ShippableStockPort shippableStockPort;
     private final Clock outboundClock;
     private final CustomerService customerService;
+    private final AllocationRepository allocationRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     // 출고 요청 등록
@@ -88,16 +91,27 @@ public class OutboundOrderService {
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }
 
+    // 수량 수정·취소 조회
+    private OutboundOrder findOrderForModify(Long organizationId, Long id) {
+        OutboundOrder order = outboundOrderRepository.findForUpdate(id, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        if (allocationRepository.existsByOutboundOrderIdAndAllocationStatus(id, AllocationStatus.ALLOCATED)) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당이 남아 있어 수정·취소할 수 없습니다. 먼저 할당을 해제하세요.");
+        }
+        return order;
+    }
+
     // 출고 요청 수량 수정
     @Transactional
     public OutboundOrderRes.OrderDto changeQuantity(Long organizationId, Long userId, Long id, Long lineId,
                                                     OutboundOrderReq.ChangeQuantityDto req) {
-        OutboundOrder order = findOrder(organizationId, id);
-        OutboundLine line = order.getLines().stream()
+        OutboundOrder order = findOrderForModify(organizationId, id);
+        // 감사 로그에 남길 변경 전 수량. 상태·라인 검증은 changeLineQuantity가 한다.
+        Integer previousQuantity = order.getLines().stream()
                 .filter(item -> item.getId().equals(lineId))
+                .map(OutboundLine::getRequestedQuantity)
                 .findFirst()
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 라인을 찾을 수 없습니다."));
-        int previousQuantity = line.getRequestedQuantity();
+                .orElse(null);
         OutboundStatus previousStatus = order.getStatus();
         order.changeLineQuantity(lineId, req.requestedQuantity());
         order.applyStockCheck(hasEnoughStock(organizationId, order));
@@ -119,7 +133,7 @@ public class OutboundOrderService {
     // 출고 요청 취소
     @Transactional
     public OutboundOrderRes.OrderDto cancel(Long organizationId, Long userId, Long id) {
-        OutboundOrder order = findOrder(organizationId, id);
+        OutboundOrder order = findOrderForModify(organizationId, id);
         OutboundStatus previousStatus = order.getStatus();
         order.cancel();
         eventPublisher.publishEvent(new AuditLogEvent(
@@ -152,6 +166,7 @@ public class OutboundOrderService {
     }
 
     // 재고 충분 여부
+    // TODO 머지 후
     private boolean hasEnoughStock(Long organizationId, OutboundOrder outboundOrder) {
         Map<Long, Integer> requested = new HashMap<>();
         for (OutboundLine line : outboundOrder.getLines()) {

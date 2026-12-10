@@ -60,6 +60,7 @@ erDiagram
   StocktakeLine ||--o{ InventoryAdjustment : may_create
   OutboundOrder ||--|{ OutboundLine : includes
   OutboundOrder ||--o{ Allocation : reserves
+  OutboundLine ||--o{ Allocation : allocated_for
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o{ PickingTask : creates
@@ -310,10 +311,12 @@ erDiagram
   Allocation {
     bigint id PK
     bigint outbound_order_id FK
+    bigint outbound_line_id FK
     bigint inventory_balance_id FK
     bigint inventory_lot_id FK
     int quantity
     string status
+    datetime created_at
   }
   PickingTask {
     bigint id PK
@@ -639,7 +642,7 @@ erDiagram
 
 ### 출고 ERD
 
-`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`)이고 나머지는 #9·#10에서 추가한다.
+`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이고 나머지는 #9·#10에서 추가한다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
 
 ```mermaid
 erDiagram
@@ -649,6 +652,7 @@ erDiagram
   OutboundOrder ||--|{ OutboundLine : includes
   Product ||--o{ OutboundLine : shipped
   OutboundOrder ||--o{ Allocation : reserves
+  OutboundLine ||--o{ Allocation : allocated_for
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o{ PickingTask : creates
@@ -681,10 +685,12 @@ erDiagram
   Allocation {
     bigint id PK
     bigint outbound_order_id FK
+    bigint outbound_line_id FK
     bigint inventory_balance_id FK
     bigint inventory_lot_id FK
     int quantity
     string status
+    datetime created_at
   }
   PickingTask {
     bigint id PK
