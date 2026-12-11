@@ -5,6 +5,7 @@ import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.outbound.picking.PickingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,29 +17,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/*
- * 출고 요청 할당 실행, 할당 조회, 할당 해제를 트랜잭션 단위로 묶는다. (이슈 #6, C 담당)
- * 재고 계산은 FefoAllocator에 맡기고, 여기서는 순서와 잠금, 저장을 책임진다.
- *
- * 규칙
- * - 만료 LOT와 격리 LOT는 할당하지 않고, 가용 수량보다 많이 할당하지 않는다.
- * - 같은 재고를 여러 출고 요청에 중복 할당하지 않는다. (출고 요청 잠금 + 재고 후보 잠금)
- * - 재고가 부족하면 가능한 만큼 부분 할당하고 WAITING_STOCK으로 둔다. 부족분은 해제 후 재할당한다.
- * - 같은 요청의 allocate를 다시 호출해도 수량이 두 번 잡히지 않는다. (멱등성)
- * - 중간에 예외가 나면 재고 수량과 Allocation이 모두 롤백된다.
- *
- * 이 이슈에서 하지 않는 것
- * - 피킹 작업 생성과 PICKED 전이(#9), 출고 확정·재고 차감과 확정 시점 재검사(#10), 권한 검사(#13)
- *
- * 테스트 포인트 (자동 테스트, 수동 확인만으로 끝내지 않는다)
- * - [정상] 두 LOT(50개·20개) FEFO 분할, 할당 후 가용·할당 수량 합계가 재고와 일치
- * - [실패] 가용 재고보다 큰 요청은 가용 수량까지만 할당하고 WAITING_STOCK
- * - [경계] 만료·격리·잔여 일수 미달 LOT 제외, 잔여 일수가 기준과 같으면 포함하고 하루 모자라면 제외
- * - [동시성] 같은 재고에 동시 출고 2건(각 7개, 재고 10개)을 보내도 중복·초과 할당이 없다
- * - [멱등성] allocate를 두 번 호출해도 수량이 두 번 잡히지 않는다
- * - [실패] 중간 예외 시 수량과 Allocation이 원복된다
- * - 동시성 테스트는 H2와 MySQL의 잠금 동작이 다를 수 있어 가능하면 Testcontainers(MySQL)로 돌린다.
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -49,6 +27,7 @@ public class AllocationService {
     private final AllocationStockPort allocationStockPort;
     private final Clock outboundClock;
     private final FefoAllocator fefoAllocator = new FefoAllocator();
+    private final PickingService pickingService;
 
     // 할당 실행: 유통기한이 빠른 LOT부터 할당한다. (FEFO)
     @Transactional
@@ -89,6 +68,10 @@ public class AllocationService {
         }
         // 5. 저장하고 출고 요청 상태 변경 (전부 할당 ALLOCATED, 부족 WAITING_STOCK)
         List<Allocation> saved = allocationRepository.saveAll(allocations);
+        // 전부 할당되면 피킹 작업 생성
+        if(fullyAllocated){
+            pickingService.createTask(outboundOrder, saved);
+        }
         outboundOrder.applyAllocationResult(fullyAllocated);
         return new AllocationRes.ResultDto(outboundOrder, saved);
     }
@@ -104,6 +87,8 @@ public class AllocationService {
         if (existing.isEmpty()) {
             throw new ApiException(ErrorCode.INVALID_STATE, "해제할 할당이 없습니다");
         }
+        // 시작하지 않은 피킹 작업 삭제 (재고를 되돌리기 전에 검사)
+        pickingService.removeNotStarted(outboundOrder);
         // 3. inventoryBalanceId 오름차순으로 재고를 되돌리고 RELEASED로 변경 (데드락 방지)
         List<Allocation> allocations = existing.stream().sorted(Comparator.comparing(Allocation::getInventoryBalanceId)).toList();
         for (Allocation allocation : allocations) {

@@ -8,6 +8,7 @@ import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import com.foodlogistics.outbound.picking.PickingRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,10 @@ class AllocationServiceConcurrencyTest {
     @Autowired
     FakeAllocationStockPort stock;
 
+    // 테스트 정리용 피킹 작업 저장소
+    @Autowired
+    PickingRepository pickingRepository;
+
     private Organization org;
     private Customer customer;
     private final List<Long> orderIds = new ArrayList<>();
@@ -77,6 +82,8 @@ class AllocationServiceConcurrencyTest {
     @AfterEach
     void cleanUp() {
         for (Long orderId : orderIds) {
+            // 피킹 라인이 할당을 참조하므로 피킹 작업을 먼저 삭제
+            pickingRepository.findByOutboundOrderId(orderId).ifPresent(pickingRepository::delete);
             allocationRepository.deleteAll(
                     allocationRepository.findByOutboundOrderIdAndOutboundOrderOrganizationId(orderId, org.getId()));
             outboundOrderRepository.deleteById(orderId);

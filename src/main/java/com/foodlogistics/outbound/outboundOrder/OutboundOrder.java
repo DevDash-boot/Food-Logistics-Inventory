@@ -95,6 +95,30 @@ public class OutboundOrder {
         this.status = OutboundStatus.REQUESTED;
     }
 
+    // 피킹 시작: ALLOCATED(재피킹이면 PICKING) → PICKING
+    public void startPicking() {
+        if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.PICKING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "피킹을 시작할 수 없는 상태입니다.");
+        }
+        this.status = OutboundStatus.PICKING;
+    }
+
+    // 피킹 완료: PICKING → INSPECTING(검수 대기)
+    public void finishPicking() {
+        if (this.status != OutboundStatus.PICKING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "피킹 중인 출고 요청이 아닙니다.");
+        }
+        this.status = OutboundStatus.INSPECTING;
+    }
+
+    // 검수 불합격: INSPECTING → PICKING(재피킹)
+    public void restartPicking(){
+        if (this.status != OutboundStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 출고 요청이 아닙니다.");
+        }
+        this.status = OutboundStatus.PICKING;
+    }
+
     // 출고 요청 취소
     public void cancel() {
         validateModifiable();

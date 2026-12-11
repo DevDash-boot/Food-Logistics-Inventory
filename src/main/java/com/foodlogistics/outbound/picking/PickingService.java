@@ -1,0 +1,116 @@
+package com.foodlogistics.outbound.picking;
+
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.audit.AuditLogEvent;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.outbound.allocation.Allocation;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class PickingService {
+    // 피킹 작업 저장소
+    private final PickingRepository pickingRepository;
+    private final OutboundOrderRepository outboundOrderRepository;
+    private final UserRepository userRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    // 할당 결과로 피킹 작업 생성 (할당 1건당 라인 1건)
+    @Transactional
+    public void createTask(OutboundOrder outboundOrder, List<Allocation> allocations) {
+        PickingTask pickingTask = PickingTask.create(outboundOrder);
+        allocations.forEach(pickingTask::addLine);
+        pickingRepository.save(pickingTask);
+    }
+
+    // 할당 해제 전에 시작하지 않은 피킹 작업 삭제 (시작했으면 거부)
+    @Transactional
+    public void removeNotStarted(OutboundOrder outboundOrder) {
+        pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(task -> {
+            if (task.getStatus() != PickingStatus.PENDING || outboundOrder.getStatus() == OutboundStatus.PICKING) {
+                throw new ApiException(ErrorCode.INVALID_STATE, "피킹을 시작한 출고 요청은 할당을 해제할 수 없습니다.");
+            }
+            pickingRepository.delete(task);
+        });
+    }
+
+    // 피킹 작업 목록
+    public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
+                                                          Long outboundOrderId, Pageable pageable) {
+        Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, pageable);
+        return PageResponse.from(pages.map(PickingRes.PickingTaskDto::new));
+    }
+
+    // 출고 요청 → 작업 순서로 잠그고 조회
+    private PickingTask findTaskForUpdate(Long organizationId, Long taskId) {
+        Long outboundOrderId = pickingRepository.findOutboundOrderId(taskId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "피킹 작업을 찾을 수 없습니다."));
+        outboundOrderRepository.findForUpdate(outboundOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        return pickingRepository.findForUpdate(taskId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "피킹 작업을 찾을 수 없습니다."));
+    }
+
+    // 피킹 작업 시작
+    @Transactional
+    public PickingRes.PickingTaskDto start(Long organizationId, Long userId, Long taskId) {
+        PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+        pickingTask.start(user);
+        pickingTask.getOutboundOrder().startPicking();
+        return new PickingRes.PickingTaskDto(pickingTask);
+    }
+
+    // 피킹 작업 완료
+    @Transactional
+    public PickingRes.PickingTaskDto complete(Long organizationId, Long userId,
+                                              Long taskId, PickingReq.CompleteDto completeDto) {
+        Map<Long, PickingReq.LineDto> inputs = new HashMap<>();
+        for (PickingReq.LineDto lineDto : completeDto.lines()) {
+            if (inputs.put(lineDto.pickingLineId(), lineDto) != null) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "피킹 라인이 중복 입력되었습니다.");
+            }
+        }
+        PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
+        pickingTask.complete(inputs);
+        pickingTask.getOutboundOrder().finishPicking();
+
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "PICKING_COMPLETED",
+                "PickingTask",
+                pickingTask.getId(),
+                "피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+        ));
+        return new PickingRes.PickingTaskDto(pickingTask);
+    }
+
+    // 검수 불합격: 피킹 작업과 출고 요청을 재피킹 상태로 되돌린다
+    @Transactional
+    public void reopen(OutboundOrder outboundOrder) {
+        PickingTask task = pickingRepository.findByOutboundOrderId(outboundOrder.getId())
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "피킹 작업이 없는 출고 요청입니다."));
+        task.reopen();
+        outboundOrder.restartPicking();
+    }
+}
