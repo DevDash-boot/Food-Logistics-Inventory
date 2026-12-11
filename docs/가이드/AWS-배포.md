@@ -268,7 +268,7 @@ docker compose logs my-server | grep "profile is active"   # prod인지 확인
 
 main을 건드리지 않고 수동 실행으로 확인한다.
 
-1. 테스트용 브랜치에서 `application-docker.yaml`의 `server.port`를 `9999`처럼 바꿔 push한다. 앱은 뜨지만 8080에서 응답하지 않는다.
+1. 테스트용 브랜치에서 `application-prod.yaml`의 `server.port`를 `9999`처럼 바꿔 push한다. 서버는 `prod` 프로필이라 다른 프로필 파일을 바꾸면 반영되지 않는다. 앱은 뜨지만 8080에서 응답하지 않는다.
 2. `gh workflow run ci.yml --ref <테스트브랜치>`로 배포한다.
 3. job이 실패하고 로그에 롤백이 찍히는지, EC2 `.env`의 `APP_TAG`가 이전 값인지, `/api/health`가 계속 `UP`인지 확인한다.
 4. 테스트 브랜치는 머지하지 않고 지운다.
