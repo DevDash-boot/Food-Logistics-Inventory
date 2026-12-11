@@ -212,7 +212,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:5173
 환경 변수는 앱이 시작할 때 한 번만 읽으므로, 값을 바꾸면 백엔드를 다시 시작해야 한다. 백엔드가 정상인지 확인한다.
 
 ```text
-http://localhost:8080/actuator/health
+http://localhost:8080/api/health
 ```
 
 **3단계: 프론트엔드 개발 서버 실행** (폴더 이름은 `frontend`를 예로 든다)

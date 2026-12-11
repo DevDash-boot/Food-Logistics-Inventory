@@ -310,6 +310,19 @@ docs:
   - local 프로필
   - Swagger UI
 
+- path: docs/가이드/Flyway-마이그레이션.md
+  title: Flyway 마이그레이션 사용 방법·DB 스키마 변경 절차
+  summary: 프로필별 Flyway와 ddl-auto 동작, 마이그레이션 파일 위치와 이름 규칙, 파일을 추가해야 하는 변경, 작업 순서, 적용한 파일 수정 금지, 기존 DB baseline 처리, 자주 막히는 상황을 정리한다
+  keywords:
+  - Flyway
+  - 마이그레이션
+  - DB 스키마
+  - ddl-auto
+  - validate
+  - baseline
+  - checksum
+  - V1__init.sql
+
 - path: docs/가이드/AWS-배포.md
   title: AWS 배포·GitHub Actions CI/CD와 ECR·EC2 배포, 롤백 절차
   summary: test·deploy job이 언제 실행되는지, 문서의 계정 ID·EC2 IP·공개키 등 값이 누구 것이고 어디서 확인하는지, 필요한 GitHub Secrets와 AWS(ECR·IAM·보안 그룹) 준비, EC2의 Docker·compose.yaml·.env 구성, 자동·수동 배포 실행과 /api/health 확인, 팀원 API 사용과 SSH 키 등록·서버 사용 규칙, 자동·수동 롤백과 검증 방법, 한계, 자주 막히는 상황을 정리한다
