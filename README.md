@@ -128,7 +128,7 @@ docker compose up --build
 실행 확인:
 
 ```text
-http://localhost:8080/actuator/health
+http://localhost:8080/api/health
 ```
 
 `.env`에는 로컬 비밀번호와 연동 정보(포트원 테스트 채널 키 포함)를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
