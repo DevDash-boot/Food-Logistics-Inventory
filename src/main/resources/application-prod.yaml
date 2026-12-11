@@ -9,6 +9,8 @@ spring:
       # 운영에서는 앱이 스키마를 바꾸지 않는다. 테이블이 없거나 엔티티와 다르면 기동 실패
       ddl-auto: validate
     open-in-view: false
+  flyway:
+    enabled: true
 
 server:
   port: ${SERVER_PORT:8080}
