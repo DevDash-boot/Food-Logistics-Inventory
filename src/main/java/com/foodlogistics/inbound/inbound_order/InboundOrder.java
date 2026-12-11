@@ -38,4 +38,5 @@ public class InboundOrder {
     @CreationTimestamp
     @Column(nullable = false)
     private LocalDateTime createdAt;
+    private LocalDate createdAt;
 }

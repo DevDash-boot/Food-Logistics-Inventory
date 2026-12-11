@@ -17,6 +17,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,7 +75,8 @@ class OutboundOrderApiContractTest {
                 .name("출고 테스트 사용자")
                 .organization(organization)
                 .build());
-        JwtPrincipal principal = new JwtPrincipal(user.getId(), organization.getId(), user.getLoginId(), List.of());
+        JwtPrincipal principal = new JwtPrincipal(user.getId(), organization.getId(), user.getLoginId(),
+                List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 

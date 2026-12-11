@@ -29,6 +29,16 @@
 |---|---|
 | `SecurityErrorResponseFormatTest` | 보안 필터에서 만드는 `401`·`403` 응답 형식과 UTF-8 |
 
+## 감사 로그 (`common/audit`)
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.common.audit.*"
+```
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `AuditLogControllerTest` | 로그인한 조직의 감사 로그만 조회, `ORG_ADMIN`이 아니면 `403` |
+
 ## 페이징·상태 확인 (`common/web`)
 
 ```powershell

@@ -6,8 +6,13 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
+      # 스키마는 Flyway가 만들고 Hibernate는 엔티티와 맞는지만 확인한다.
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     open-in-view: false
+  flyway:
+    enabled: true
+    # 마이그레이션 도입 전에 만든 개발 DB는 V1이 적용된 것으로 기록하고 넘어간다.
+    baseline-on-migrate: true
 
 server:
   port: ${SERVER_PORT:8080}

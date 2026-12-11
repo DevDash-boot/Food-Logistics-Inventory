@@ -100,6 +100,18 @@ CI: GitHub Actions
 
 ## 로컬 실행
 
+### 필수 환경 변수: `JWT_SECRET`
+
+`JWT_SECRET`은 기본값이 없어, 설정하지 않으면 앱 실행과 테스트가 실패합니다. 32바이트 이상의 임의 문자열을 직접 정해 넣고, 운영 값은 쓰지 않습니다.
+
+- Docker 실행: `.env`의 `JWT_SECRET=`에 값을 넣습니다.
+- IntelliJ 실행: `.env`를 읽지 않으므로 실행 구성의 **환경 변수**에 넣습니다.
+- 터미널 실행·테스트: 먼저 같은 창에서 아래를 실행합니다.
+
+```powershell
+$env:JWT_SECRET = "local-only-change-this-secret-at-least-32-bytes"
+```
+
 ### H2 기본 실행
 
 ```powershell
@@ -116,7 +128,7 @@ docker compose up --build
 실행 확인:
 
 ```text
-http://localhost:8080/actuator/health
+http://localhost:8080/api/health
 ```
 
 `.env`에는 로컬 비밀번호와 연동 정보(포트원 테스트 채널 키 포함)를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
@@ -139,7 +151,7 @@ docker compose up -d mysql
 
 ### 앱 실행 (IntelliJ)
 
-1. 실행 구성(Edit Configurations)(디버그 옆의 세로 점3개 > 편집)의 **Spring profiles** 칸에 `local`을 입력합니다. 
+1. 실행 구성(Edit Configurations)(디버그 옆의 세로 점3개 > 편집)의 **Spring profiles** 칸에 `local`을 입력하고, **환경 변수** 칸에 `JWT_SECRET`을 추가합니다.
 2. 기본 포트(3306)가 아니라면 **환경 변수** 칸에 접속 URL을 추가합니다. (포트 3307 예시)
 
 ```text
@@ -165,7 +177,8 @@ $env:SPRING_PROFILES_ACTIVE = "local"; .\gradlew.bat bootRun
 
 - 컨트롤러가 없으면 `No operations defined in spec!`이 보이는 것이 정상입니다. 새 API는 설정 변경 없이 자동으로 목록에 나타납니다.
 - 문서에는 비밀번호·토큰·포트원 키 같은 민감 정보를 예시로 넣지 않습니다.
-- 인증이 필요한 API 시험 설정은 인증 기능(#66) 완료 후 추가합니다.
+- 인증이 필요한 API는 `POST /api/auth/login` 응답의 `Authorization` 헤더에서 토큰을 복사해 Swagger UI의 **Authorize**에 입력한 뒤 호출합니다. (`Bearer ` 접두어는 빼고 토큰만 입력)
+- 모든 API의 `default` 응답은 공통 에러 형식(`code`, `message`, `timestamp`, `errors`)입니다.
 
 ## 선택 기능: 문서 질의 RAG
 

@@ -6,6 +6,9 @@ spring:
 
   application:
     name: food-logistics
+  # 마이그레이션 SQL은 MySQL 기준이라 H2(기본 실행·테스트)에서는 끄고, MySQL 프로필에서 켠다.
+  flyway:
+    enabled: false
   # 기본 프로필(프로필 미지정)은 내장 H2 메모리 DB로 실행한다. 필요하면 환경 변수로 켠다.
   h2:
     console:

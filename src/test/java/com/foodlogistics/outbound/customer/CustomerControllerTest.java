@@ -12,6 +12,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -58,7 +59,7 @@ class CustomerControllerTest {
     }
 
     private static Authentication loginOf(Organization organization) {
-        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "customer-tester", List.of());
+        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "customer-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 
@@ -213,5 +214,30 @@ class CustomerControllerTest {
         mockMvc.perform(get(BASE).with(authentication(loginOf(saveOrganization("남의 조직")))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    // ---------- 권한 ----------
+
+    private void loginAs(String authority) {
+        JwtPrincipal principal = new JwtPrincipal(2L, organization.getId(), "role-tester",
+                List.of(new SimpleGrantedAuthority(authority)));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+    }
+
+    @Test
+    void 조직_관리자는_출고처를_등록할_수_있다() throws Exception {
+        loginAs("ROLE_ORG_ADMIN");
+
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+    }
+
+    @Test
+    void 다른_담당_역할은_출고처_등록이_403_FORBIDDEN() throws Exception {
+        loginAs("ROLE_INBOUND_STAFF");
+
+        createCustomer("C001", "가나마트", null)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }

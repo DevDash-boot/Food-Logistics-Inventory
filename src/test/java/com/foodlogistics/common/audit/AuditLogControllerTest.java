@@ -78,7 +78,7 @@ class AuditLogControllerTest {
                 user.getId(),
                 organization.getId(),
                 user.getLoginId(),
-                List.of(new SimpleGrantedAuthority("ORG_ADMIN"))
+                List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN"))
         );
 
         mockMvc.perform(get("/api/audit-logs")
@@ -93,5 +93,24 @@ class AuditLogControllerTest {
                 .andExpect(jsonPath("$.data.content[0].action")
                         .value("RETURN_INSPECTION_RECORDED"))
                 .andExpect(jsonPath("$.data.content[0].targetId").value(101));
+    }
+
+    @Test
+    void 조직_관리자가_아니면_감사로그_조회는_403_FORBIDDEN() throws Exception {
+        JwtPrincipal principal = new JwtPrincipal(
+                1L,
+                1L,
+                "quality-user",
+                List.of(new SimpleGrantedAuthority("ROLE_QUALITY_STAFF"))
+        );
+
+        mockMvc.perform(get("/api/audit-logs")
+                        .with(authentication(
+                                new UsernamePasswordAuthenticationToken(
+                                        principal, null, principal.authorities()
+                                )
+                        )))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }
