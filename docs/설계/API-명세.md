@@ -413,6 +413,8 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 - 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다.
 - 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
+- 피킹 완료와 출고 검수는 감사 로그(`PICKING_COMPLETED`, `OUTBOUND_INSPECTED`)를 남긴다. 피킹 시작은 남기지 않는다.
+- 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
 - 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
 
 ### 반품·품질

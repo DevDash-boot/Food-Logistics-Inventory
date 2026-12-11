@@ -262,11 +262,13 @@ docs:
   - common
 
 - path: docs/테스트/자동/outbound.md
-  title: 자동 테스트 outbound — 출고·FEFO 할당
-  summary: 출고 요청, 출고처, FEFO 할당 테스트 클래스와 실행 명령, 가짜 재고의 한계
+  title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수
+  summary: 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수 테스트 클래스와 실행 명령, 가짜 재고의 한계
   keywords:
   - 자동 테스트
   - outbound
+  - 피킹
+  - 출고 검수
 
 - path: docs/테스트/자동/account.md
   title: 자동 테스트 account — 가입·로그인·사용자
