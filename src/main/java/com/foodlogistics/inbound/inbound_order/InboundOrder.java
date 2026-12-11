@@ -1,7 +1,7 @@
 package com.foodlogistics.inbound.inbound_order;
 
 import com.foodlogistics.account.organization.Organization;
-import com.foodlogistics.inventory.domain.Supplier;
+import com.foodlogistics.inventory.domain.supplier.Supplier;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
