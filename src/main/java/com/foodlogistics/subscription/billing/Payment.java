@@ -1,0 +1,88 @@
+package com.foodlogistics.subscription.billing;
+
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Getter
+@Entity
+@Table(name = "payment_tb")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Payment {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "subscription_id", nullable = false)
+    private Subscription subscription;
+
+    @Column(name = "payment_id", nullable = false, unique = true, length = 100)
+    private String paymentId;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal amount;
+
+    @Column(name = "refunded_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private PaymentStatus status;
+
+    private String failureReason;
+
+    private LocalDateTime paidAt;
+
+    private LocalDateTime refundedAt;
+
+    private Payment(Subscription subscription, String paymentId, BigDecimal amount) {
+        this.subscription = subscription;
+        this.paymentId = paymentId;
+        this.amount = amount;
+        this.refundedAmount = BigDecimal.ZERO;
+        this.status = PaymentStatus.READY;
+    }
+
+    public static Payment create(Subscription subscription, String paymentId, BigDecimal amount) {
+        if (subscription == null) {
+            throw new IllegalArgumentException("구독 정보는 필수입니다");
+        }
+        if (paymentId == null || paymentId.isBlank()) {
+            throw new IllegalArgumentException("결제 ID는 필수입니다");
+        }
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("결제 금액은 0보다 커야 합니다");
+        }
+        return new Payment(subscription, paymentId, amount);
+    }
+
+    public void markPaid(BigDecimal verifiedAmount, LocalDateTime paidAt) {
+        if (status != PaymentStatus.READY) {
+            throw new IllegalStateException("결제 대기 상태인 건만 결제 완료할 수 있습니다");
+        }
+        if (verifiedAmount == null || amount.compareTo(verifiedAmount) != 0) {
+            throw new IllegalArgumentException("검증된 결제 금액이 요청 금액과 일치하지 않습니다");
+        }
+        if (paidAt == null) {
+            throw new IllegalArgumentException("결제 시각은 필수입니다");
+        }
+
+        this.status = PaymentStatus.PAID;
+        this.paidAt = paidAt;
+    }
+
+    public void markFailed(String failureReason) {
+        if (status != PaymentStatus.READY) {
+            throw new IllegalStateException("결제 대기 상태인 건만 실패 처리할 수 있습니다");
+        }
+
+        this.status = PaymentStatus.FAILED;
+        this.failureReason = failureReason;
+    }
+}
