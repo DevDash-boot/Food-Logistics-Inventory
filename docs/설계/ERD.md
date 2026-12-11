@@ -63,7 +63,7 @@ erDiagram
   OutboundLine ||--o{ Allocation : allocated_for
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
-  OutboundOrder ||--o{ PickingTask : creates
+  OutboundOrder ||--o| PickingTask : creates
   PickingTask ||--|{ PickingLine : includes
   Allocation ||--o{ PickingLine : fulfills
   OutboundOrder ||--o{ ShippingInspection : inspected
@@ -321,6 +321,7 @@ erDiagram
   PickingTask {
     bigint id PK
     bigint outbound_order_id FK
+    bigint assignee_id FK
     string status
   }
   PickingLine {
@@ -328,11 +329,13 @@ erDiagram
     bigint picking_task_id FK
     bigint allocation_id FK
     int quantity
+    string short_reason
   }
   ShippingInspection {
     bigint id PK
     bigint outbound_order_id FK
     string result
+    string reason
   }
   ReturnOrder {
     bigint id PK
@@ -658,7 +661,7 @@ erDiagram
   OutboundLine ||--o{ Allocation : allocated_for
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
-  OutboundOrder ||--o{ PickingTask : creates
+  OutboundOrder ||--o| PickingTask : creates
   PickingTask ||--|{ PickingLine : includes
   Allocation ||--o{ PickingLine : fulfills
   OutboundOrder ||--o{ ShippingInspection : inspected
@@ -698,6 +701,7 @@ erDiagram
   PickingTask {
     bigint id PK
     bigint outbound_order_id FK
+    bigint assignee_id FK
     string status
   }
   PickingLine {
@@ -705,11 +709,13 @@ erDiagram
     bigint picking_task_id FK
     bigint allocation_id FK
     int quantity
+    string short_reason
   }
   ShippingInspection {
     bigint id PK
     bigint outbound_order_id FK
     string result
+    string reason
   }
   Organization {
     bigint id PK
@@ -900,6 +906,9 @@ erDiagram
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
 - `Allocation`: `ALLOCATED`, `PICKED`, `SHIPPED`, `RELEASED`
+- `PickingTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`
+- `ShippingInspection.result`: `PASSED`, `FAILED`(`reason` 필수)
+- `PickingTask`는 출고 요청 1건당 1건이다. `assignee_id`는 작업을 시작한 사용자이고 시작 전에는 비어 있다. `PickingLine.quantity`는 실제 피킹 수량이며, 할당 수량보다 적으면 `short_reason`이 필수다.
 - `InventoryMovement`: `REQUESTED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.

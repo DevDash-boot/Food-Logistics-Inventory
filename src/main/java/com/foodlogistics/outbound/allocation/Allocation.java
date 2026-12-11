@@ -45,7 +45,7 @@ public class Allocation {
     private LocalDateTime createdAt;
 
     private Allocation(OutboundOrder outboundOrder, OutboundLine outboundLine, Long inventoryBalanceId,
-                      Long inventoryLotId, int quantity) {
+                       Long inventoryLotId, int quantity) {
         this.outboundOrder = outboundOrder;
         this.outboundLine = outboundLine;
         this.inventoryBalanceId = inventoryBalanceId;
@@ -58,6 +58,22 @@ public class Allocation {
     public static Allocation create(OutboundOrder outboundOrder, OutboundLine outboundLine, Long inventoryBalanceId,
                                     Long inventoryLotId, int quantity) {
         return new Allocation(outboundOrder, outboundLine, inventoryBalanceId, inventoryLotId, quantity);
+    }
+
+    // 피킹 완료: ALLOCATED → PICKED
+    public void markPicked() {
+        if (this.allocationStatus != AllocationStatus.ALLOCATED) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당 상태가 ALLOCATED일 때만 피킹할 수 있습니다.");
+        }
+        this.allocationStatus = AllocationStatus.PICKED;
+    }
+
+    // 검수 불합격(재피킹): PICKED → ALLOCATED
+    public void unpick(){
+        if (this.allocationStatus != AllocationStatus.PICKED) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "피킹 완료 상태만 되돌릴 수 있습니다.");
+        }
+        this.allocationStatus = AllocationStatus.ALLOCATED;
     }
 
     // 할당 해제

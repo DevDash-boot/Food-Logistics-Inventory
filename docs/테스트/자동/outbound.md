@@ -1,6 +1,6 @@
 # 자동 테스트 — outbound
 
-담당: C. 출고 요청, 출고처, FEFO 할당을 확인한다. 공통 규칙은 [테스트 전략](../테스트-전략.md)을 따른다.
+담당: C. 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수를 확인한다. 공통 규칙은 [테스트 전략](../테스트-전략.md)을 따른다.
 
 ```powershell
 .\gradlew.bat test --tests "com.foodlogistics.outbound.*"
@@ -44,12 +44,25 @@
 | 클래스 | 확인하는 것 |
 |---|---|
 | `FefoAllocatorTest` | 유통기한 순 분할, 만료·잔여 일수 경계, 부족분 계산 |
-| `AllocationServiceTest` | 할당·해제의 수량 정합성, 부분 할당, 재호출 |
+| `AllocationServiceTest` | 할당·해제의 수량 정합성, 부분 할당, 재호출, 감사 로그 |
 | `AllocationServiceConcurrencyTest` | 동시 출고의 중복·초과 할당 방지, 중간 오류 원복 |
 | `OutboundOrderAllocationGuardTest` | 할당이 남은 요청의 수정·취소 차단 |
 | `AllocationApiContractTest` | 할당·해제·조회 API의 상태 코드와 응답, 다른 담당 역할의 할당·해제 `403` |
 
 `FakeAllocationStockPort`와 `AllocationTestConfig`는 테스트용 보조 코드다.
+
+## 피킹·출고 검수 (`outbound/picking`, `outbound/shippingInspection`)
+
+검수 API는 피킹에 이어지는 흐름이라 `picking` 패키지의 테스트에서 함께 확인한다.
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.outbound.picking.*"
+```
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `PickingFlowApiTest` | 할당에서 작업 생성, 시작·완료·검수와 재피킹, 부족 수량 사유, 순서 위반 `409`, 입력값 `400`, 다른 담당 역할 `403`, 다른 조직 `404`, 재고 수량 불변 |
+| `PickingServiceConcurrencyTest` | 같은 작업을 동시에 시작해도 한 번만 성공 |
 
 ## 공통(검색 조건) (`outbound`)
 
@@ -61,4 +74,5 @@
 
 - 재고는 가짜 구현이나 임시 구현을 쓴다. 실제 재고 반영, 격리 LOT 제외, 거래 이력은 B의 재고 연동 뒤에 확인한다.
 - H2를 사용하므로 MySQL의 잠금 동작은 확인하지 못한다.
-- 피킹, 출고 검수, 출고 확정은 구현 전이다.
+- 피킹의 위치·LOT 대조는 재고(#5) 연동 뒤에 확인한다.
+- 출고 확정(#10)은 구현 전이라, 검수 불합격 건의 확정 차단은 확인하지 못했다.

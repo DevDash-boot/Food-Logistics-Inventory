@@ -36,6 +36,46 @@ gh variable set DEPLOY_ENABLED --body true
 - deploy는 `concurrency`로 한 번에 하나씩만 실행된다.
 - 이미지 빌드는 GitHub Actions 캐시를 사용한다. `build.gradle`이 그대로면 의존성 다운로드 레이어를 재사용해 Maven 저장소 요청 제한(429)을 피한다.
 
+## 개발 서버 운영 시간
+
+개발 서버 EC2는 **09:00~18:00에만 켠다.** 그 밖의 시간에는 서버 API를 쓸 수 없다. 콘솔에서는 **인스턴스 중지(Stop)** 를 사용한다. 종료(Terminate)는 서버가 삭제되므로 누르지 않는다. 중지해도 DB 데이터와 `~/app` 설정은 남고, 디스크(EBS)와 탄력적 IP 요금은 계속 나온다.
+
+### 끌 때
+
+1. `Actions`에서 실행 중인 배포가 없는지 확인한다.
+2. 자동 배포를 끄고 인스턴스를 중지한다.
+
+   ```powershell
+   gh variable set DEPLOY_ENABLED --body false
+   ```
+
+### 켤 때
+
+1. 인스턴스를 시작한다.
+2. 탄력적 IP가 없으면 퍼블릭 IP가 바뀐다. `EC2_HOST`를 갱신하고 팀에 새 주소를 알린다.
+
+   ```powershell
+   gh secret set EC2_HOST --body "<EC2_IP>"
+   ```
+
+3. 1~2분 뒤 상태를 확인한다. 컨테이너는 `restart: unless-stopped`라 서버가 켜지면 다시 뜬다. 응답이 없으면 EC2에서 `cd ~/app && docker compose up -d`를 실행한다.
+
+   ```powershell
+   curl.exe http://<EC2_IP>:8080/api/health
+   ```
+
+4. 자동 배포를 켠다.
+
+   ```powershell
+   gh variable set DEPLOY_ENABLED --body true
+   ```
+
+5. 꺼져 있는 동안 `main`에 병합한 코드가 있으면 직접 배포한다.
+
+   ```powershell
+   gh workflow run ci.yml --ref main
+   ```
+
 ## 문서에 나오는 값과 주인
 
 AWS 리소스(ECR·EC2·IAM)는 모두 **팀장 AWS 계정 하나**에 있다. 팀원 개인 AWS 계정은 쓰지 않는다. 문서의 `<...>`는 아래 값으로 바꿔 읽는다.
