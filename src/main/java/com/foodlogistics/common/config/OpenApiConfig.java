@@ -1,7 +1,17 @@
 package com.foodlogistics.common.config;
 
+import com.foodlogistics.common.response.ErrorResponse;
+import io.swagger.v3.core.converter.ModelConverters;
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springdoc.core.models.GroupedOpenApi;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,7 +25,39 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Food Logistics WMS API")
                         .description("식품 물류센터 입고·재고·출고·반품 관리 API")
-                        .version("v0.0.1"));
+                        .version("v0.0.1"))
+                .components(new Components()
+                        .addSecuritySchemes("bearerAuth", new SecurityScheme()
+                                .type(SecurityScheme.Type.HTTP)
+                                .scheme("bearer")
+                                .bearerFormat("JWT")))
+                .addSecurityItem(new SecurityRequirement().addList("bearerAuth"));
+    }
+
+    // 모든 API에 공통 에러 형식(ErrorResponse)을 default 응답으로 표시한다.
+    // 그룹 문서에도 적용해야 하므로 GlobalOpenApiCustomizer를 쓴다.
+    @Bean
+    GlobalOpenApiCustomizer errorResponseCustomizer() {
+        return openApi -> {
+            // 컨트롤러가 없는 그룹은 paths가 없을 수 있다.
+            if (openApi.getPaths() == null) {
+                return;
+            }
+
+            ModelConverters.getInstance(true).read(ErrorResponse.class)
+                    .forEach(openApi.getComponents()::addSchemas);
+            // errors 항목의 타입은 따로 등록해야 참조가 깨지지 않는다.
+            ModelConverters.getInstance(true).read(ErrorResponse.FieldErrorDetail.class)
+                    .forEach(openApi.getComponents()::addSchemas);
+
+            ApiResponse error = new ApiResponse()
+                    .description("공통 에러 응답")
+                    .content(new Content().addMediaType("application/json",
+                            new MediaType().schema(new Schema<>().$ref("#/components/schemas/ErrorResponse"))));
+
+            openApi.getPaths().values().forEach(path ->
+                    path.readOperations().forEach(op -> op.getResponses().addApiResponse("default", error)));
+        };
     }
 
     @Bean

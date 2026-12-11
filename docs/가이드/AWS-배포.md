@@ -56,6 +56,7 @@ AWS 리소스(ECR·EC2·IAM)는 모두 **팀장 AWS 계정 하나**에 있다. �
 | AWS 액세스 키·비밀 액세스 키 | 팀장 계정에 만든 GitHub 배포용 IAM 사용자 | GitHub Secrets만 |
 | EC2 키 페어 `.pem` | 팀장 계정의 EC2 키 페어. 팀장만 가진다 | 팀장 PC, GitHub Secret `EC2_SSH_KEY` |
 | 팀원 개인키(`food-logistics-ec2`, 확장자 없음) | 각 팀원 | 그 팀원 PC에만. 누구에게도 보내지 않는다 |
+| JWT 시크릿(`JWT_SECRET`) | 팀장이 정한다. `openssl rand -base64 48` 같은 긴 랜덤 값을 쓴다 | EC2 `~/app/.env`에만 있다 |
 
 ## GitHub Secrets
 
@@ -107,10 +108,11 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
        image: <계정ID>.dkr.ecr.ap-southeast-2.amazonaws.com/food-logistics-server:${APP_TAG}
        restart: unless-stopped
        environment:
-         SPRING_PROFILES_ACTIVE: docker
+         SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
          SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
          SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
          SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+         JWT_SECRET: ${JWT_SECRET}
        depends_on:
          mysql:
            condition: service_healthy
@@ -141,13 +143,17 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
 
    ```
    APP_TAG=latest
+   SPRING_PROFILES_ACTIVE=prod
    MYSQL_DATABASE=food_logistics
    MYSQL_USER=food_user
    MYSQL_PASSWORD=<서버용 비밀번호>
    MYSQL_ROOT_PASSWORD=<서버용 root 비밀번호>
+   JWT_SECRET=<서버용 JWT 시크릿>
    ```
 
-6. 확인 후 MySQL만 먼저 띄운다. 앱은 첫 배포 때 실행된다.
+   > 주의: `JWT_SECRET`을 바꾸면 기존 로그인 토큰이 모두 무효가 된다. 값을 바꾼 뒤에는 사용자에게 다시 로그인하라고 안내한다.
+
+6. 확인 후 MySQL만 먼저 띄운다. 앱은 첫 배포 때 실행된다. 테이블은 앱이 뜰 때 [Flyway](Flyway-마이그레이션.md)가 만들므로 DB는 비워 둔다.
 
    ```bash
    cd ~/app
@@ -178,6 +184,7 @@ http://<EC2_IP>:8080/api/health
 # EC2 안
 cd ~/app && docker compose ps
 docker compose logs --tail 100 my-server
+docker compose logs my-server | grep "profile is active"   # prod인지 확인
 ```
 
 정상 응답은 `{"data":{"status":"UP"},"message":"성공","timestamp":"..."}`이다. 배포 job의 헬스체크는 EC2 안(`localhost`)에서 하므로, 외부에서만 안 열리면 보안 그룹 8080 포트를 확인한다.
@@ -189,7 +196,8 @@ docker compose logs --tail 100 my-server
 `http://<EC2_IP>:8080`을 팀 안에서만 공유한다. 보안 그룹에서 8080이 열려 있어 브라우저·Postman으로 바로 호출할 수 있다.
 
 - `/api/**`는 로그인이 필요하고 출고·출고처·반품 변경은 역할을 검사한다(#13). 입고·재고 등 이후에 추가하는 변경 API는 규칙을 넣기 전까지 로그인한 모든 사용자가 호출할 수 있다. 조직 가입 API는 인증 없이 열려 있으므로 주소를 외부에 공개하지 않는다.
-- 서버는 `docker` 프로필이라 Swagger UI가 열리지 않는다. API 목록은 로컬 Swagger나 [API 명세](../설계/API-명세.md)를 본다.
+- 서버는 `prod` 프로필이라 Swagger UI가 열리지 않는다. API 목록은 로컬 Swagger나 [API 명세](../설계/API-명세.md)를 본다.
+- 서버 `.env`에 `SPRING_PROFILES_ACTIVE=prod`가 빠지면 앱이 기동하지 않는다. 운영 jar에는 H2가 없어서 프로필 없이 뜨면 `Failed to configure a DataSource`로 실패한다. 배포 후 `docker compose logs my-server | grep "profile is active"`로 `prod`인지 확인한다. (로컬 IDE 실행만 기본 프로필에서 H2로 뜬다. 로컬 실행은 `local` 프로필을 쓴다.)
 
 ### SSH 접속 (팀원별 키 등록)
 
@@ -260,14 +268,14 @@ docker compose logs --tail 100 my-server
 
 main을 건드리지 않고 수동 실행으로 확인한다.
 
-1. 테스트용 브랜치에서 `application-docker.yaml`의 `server.port`를 `9999`처럼 바꿔 push한다. 앱은 뜨지만 8080에서 응답하지 않는다.
+1. 테스트용 브랜치에서 `application-prod.yaml`의 `server.port`를 `9999`처럼 바꿔 push한다. 서버는 `prod` 프로필이라 다른 프로필 파일을 바꾸면 반영되지 않는다. 앱은 뜨지만 8080에서 응답하지 않는다.
 2. `gh workflow run ci.yml --ref <테스트브랜치>`로 배포한다.
 3. job이 실패하고 로그에 롤백이 찍히는지, EC2 `.env`의 `APP_TAG`가 이전 값인지, `/api/health`가 계속 `UP`인지 확인한다.
 4. 테스트 브랜치는 머지하지 않고 지운다.
 
 ### 한계
 
-- DB 스키마는 되돌리지 않는다. `ddl-auto: update`로 추가된 컬럼은 롤백 후에도 남는다. 컬럼 이름 변경·삭제는 롤백으로 복구되지 않는다.
+- DB 스키마는 되돌리지 않는다. 배포할 때 [Flyway](Flyway-마이그레이션.md)가 적용한 변경은 롤백 후에도 남는다. 컬럼 이름 변경·삭제처럼 이전 이미지가 못 읽는 변경은 롤백으로 복구되지 않는다.
 - 롤백 가능한 범위는 ECR에 남아 있는 태그까지다. ECR 수명 주기 정책을 걸면 그 보관 개수 안에서만 되돌릴 수 있다.
 - 첫 배포에서 실패하면 되돌아갈 이전 이미지가 없다.
 
