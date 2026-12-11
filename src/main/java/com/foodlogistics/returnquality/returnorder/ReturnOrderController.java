@@ -23,7 +23,11 @@ public class ReturnOrderController {
     public ResponseEntity<ApiResponse<ReturnOrderRes>> create(
             @AuthenticationPrincipal JwtPrincipal principal,
             @Valid @RequestBody ReturnOrderReq request) {
-        ReturnOrder returnOrder = returnOrderService.register(principal.organizationId(), request);
+        ReturnOrder returnOrder = returnOrderService.register(
+                principal.organizationId(),
+                principal.userId(),
+                request
+        );
         return ApiResponse.created(new ReturnOrderRes(returnOrder));
     }
 

@@ -1,0 +1,407 @@
+package com.foodlogistics.outbound.allocation;
+
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+// 할당 Service를 내장 H2와 Fake 재고(FakeAllocationStockPort)로 확인한다. 테스트마다 롤백한다.
+// 트랜잭션을 나누어야 하는 롤백·동시성 테스트는 AllocationServiceConcurrencyTest에 있다.
+@SpringBootTest
+@Import(AllocationTestConfig.class)
+@Transactional
+class AllocationServiceTest {
+
+    // 판정 기준일 = 출고 요청일. 요청일 검증은 Service(등록)에만 있어서 엔터티를 직접 만들면 고정 날짜를 써도 된다.
+    private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
+    private static final LocalDate BASE = REQUESTED_AT.toLocalDate();
+    private static final long USER_ID = 1L;
+    private static final long PRODUCT = 10L;
+    private static final long OTHER_PRODUCT = 20L;
+
+    @Autowired
+    AllocationService allocationService;
+
+    @Autowired
+    AllocationRepository allocationRepository;
+
+    @Autowired
+    OutboundOrderRepository outboundOrderRepository;
+
+    @Autowired
+    OrganizationRepository organizationRepository;
+
+    @Autowired
+    CustomerRepository customerRepository;
+
+    @Autowired
+    FakeAllocationStockPort stock;
+
+    private Organization org;
+    private Organization otherOrg;
+    private Customer customer;
+
+    private record Line(long productId, int quantity) { }
+
+    @BeforeEach
+    void setUp() {
+        stock.reset();
+        org = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "할당 테스트 조직"));
+        otherOrg = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
+        customer = customerRepository.save(Customer.create(org, "C001", "테스트 출고처", null));
+    }
+
+    private OutboundOrder newOrder(Line... lines) {
+        OutboundOrder order = OutboundOrder.create(org, customer, REQUESTED_AT);
+        for (Line line : lines) {
+            order.addLine(line.productId(), line.quantity());
+        }
+        return outboundOrderRepository.save(order);
+    }
+
+    // 위치 재고 id = LOT id, 유통기한 = 요청일 + daysFromBase
+    private void lot(long id, long productId, int daysFromBase, int qty) {
+        stock.addLot(id, id, productId, BASE.plusDays(daysFromBase), qty);
+    }
+
+    private AllocationRes.ResultDto allocate(OutboundOrder order) {
+        return allocationService.allocate(org.getId(), USER_ID, order.getId());
+    }
+
+    private void assertApiError(Runnable action, ErrorCode expected) {
+        assertThatThrownBy(action::run)
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(expected);
+    }
+
+    private static List<Integer> quantities(AllocationRes.ResultDto res) {
+        return res.getAllocations().stream().map(AllocationRes.AllocationDto::getQuantity).toList();
+    }
+
+    // ---------- 정상: FEFO 분할 ----------
+
+    @Test
+    void 두_LOT에_50개와_20개로_분할하고_전부_할당되면_ALLOCATED() {
+        lot(2, PRODUCT, 60, 20);   // 일부러 유통기한이 늦은 LOT를 먼저 등록
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.getAllocations()).extracting(AllocationRes.AllocationDto::getInventoryBalanceId)
+                .containsExactly(1L, 2L);
+        assertThat(quantities(res)).containsExactly(50, 20);
+        assertThat(res.getAllocations()).allSatisfy(a -> {
+            assertThat(a.getId()).isNotNull();
+            assertThat(a.getStatus()).isEqualTo(AllocationStatus.ALLOCATED);
+        });
+    }
+
+    @Test
+    void 할당_후_가용_수량과_할당_수량의_합이_재고와_일치한다() {
+        lot(1, PRODUCT, 30, 50);
+        lot(2, PRODUCT, 60, 20);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 60));
+
+        allocate(order);
+
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
+        assertThat(stock.balance(1).getAvailable()).isZero();
+        assertThat(stock.balance(2).getAllocated()).isEqualTo(10);
+        assertThat(stock.balance(2).getAvailable()).isEqualTo(10);
+        assertThat(stock.balance(1).getAvailable() + stock.balance(1).getAllocated()).isEqualTo(50);
+        assertThat(stock.balance(2).getAvailable() + stock.balance(2).getAllocated()).isEqualTo(20);
+    }
+
+    @Test
+    void 여러_상품_라인은_상품별로_자기_LOT에서_할당한다() {
+        lot(1, PRODUCT, 30, 10);
+        lot(2, OTHER_PRODUCT, 30, 10);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 5), new Line(OTHER_PRODUCT, 7));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(5);
+        assertThat(stock.balance(2).getAllocated()).isEqualTo(7);
+        assertThat(res.getAllocations()).extracting(AllocationRes.AllocationDto::getOutboundLineId).doesNotContainNull();
+    }
+
+    // ---------- 재고 부족: 부분 할당과 대기 ----------
+
+    @Test
+    void 가용_재고보다_큰_요청은_가용_수량까지만_할당하고_WAITING_STOCK() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(quantities(res)).containsExactly(50);
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
+        assertThat(stock.balance(1).getAvailable()).isZero();
+    }
+
+    @Test
+    void 가용_재고가_없으면_할당_없이_WAITING_STOCK() {
+        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.getAllocations()).isEmpty();
+    }
+
+    @Test
+    void 두_출고_요청이_같은_재고를_나눠도_초과_할당하지_않는다() {
+        lot(1, PRODUCT, 30, 10);
+        OutboundOrder first = newOrder(new Line(PRODUCT, 7));
+        OutboundOrder second = newOrder(new Line(PRODUCT, 7));
+
+        AllocationRes.ResultDto firstRes = allocate(first);
+        AllocationRes.ResultDto secondRes = allocate(second);
+
+        assertThat(firstRes.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(secondRes.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(quantities(secondRes)).containsExactly(3);
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(10);
+        assertThat(stock.balance(1).getAvailable()).isZero();
+    }
+
+    // ---------- 경계: 만료·잔여 일수 ----------
+
+    @Test
+    void 만료_LOT는_할당하지_않고_수량도_건드리지_않는다() {
+        lot(1, PRODUCT, -1, 50);   // 출고 요청일 전날 만료
+        lot(2, PRODUCT, 30, 30);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 40));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(quantities(res)).containsExactly(30);
+        assertThat(stock.balance(1).getAllocated()).isZero();
+        assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
+    }
+
+    @Test
+    void 정책값이_1일이면_유통기한이_출고_요청일_당일인_LOT는_할당하지_않는다() {
+        stock.minShippableDays(PRODUCT, 1);
+        lot(1, PRODUCT, 0, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.getAllocations()).isEmpty();
+    }
+
+    @Test
+    void 정책값이_0이면_유통기한이_출고_요청일_당일인_LOT도_할당한다() {
+        stock.minShippableDays(PRODUCT, 0);
+        lot(1, PRODUCT, 0, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(quantities(res)).containsExactly(10);
+    }
+
+    @Test
+    void 정책값이_0이어도_유통기한이_출고_요청일보다_이르면_할당하지_않는다() {
+        stock.minShippableDays(PRODUCT, 0);
+        lot(1, PRODUCT, -1, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.getAllocations()).isEmpty();
+    }
+
+    @Test
+    void 잔여_일수_기준에_못_미치는_이른_LOT는_건너뛰고_다음_LOT에_할당한다() {
+        stock.minShippableDays(PRODUCT, 3);
+        lot(1, PRODUCT, 2, 10);    // 하루 모자람
+        lot(2, PRODUCT, 3, 10);    // 기준과 같음
+        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.getAllocations()).extracting(AllocationRes.AllocationDto::getInventoryBalanceId)
+                .containsExactly(2L);
+        assertThat(stock.balance(1).getAllocated()).isZero();
+        assertThat(stock.balance(1).getAvailable()).isEqualTo(10);
+    }
+
+    // ---------- 멱등성 ----------
+
+    @Test
+    void 같은_요청의_allocate를_다시_호출해도_수량이_두_번_잡히지_않는다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+
+        AllocationRes.ResultDto first = allocate(order);
+        AllocationRes.ResultDto second = allocate(order);
+
+        assertThat(second.getAllocations()).extracting(AllocationRes.AllocationDto::getId)
+                .containsExactlyElementsOf(first.getAllocations().stream().map(AllocationRes.AllocationDto::getId).toList());
+        assertThat(allocationRepository.findByOutboundOrderIdAndOutboundOrderOrganizationId(order.getId(), org.getId()))
+                .hasSize(1);
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(20);
+        assertThat(stock.balance(1).getAvailable()).isEqualTo(30);
+    }
+
+    @Test
+    void 부분_할당_뒤에는_재고가_생겨도_부족분을_추가로_할당하지_않는다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        allocate(order);
+        lot(2, PRODUCT, 60, 20);   // 나중에 입고된 재고
+
+        AllocationRes.ResultDto again = allocate(order);
+
+        assertThat(again.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(quantities(again)).containsExactly(50);
+        assertThat(stock.balance(2).getAllocated()).isZero();
+        assertThat(stock.balance(2).getAvailable()).isEqualTo(20);
+    }
+
+    // ---------- 할당 해제와 재할당 ----------
+
+    @Test
+    void 할당을_해제하면_수량이_가용으로_돌아가고_요청은_REQUESTED가_된다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        allocate(order);
+
+        AllocationRes.ResultDto res = allocationService.release(org.getId(), USER_ID, order.getId());
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
+        assertThat(res.getAllocations()).allSatisfy(a -> assertThat(a.getStatus()).isEqualTo(AllocationStatus.RELEASED));
+        assertThat(stock.balance(1).getAllocated()).isZero();
+        assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
+    }
+
+    @Test
+    void 부분_할당을_해제한_뒤_다시_할당하면_부족분까지_채운다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        allocate(order);           // 50개만 할당, WAITING_STOCK
+        lot(2, PRODUCT, 60, 20);   // 나중에 입고된 재고
+        allocationService.release(org.getId(), USER_ID, order.getId());
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(quantities(res)).containsExactly(50, 20);
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
+        assertThat(stock.balance(2).getAllocated()).isEqualTo(20);
+    }
+
+    @Test
+    void 해제한_할당은_조회하면_RELEASED로_남는다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        allocate(order);
+        allocationService.release(org.getId(), USER_ID, order.getId());
+
+        List<AllocationRes.AllocationDto> list = allocationService.getAllocations(org.getId(), order.getId());
+
+        assertThat(list).hasSize(1);
+        assertThat(list.get(0).getStatus()).isEqualTo(AllocationStatus.RELEASED);
+    }
+
+    @Test
+    void 해제할_할당이_없으면_INVALID_STATE() {
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+
+        assertApiError(() -> allocationService.release(org.getId(), USER_ID, order.getId()), ErrorCode.INVALID_STATE);
+    }
+
+    @Test
+    void 이미_해제한_요청을_다시_해제하면_INVALID_STATE이고_수량이_두_번_돌아오지_않는다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        allocate(order);
+        allocationService.release(org.getId(), USER_ID, order.getId());
+
+        assertApiError(() -> allocationService.release(org.getId(), USER_ID, order.getId()), ErrorCode.INVALID_STATE);
+        assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
+    }
+
+    // ---------- 상태·조직 검증 ----------
+
+    @Test
+    void 취소된_요청은_할당할_수_없다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        order.cancel();
+
+        assertApiError(() -> allocate(order), ErrorCode.INVALID_STATE);
+        assertThat(stock.balance(1).getAllocated()).isZero();
+    }
+
+    @Test
+    void 없는_출고_요청이면_NOT_FOUND() {
+        assertApiError(() -> allocationService.allocate(org.getId(), USER_ID, Long.MAX_VALUE), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.release(org.getId(), USER_ID, Long.MAX_VALUE), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.getAllocations(org.getId(), Long.MAX_VALUE), ErrorCode.NOT_FOUND);
+    }
+
+    @Test
+    void 다른_조직의_출고_요청은_할당_해제_조회_모두_NOT_FOUND() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+
+        assertApiError(() -> allocationService.allocate(otherOrg.getId(), USER_ID, order.getId()), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.release(otherOrg.getId(), USER_ID, order.getId()), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.getAllocations(otherOrg.getId(), order.getId()), ErrorCode.NOT_FOUND);
+        assertThat(stock.balance(1).getAllocated()).isZero();
+    }
+
+    // ---------- 조회 ----------
+
+    @Test
+    void 할당이_없는_요청의_조회는_빈_목록() {
+        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+
+        assertThat(allocationService.getAllocations(org.getId(), order.getId())).isEmpty();
+    }
+
+    @Test
+    void 할당_결과_조회는_LOT별_할당을_돌려준다() {
+        lot(1, PRODUCT, 30, 50);
+        lot(2, PRODUCT, 60, 20);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        allocate(order);
+
+        List<AllocationRes.AllocationDto> list = allocationService.getAllocations(org.getId(), order.getId());
+
+        assertThat(list).extracting(AllocationRes.AllocationDto::getQuantity).containsExactlyInAnyOrder(50, 20);
+        assertThat(list).extracting(AllocationRes.AllocationDto::getInventoryLotId).containsExactlyInAnyOrder(1L, 2L);
+    }
+}

@@ -76,10 +76,23 @@ public class OutboundOrder {
 
     // 가용 재고 판단 결과 반영(등록 직후, 수량 수정 후에 호출)
     // 할당 전(REQUESTED, WAITING_STOCK)에만 가능. 충분하면 REQUESTED, 부족하면 WAITING_STOCK
-    // 이미 같은 상태여도 그대로 덮어쓰므로 Service는 현재 상태를 확인하지 않고 호출한다.
     public void applyStockCheck(boolean enoughStock) {
         validateModifiable();
         this.status = enoughStock ? OutboundStatus.REQUESTED : OutboundStatus.WAITING_STOCK;
+    }
+
+    // 할당 결과 반영: 전부 할당이면 ALLOCATED, 부족하면 WAITING_STOCK
+    public void applyAllocationResult(boolean fullyAllocated) {
+        validateModifiable();
+        this.status = fullyAllocated ? OutboundStatus.ALLOCATED : OutboundStatus.WAITING_STOCK;
+    }
+
+    // 할당 해제 반영: ALLOCATED, WAITING_STOCK에서만 REQUESTED로 되돌린다.
+    public void releaseAllocation() {
+        if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.WAITING_STOCK) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당을 해제할 수 없는 상태입니다.");
+        }
+        this.status = OutboundStatus.REQUESTED;
     }
 
     // 출고 요청 취소

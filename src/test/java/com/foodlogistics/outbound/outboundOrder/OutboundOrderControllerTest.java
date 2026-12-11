@@ -4,6 +4,8 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -53,6 +55,9 @@ class OutboundOrderControllerTest {
     @Autowired
     CustomerRepository customerRepository;
 
+    @Autowired
+    UserRepository userRepository;
+
     private Long customerId;
 
     // 조직과 그 조직의 출고처를 만들고, 그 조직 사용자로 로그인한 상태에서 시작한다. 테스트 트랜잭션과 함께 롤백된다.
@@ -67,8 +72,15 @@ class OutboundOrderControllerTest {
         return organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, name));
     }
 
-    private static Authentication loginOf(Organization organization) {
-        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "outbound-tester", List.of());
+    // 출고 요청 등록·수정·취소는 감사 로그를 남기므로 조직에 속한 실제 사용자로 로그인한다.
+    private Authentication loginOf(Organization organization) {
+        User user = userRepository.save(User.builder()
+                .loginId("outbound-tester-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("출고 테스트 사용자")
+                .organization(organization)
+                .build());
+        JwtPrincipal principal = new JwtPrincipal(user.getId(), organization.getId(), user.getLoginId(), List.of());
         return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 

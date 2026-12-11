@@ -3,27 +3,27 @@ package com.foodlogistics.outbound.outboundOrder;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.common.web.AllowedSort;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes.OrderDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes.OrderDto;
 
 @RestController
 @RequiredArgsConstructor
 public class OutboundOrderController {
     private final OutboundOrderService outboundOrderService;
 
-    // 출고 요청 목록
+    // 출고 요청 목록.
     @GetMapping("/api/outbound-orders")
     public ResponseEntity<ApiResponse<PageResponse<OrderDto>>> search(
             @AuthenticationPrincipal JwtPrincipal principal,
             @ParameterObject @ModelAttribute OutboundOrderReq.SearchDto searchDto,
-            @ParameterObject @PageableDefault(size = 20) Pageable pageable) {
+            @ParameterObject @AllowedSort({"requestedDate", "id"}) Pageable pageable) {
         PageResponse<OrderDto> res = outboundOrderService.search(principal.organizationId(), searchDto, pageable);
         return ApiResponse.ok(res);
     }
@@ -33,7 +33,7 @@ public class OutboundOrderController {
     public ResponseEntity<ApiResponse<OrderDto>> create(
             @AuthenticationPrincipal JwtPrincipal principal,
             @Valid @RequestBody OutboundOrderReq.CreateDto createDto) {
-        OrderDto res = outboundOrderService.create(principal.organizationId(), createDto);
+        OrderDto res = outboundOrderService.create(principal.organizationId(), principal.userId(), createDto);
         return ApiResponse.created(res);
     }
 
@@ -52,7 +52,7 @@ public class OutboundOrderController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id, @PathVariable Long lineId,
             @Valid @RequestBody OutboundOrderReq.ChangeQuantityDto changeQuantityDto) {
-        OrderDto res = outboundOrderService.changeQuantity(principal.organizationId(), id, lineId, changeQuantityDto);
+        OrderDto res = outboundOrderService.changeQuantity(principal.organizationId(), principal.userId(), id, lineId, changeQuantityDto);
         return ApiResponse.ok(res);
     }
 
@@ -70,7 +70,7 @@ public class OutboundOrderController {
     public ResponseEntity<ApiResponse<OrderDto>> cancel(
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id) {
-        OrderDto res = outboundOrderService.cancel(principal.organizationId(), id);
+        OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id);
         return ApiResponse.ok(res);
     }
 }
