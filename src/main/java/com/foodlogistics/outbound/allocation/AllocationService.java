@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
@@ -8,6 +9,7 @@ import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.picking.PickingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,7 @@ public class AllocationService {
     private final Clock outboundClock;
     private final FefoAllocator fefoAllocator = new FefoAllocator();
     private final PickingService pickingService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 할당 실행: 유통기한이 빠른 LOT부터 할당한다. (FEFO)
     @Transactional
@@ -73,6 +76,7 @@ public class AllocationService {
             pickingService.createTask(outboundOrder, saved);
         }
         outboundOrder.applyAllocationResult(fullyAllocated);
+        publishAudit(organizationId, userId, "OUTBOUND_ALLOCATED", outboundOrder, "할당", saved);
         return new AllocationRes.ResultDto(outboundOrder, saved);
     }
 
@@ -97,7 +101,22 @@ public class AllocationService {
         }
         // 4. 출고 요청 상태를 REQUESTED로 되돌림
         outboundOrder.releaseAllocation();
+        publishAudit(organizationId, userId, "OUTBOUND_ALLOCATION_RELEASED", outboundOrder, "할당 해제", allocations);
         return new AllocationRes.ResultDto(outboundOrder, allocations);
+    }
+
+    // 할당·해제 감사 로그: 같은 트랜잭션에서 남아 작업이 롤백되면 함께 사라진다.
+    private void publishAudit(Long organizationId, Long userId, String action, OutboundOrder outboundOrder,
+                              String label, List<Allocation> allocations) {
+        int quantity = allocations.stream().mapToInt(Allocation::getQuantity).sum();
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                action,
+                "OutboundOrder",
+                outboundOrder.getId(),
+                label + " 수량 " + quantity + ", 출고 요청 상태: " + outboundOrder.getStatus()
+        ));
     }
 
     // 할당 결과 조회: 없거나 다른 조직의 요청이면 404, 할당이 없으면 빈 목록

@@ -3,6 +3,9 @@ package com.foodlogistics.outbound.allocation;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.audit.AuditLogRepository;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -42,7 +46,6 @@ class AllocationServiceConcurrencyTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
     private static final LocalDate BASE = REQUESTED_AT.toLocalDate();
-    private static final long USER_ID = 1L;
     private static final long PRODUCT = 10L;
     private static final int ROUNDS = 5;
 
@@ -64,12 +67,20 @@ class AllocationServiceConcurrencyTest {
     @Autowired
     FakeAllocationStockPort stock;
 
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    AuditLogRepository auditLogRepository;
+
     // 테스트 정리용 피킹 작업 저장소
     @Autowired
     PickingRepository pickingRepository;
 
     private Organization org;
     private Customer customer;
+    // 할당·해제는 감사 로그를 남기므로 조직에 속한 실제 사용자가 필요하다.
+    private Long userId;
     private final List<Long> orderIds = new ArrayList<>();
 
     @BeforeEach
@@ -77,6 +88,12 @@ class AllocationServiceConcurrencyTest {
         stock.reset();
         org = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "동시성 테스트 " + UUID.randomUUID()));
         customer = customerRepository.save(Customer.create(org, "C001", "동시성 출고처", null));
+        userId = userRepository.save(User.builder()
+                .loginId("concurrency-tester-" + org.getId())
+                .encodedPassword("test-hash")
+                .name("할당 테스트")
+                .organization(org)
+                .build()).getId();
     }
 
     @AfterEach
@@ -89,6 +106,9 @@ class AllocationServiceConcurrencyTest {
             outboundOrderRepository.deleteById(orderId);
         }
         orderIds.clear();
+        // 감사 로그가 사용자와 조직을 참조하므로 먼저 삭제
+        auditLogRepository.deleteAll(auditLogRepository.searchByOrganization(org.getId(), Pageable.unpaged()).getContent());
+        userRepository.deleteById(userId);
         customerRepository.deleteById(customer.getId());
         organizationRepository.deleteById(org.getId());
         stock.reset();
@@ -122,12 +142,12 @@ class AllocationServiceConcurrencyTest {
             Callable<AllocationRes.ResultDto> firstTask = () -> {
                 ready.countDown();
                 start.await();
-                return allocationService.allocate(org.getId(), USER_ID, first);
+                return allocationService.allocate(org.getId(), userId, first);
             };
             Callable<AllocationRes.ResultDto> secondTask = () -> {
                 ready.countDown();
                 start.await();
-                return allocationService.allocate(org.getId(), USER_ID, second);
+                return allocationService.allocate(org.getId(), userId, second);
             };
             Future<AllocationRes.ResultDto> firstFuture = pool.submit(firstTask);
             Future<AllocationRes.ResultDto> secondFuture = pool.submit(secondTask);
@@ -160,7 +180,7 @@ class AllocationServiceConcurrencyTest {
         Long orderId = newOrder(70);
         stock.failOnAllocateCall(2);   // 첫 LOT 반영은 성공하고 둘째 LOT 반영에서 실패
 
-        assertThatThrownBy(() -> allocationService.allocate(org.getId(), USER_ID, orderId))
+        assertThatThrownBy(() -> allocationService.allocate(org.getId(), userId, orderId))
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
@@ -178,10 +198,10 @@ class AllocationServiceConcurrencyTest {
         stock.addLot(2, 2, PRODUCT, BASE.plusDays(60), 20);
         Long orderId = newOrder(70);
         stock.failOnAllocateCall(2);
-        assertThatThrownBy(() -> allocationService.allocate(org.getId(), USER_ID, orderId));
+        assertThatThrownBy(() -> allocationService.allocate(org.getId(), userId, orderId));
         stock.failOnAllocateCall(-1);
 
-        AllocationRes.ResultDto res = allocationService.allocate(org.getId(), USER_ID, orderId);
+        AllocationRes.ResultDto res = allocationService.allocate(org.getId(), userId, orderId);
 
         assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(50);

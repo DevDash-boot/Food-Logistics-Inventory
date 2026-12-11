@@ -3,6 +3,10 @@ package com.foodlogistics.outbound.allocation;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.audit.AuditLog;
+import com.foodlogistics.common.audit.AuditLogRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.outbound.customer.Customer;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -34,7 +39,6 @@ class AllocationServiceTest {
     // 판정 기준일 = 출고 요청일. 요청일 검증은 Service(등록)에만 있어서 엔터티를 직접 만들면 고정 날짜를 써도 된다.
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
     private static final LocalDate BASE = REQUESTED_AT.toLocalDate();
-    private static final long USER_ID = 1L;
     private static final long PRODUCT = 10L;
     private static final long OTHER_PRODUCT = 20L;
 
@@ -56,9 +60,17 @@ class AllocationServiceTest {
     @Autowired
     FakeAllocationStockPort stock;
 
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    AuditLogRepository auditLogRepository;
+
     private Organization org;
     private Organization otherOrg;
     private Customer customer;
+    // 할당·해제는 감사 로그를 남기므로 조직에 속한 실제 사용자가 필요하다.
+    private Long userId;
 
     private record Line(long productId, int quantity) { }
 
@@ -68,6 +80,12 @@ class AllocationServiceTest {
         org = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "할당 테스트 조직"));
         otherOrg = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
         customer = customerRepository.save(Customer.create(org, "C001", "테스트 출고처", null));
+        userId = userRepository.save(User.builder()
+                .loginId("alloc-tester-" + org.getId())
+                .encodedPassword("test-hash")
+                .name("할당 테스트")
+                .organization(org)
+                .build()).getId();
     }
 
     private OutboundOrder newOrder(Line... lines) {
@@ -84,7 +102,7 @@ class AllocationServiceTest {
     }
 
     private AllocationRes.ResultDto allocate(OutboundOrder order) {
-        return allocationService.allocate(org.getId(), USER_ID, order.getId());
+        return allocationService.allocate(org.getId(), userId, order.getId());
     }
 
     private void assertApiError(Runnable action, ErrorCode expected) {
@@ -298,7 +316,7 @@ class AllocationServiceTest {
         OutboundOrder order = newOrder(new Line(PRODUCT, 20));
         allocate(order);
 
-        AllocationRes.ResultDto res = allocationService.release(org.getId(), USER_ID, order.getId());
+        AllocationRes.ResultDto res = allocationService.release(org.getId(), userId, order.getId());
 
         assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
         assertThat(res.getAllocations()).allSatisfy(a -> assertThat(a.getStatus()).isEqualTo(AllocationStatus.RELEASED));
@@ -312,7 +330,7 @@ class AllocationServiceTest {
         OutboundOrder order = newOrder(new Line(PRODUCT, 70));
         allocate(order);           // 50개만 할당, WAITING_STOCK
         lot(2, PRODUCT, 60, 20);   // 나중에 입고된 재고
-        allocationService.release(org.getId(), USER_ID, order.getId());
+        allocationService.release(org.getId(), userId, order.getId());
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -327,7 +345,7 @@ class AllocationServiceTest {
         lot(1, PRODUCT, 30, 50);
         OutboundOrder order = newOrder(new Line(PRODUCT, 20));
         allocate(order);
-        allocationService.release(org.getId(), USER_ID, order.getId());
+        allocationService.release(org.getId(), userId, order.getId());
 
         List<AllocationRes.AllocationDto> list = allocationService.getAllocations(org.getId(), order.getId());
 
@@ -339,7 +357,7 @@ class AllocationServiceTest {
     void 해제할_할당이_없으면_INVALID_STATE() {
         OutboundOrder order = newOrder(new Line(PRODUCT, 20));
 
-        assertApiError(() -> allocationService.release(org.getId(), USER_ID, order.getId()), ErrorCode.INVALID_STATE);
+        assertApiError(() -> allocationService.release(org.getId(), userId, order.getId()), ErrorCode.INVALID_STATE);
     }
 
     @Test
@@ -347,9 +365,9 @@ class AllocationServiceTest {
         lot(1, PRODUCT, 30, 50);
         OutboundOrder order = newOrder(new Line(PRODUCT, 20));
         allocate(order);
-        allocationService.release(org.getId(), USER_ID, order.getId());
+        allocationService.release(org.getId(), userId, order.getId());
 
-        assertApiError(() -> allocationService.release(org.getId(), USER_ID, order.getId()), ErrorCode.INVALID_STATE);
+        assertApiError(() -> allocationService.release(org.getId(), userId, order.getId()), ErrorCode.INVALID_STATE);
         assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
     }
 
@@ -367,8 +385,8 @@ class AllocationServiceTest {
 
     @Test
     void 없는_출고_요청이면_NOT_FOUND() {
-        assertApiError(() -> allocationService.allocate(org.getId(), USER_ID, Long.MAX_VALUE), ErrorCode.NOT_FOUND);
-        assertApiError(() -> allocationService.release(org.getId(), USER_ID, Long.MAX_VALUE), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.allocate(org.getId(), userId, Long.MAX_VALUE), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.release(org.getId(), userId, Long.MAX_VALUE), ErrorCode.NOT_FOUND);
         assertApiError(() -> allocationService.getAllocations(org.getId(), Long.MAX_VALUE), ErrorCode.NOT_FOUND);
     }
 
@@ -377,8 +395,8 @@ class AllocationServiceTest {
         lot(1, PRODUCT, 30, 50);
         OutboundOrder order = newOrder(new Line(PRODUCT, 20));
 
-        assertApiError(() -> allocationService.allocate(otherOrg.getId(), USER_ID, order.getId()), ErrorCode.NOT_FOUND);
-        assertApiError(() -> allocationService.release(otherOrg.getId(), USER_ID, order.getId()), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.allocate(otherOrg.getId(), userId, order.getId()), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.release(otherOrg.getId(), userId, order.getId()), ErrorCode.NOT_FOUND);
         assertApiError(() -> allocationService.getAllocations(otherOrg.getId(), order.getId()), ErrorCode.NOT_FOUND);
         assertThat(stock.balance(1).getAllocated()).isZero();
     }
@@ -403,5 +421,25 @@ class AllocationServiceTest {
 
         assertThat(list).extracting(AllocationRes.AllocationDto::getQuantity).containsExactlyInAnyOrder(50, 20);
         assertThat(list).extracting(AllocationRes.AllocationDto::getInventoryLotId).containsExactlyInAnyOrder(1L, 2L);
+    }
+
+    // ---------- 감사 로그 ----------
+
+    private List<String> auditActions() {
+        return auditLogRepository.searchByOrganization(org.getId(), Pageable.unpaged()).stream()
+                .map(AuditLog::getAction).toList();
+    }
+
+    @Test
+    void 할당과_해제는_감사_로그를_한_건씩_남기고_재호출은_남기지_않는다() {
+        lot(1, PRODUCT, 30, 50);
+        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+
+        allocate(order);
+        allocate(order);
+        assertThat(auditActions()).containsExactly("OUTBOUND_ALLOCATED");
+
+        allocationService.release(org.getId(), userId, order.getId());
+        assertThat(auditActions()).containsExactlyInAnyOrder("OUTBOUND_ALLOCATED", "OUTBOUND_ALLOCATION_RELEASED");
     }
 }

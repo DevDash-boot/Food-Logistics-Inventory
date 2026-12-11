@@ -4,6 +4,8 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
@@ -55,8 +57,13 @@ class AllocationApiContractTest {
     @Autowired
     FakeAllocationStockPort stock;
 
+    @Autowired
+    UserRepository userRepository;
+
     private Organization organization;
     private Long orderId;
+    // 할당·해제는 감사 로그를 남기므로 조직에 속한 실제 사용자가 필요하다.
+    private Long userId;
 
     @BeforeEach
     void setUp() {
@@ -66,11 +73,17 @@ class AllocationApiContractTest {
         OutboundOrder order = OutboundOrder.create(organization, customer, REQUESTED_AT);
         order.addLine(PRODUCT, 10);
         orderId = outboundOrderRepository.save(order).getId();
+        userId = userRepository.save(User.builder()
+                .loginId("allocation-api-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("할당 테스트")
+                .organization(organization)
+                .build()).getId();
         login(organization.getId());
     }
 
     private void login(Long organizationId) {
-        JwtPrincipal principal = new JwtPrincipal(1L, organizationId, "allocation-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
+        JwtPrincipal principal = new JwtPrincipal(userId, organizationId, "allocation-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         TestSecurityContextHolder.setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
     }

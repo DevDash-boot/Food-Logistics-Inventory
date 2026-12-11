@@ -27,7 +27,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class PickingService {
-    // 피킹 작업 저장소
     private final PickingRepository pickingRepository;
     private final OutboundOrderRepository outboundOrderRepository;
     private final UserRepository userRepository;

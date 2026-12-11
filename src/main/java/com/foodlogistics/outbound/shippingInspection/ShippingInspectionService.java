@@ -1,0 +1,57 @@
+package com.foodlogistics.outbound.shippingInspection;
+
+import com.foodlogistics.common.audit.AuditLogEvent;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import com.foodlogistics.outbound.picking.PickingService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class ShippingInspectionService {
+    private final ShippingInspectionRepository shippingInspectionRepository;
+    private final OutboundOrderRepository outboundOrderRepository;
+    private final PickingService pickingService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    // 출고 검수
+    @Transactional
+    public ShippingInspectionRes.InspectionDto inspect(Long organizationId, Long userId, Long outboundOrderId,
+                                                       ShippingInspectionReq.CreateDto req) {
+        OutboundOrder outboundOrder = outboundOrderRepository.findForUpdate(outboundOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        if (outboundOrder.getStatus() != OutboundStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 출고 요청이 아닙니다.");
+        }
+        boolean alreadyPassed = shippingInspectionRepository
+                .findTopByOutboundOrderIdOrderByIdDesc(outboundOrderId)
+                .map(latest -> latest.getResult() == ShippingInspectionResult.PASSED)
+                .orElse(false);
+        if (alreadyPassed) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "이미 검수에 합격한 출고 요청입니다.");
+        }
+        // 검수 결과 저장 (재검수 이력은 건수만큼 쌓인다)
+        ShippingInspection inspection = shippingInspectionRepository.save(
+                ShippingInspection.create(outboundOrder, req.result(), req.reason()));
+        // 불합격이면 피킹 작업과 출고 요청을 재피킹 상태로 되돌린다
+        if (req.result() == ShippingInspectionResult.FAILED) {
+            pickingService.reopen(outboundOrder);
+        }
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "OUTBOUND_INSPECTED",
+                "OutboundOrder",
+                outboundOrder.getId(),
+                "출고 검수 " + req.result() + ", 출고 요청 상태: " + outboundOrder.getStatus()
+        ));
+        return new ShippingInspectionRes.InspectionDto(inspection);
+    }
+}
