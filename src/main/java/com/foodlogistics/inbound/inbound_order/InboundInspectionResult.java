@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 
 @Getter
 @RequiredArgsConstructor
-public enum InspectionResult {
+public enum InboundInspectionResult {
     PASSED("검수 통과") ,
     FAILED("검수 불합격");
 
