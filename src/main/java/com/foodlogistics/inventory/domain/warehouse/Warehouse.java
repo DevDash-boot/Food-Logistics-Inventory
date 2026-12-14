@@ -2,7 +2,9 @@ package com.foodlogistics.inventory.domain;
 
 import com.foodlogistics.account.organization.Organization;
 import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Getter
@@ -13,6 +15,8 @@ import lombok.Getter;
                 columnNames = {"organization_id", "code"}
         )
 )
+@NoArgsConstructor
+@AllArgsConstructor
 public class Warehouse {
 
     @Id

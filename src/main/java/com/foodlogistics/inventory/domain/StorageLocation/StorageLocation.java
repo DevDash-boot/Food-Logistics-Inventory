@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain;
 
+import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.persistence.*;
 import lombok.Getter;
 
