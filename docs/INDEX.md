@@ -304,8 +304,6 @@ docs:
   - React
   - frontend
   - Vite
-  - Tailwind CSS
-  - daisyUI
   - React Router
   - npm
   - CORS

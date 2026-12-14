@@ -2,7 +2,7 @@
 
 mustache(서버 렌더링) 화면을 React SPA로 바꾸면 무엇이 달라지는지, 처음 보는 사람도 이해할 수 있도록 개념부터 실행 방법까지 정리한다.
 
-> **상태: 확정(2026-12-14).** React SPA로 전환한다([설계 결정 기록](../프로젝트/설계-결정-기록.md)). `frontend/`에는 화면 틀이 있고, 옮기기 전까지 업무 화면은 mustache를 함께 둔다.
+> **상태: 확정(2026-12-14).** React SPA로 전환한다([설계 결정 기록](../프로젝트/설계-결정-기록.md)). `frontend/`에는 React 골격(첫 화면)이 있고, 옮기기 전까지 업무 화면은 mustache를 함께 둔다.
 >
 > 관련 Issue: #93(문서), #94(CORS 도입), #95(프론트 CI·배포), #96(전환 후 제거 체크리스트), #122(프론트 골격)
 
@@ -274,7 +274,7 @@ npm run dev
 
 **4단계: 동작 확인**
 
-지금 React 화면은 틀만 있어 메뉴 이동과 화면 표시만 확인한다. 아래는 로그인과 API를 연결한 뒤에 확인한다.
+지금 React 화면은 골격만 있어 첫 화면 표시만 확인한다. 아래는 로그인과 API를 연결한 뒤에 확인한다.
 
 1. 로그인 화면에서 로그인한다.
 2. 브라우저 개발자 도구(F12)의 Network 탭에서 `/api/...` 요청이 200인지 본다.
@@ -345,7 +345,7 @@ npm run build
 ## 6. 전환 순서
 
 1. 결정 기록(완료): [설계 결정 기록](../프로젝트/설계-결정-기록.md)에 전환을 확정했다. (#93)
-2. 방식 결정(완료): GitHub Pages로 따로 배포, 코드는 `frontend/`, Node 24, Tailwind CSS와 daisyUI. (#95)
+2. 방식 결정(완료): GitHub Pages로 따로 배포, 코드는 `frontend/`, Node 24. (#95)
 3. 프론트 골격: 라우터, API 호출 코드(토큰·재발급), 공통 레이아웃, 로그인 화면.
 4. 백엔드 준비: CORS 설정과 Docker·CI. (#94, #95)
 5. 화면 이전: 각 파트가 자기 영역 화면을 React로 옮긴다. 전환 기간에는 mustache와 함께 둔다.
@@ -358,7 +358,7 @@ npm run build
 |---|---|
 | 전환 여부 | React SPA로 전환한다(2026-12-14) |
 | 배포 | GitHub Pages로 별도 배포 |
-| 기술 구성 | Vite + React + JavaScript + React Router, Tailwind CSS·daisyUI |
+| 기술 구성 | Vite + React + JavaScript + React Router. UI 라이브러리는 화면을 만들 때 정한다 |
 | 코드 위치·Node | `frontend/`, Node 24 |
 | 토큰 보관 | `sessionStorage` 유지. XSS에 약하다는 한계가 있다 |
 | 개발 중 프록시 | 쓰지 않는다. CORS 설정을 쓴다 |

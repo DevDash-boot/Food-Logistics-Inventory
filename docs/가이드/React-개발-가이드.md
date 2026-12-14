@@ -2,7 +2,7 @@
 
 `frontend/`의 React 화면을 실행하고 고치는 방법, 작업할 때 지킬 점을 정리한다. SPA의 개념과 전환 배경은 [화면 SPA 전환 가이드](화면-SPA-전환-가이드.md), DB와 백엔드 실행은 [로컬 개발 환경](로컬-개발-환경.md)을 본다.
 
-> 지금 React 화면은 **틀만 있다.** API 호출, 로그인, 토큰 처리는 아직 없고 버튼과 입력칸은 비활성화되어 있다. 업무 화면은 옮기기 전까지 mustache를 쓴다.
+> 지금 React 화면은 **골격만 있다.** 첫 화면과 없는 주소 화면뿐이고 업무 화면, API 호출, 로그인, 토큰 처리는 아직 없다. 업무 화면은 옮기기 전까지 mustache를 쓴다.
 
 ## 1. 구성
 
@@ -12,7 +12,6 @@
 | Vite | 개발 서버와 빌드 |
 | React 19 (JavaScript) | 화면 |
 | React Router 8 (`react-router`) | 주소에 따라 화면 전환 |
-| Tailwind CSS 4, daisyUI 5 | 디자인 |
 
 ```text
 frontend/
@@ -22,9 +21,8 @@ frontend/
   src/
     main.jsx         시작점. BrowserRouter로 앱을 감싼다
     App.jsx          주소와 화면 연결
-    index.css        Tailwind와 색 테마(wms)
-    config/pages.js  메뉴와 목록 화면의 문구·표 항목
-    layouts/         공통 틀(왼쪽 메뉴, 상단)
+    index.css        공통 스타일
+    layouts/         공통 틀(상단 제목)
     pages/           화면
 ```
 
@@ -62,15 +60,11 @@ npm run dev
 
 ## 3. 화면 추가·수정
 
-### 목록 화면의 문구와 표 항목
-
-`src/config/pages.js`만 고친다. 메뉴, 제목, 버튼 이름, 검색 안내, 표 머리글이 여기에 있다.
-
-### 실제 기능을 가진 화면으로 바꾸기
+### 새 화면 만들기
 
 1. `src/pages/`에 화면 파일을 만든다(예: `OutboundPage.jsx`).
-2. `App.jsx`에서 그 주소의 라우트를 새 화면으로 연결한다. `pages.js`의 항목으로 만드는 라우트에서 해당 주소는 빼고, 메뉴 항목은 남긴다.
-3. 자기 담당 화면만 고친다. 공통 파일(`Layout.jsx`, `App.jsx`, `pages.js`, `index.css`)은 충돌하기 쉬우므로 고치기 전에 팀에 알린다.
+2. `App.jsx`에 그 주소의 라우트를 추가해 새 화면으로 연결한다.
+3. 자기 담당 화면만 고친다. 공통 파일(`Layout.jsx`, `App.jsx`, `index.css`)은 충돌하기 쉬우므로 고치기 전에 팀에 알린다.
 
 ### 화면에서 지킬 점
 
@@ -78,7 +72,7 @@ npm run dev
 - 화면 값은 `state`로 바꾼다. DOM을 직접 고치지 않는다.
 - 목록을 그릴 때는 항목마다 고유한 `key`를 준다.
 - `state`의 배열·객체는 직접 바꾸지 말고 새 값을 만든다.
-- 색은 `text-primary`, `bg-base-200`처럼 테마 이름으로 쓴다. 색 값은 `index.css`에서만 바꾼다.
+- UI 라이브러리와 색 테마는 아직 없다. 도입할 때는 팀에서 정한 뒤 `index.css` 한 곳에서 관리한다.
 - 컴포넌트 파일에서는 컴포넌트만 `export`한다. 다른 값을 함께 내보내면 `lint`가 알려 주고 저장 즉시 반영이 끊길 수 있다.
 
 ## 4. API 연결 전에 알아야 할 것
@@ -114,7 +108,7 @@ npm run dev
 | 증상 | 확인할 것 |
 |---|---|
 | `npm run dev`가 Node 버전 오류로 실패 | `node -v`가 24인지 확인한다. IntelliJ는 완전히 껐다 켠다 |
-| 화면에 글자만 나오고 디자인이 없다 | `vite.config.js`를 바꾸거나 패키지를 설치했다면 개발 서버를 껐다 켠다 |
+| 설정이나 패키지를 바꾼 것이 반영되지 않는다 | `vite.config.js`를 바꾸거나 패키지를 설치했다면 개발 서버를 껐다 켠다 |
 | 빈 화면 | 브라우저 F12의 Console 오류를 본다. 고친 뒤에도 같으면 서버를 다시 시작한다 |
 | 다른 프로젝트 화면이 열린다 | 터미널의 `Local:` 주소를 확인한다 |
 | `blocked by CORS policy` | 접속 주소와 허용 출처가 같은지 확인한다 |
@@ -162,5 +156,5 @@ React 화면은 백엔드와 따로 GitHub Pages에 배포한다. 배포한 화�
 
 ## 참고
 
-- [React 강의 노트](https://insertvalue2.github.io/lecture-react/): 3장(Tailwind·daisyUI), 17장(React Router), 22장(빌드와 배포)
+- [React 강의 노트](https://insertvalue2.github.io/lecture-react/): 17장(React Router), 22장(빌드와 배포)
 - [화면 SPA 전환 가이드](화면-SPA-전환-가이드.md), [API 명세](../설계/API-명세.md), [로컬 개발 환경](로컬-개발-환경.md)
