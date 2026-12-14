@@ -41,6 +41,8 @@ public class OutboundOrder {
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
 
+    private LocalDateTime shippedAt;
+
     private OutboundOrder(Organization organization, Customer customer, LocalDateTime requestedDate) {
         this.organization = organization;
         this.customer = customer;
@@ -87,9 +89,10 @@ public class OutboundOrder {
         this.status = fullyAllocated ? OutboundStatus.ALLOCATED : OutboundStatus.WAITING_STOCK;
     }
 
-    // 할당 해제 반영: ALLOCATED, WAITING_STOCK에서만 REQUESTED로 되돌린다.
+    // 할당 해제 반영: REQUESTED로 되돌린다. INSPECTING은 LOT가 출고 기준에 미달한 경우에만 서비스가 넘긴다
     public void releaseAllocation() {
-        if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.WAITING_STOCK) {
+        if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.WAITING_STOCK
+                && this.status != OutboundStatus.INSPECTING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "할당을 해제할 수 없는 상태입니다.");
         }
         this.status = OutboundStatus.REQUESTED;
@@ -112,11 +115,20 @@ public class OutboundOrder {
     }
 
     // 검수 불합격: INSPECTING → PICKING(재피킹)
-    public void restartPicking(){
+    public void restartPicking() {
         if (this.status != OutboundStatus.INSPECTING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 출고 요청이 아닙니다.");
         }
         this.status = OutboundStatus.PICKING;
+    }
+
+    // 출고 확정: INSPECTING → SHIPPED
+    public void ship(LocalDateTime shippedAt) {
+        if (this.status != OutboundStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 출고 요청만 확정할 수 있습니다.");
+        }
+        this.status = OutboundStatus.SHIPPED;
+        this.shippedAt = shippedAt;
     }
 
     // 출고 요청 취소

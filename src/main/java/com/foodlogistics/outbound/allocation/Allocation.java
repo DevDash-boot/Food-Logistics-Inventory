@@ -76,10 +76,18 @@ public class Allocation {
         this.allocationStatus = AllocationStatus.ALLOCATED;
     }
 
-    // 할당 해제
+    // 출고 확정: PICKED → SHIPPED
+    public void markShipped(){
+        if (this.allocationStatus != AllocationStatus.PICKED) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "피킹 완료 상태의 할당만 출고 확정할 수 있습니다.");
+        }
+        this.allocationStatus = AllocationStatus.SHIPPED;
+    }
+
+    // 할당 해제: PICKED는 검수 중 LOT가 출고 기준에 미달한 경우에만 서비스가 넘긴다
     void release() {
-        if (this.allocationStatus != AllocationStatus.ALLOCATED) {
-            throw new ApiException(ErrorCode.INVALID_STATE, "할당 상태가 ALLOCATED일 때만 해제할 수 있습니다.");
+        if (this.allocationStatus != AllocationStatus.ALLOCATED && this.allocationStatus != AllocationStatus.PICKED) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당했거나 피킹을 마친 상태만 해제할 수 있습니다.");
         }
         this.allocationStatus = AllocationStatus.RELEASED;
     }

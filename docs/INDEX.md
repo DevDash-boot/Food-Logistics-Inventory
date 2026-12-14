@@ -161,6 +161,7 @@ docs:
   - 패키지 배치
   - PaymentGateway
   - AllocationService
+  - ShipmentService
 
 - path: docs/설계/API-명세.md
   title: API 명세·공통 응답·에러 형식과 엔드포인트 목록
@@ -262,13 +263,14 @@ docs:
   - common
 
 - path: docs/테스트/자동/outbound.md
-  title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수
-  summary: 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수 테스트 클래스와 실행 명령, 가짜 재고의 한계
+  title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수·확정
+  summary: 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수, 출고 확정 테스트 클래스와 실행 명령, 가짜 재고의 한계
   keywords:
   - 자동 테스트
   - outbound
   - 피킹
   - 출고 검수
+  - 출고 확정
 
 - path: docs/테스트/자동/account.md
   title: 자동 테스트 account — 가입·로그인·사용자
@@ -286,7 +288,7 @@ docs:
 
 - path: docs/가이드/트러블슈팅.md
   title: 트러블슈팅 기록 규칙·문제 기록 순서
-  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·ECR 로그인·EC2 폴더 누락 기록을 정리한다
+  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·EC2 폴더 누락 기록을 정리한다
   keywords:
   - 트러블슈팅
   - 오류 기록

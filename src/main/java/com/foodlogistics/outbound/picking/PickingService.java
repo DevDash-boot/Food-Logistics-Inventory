@@ -51,6 +51,19 @@ public class PickingService {
         });
     }
 
+    // 확정할 수 없게 된 검수 중 요청의 해제: 피킹을 마친 작업을 삭제한다 (재할당하면 새 작업이 생긴다)
+    @Transactional
+    public void removeCompleted(OutboundOrder outboundOrder) {
+        pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(pickingRepository::delete);
+    }
+
+    // 출고 요청의 피킹 라인 (할당 해제 가능 여부 판단용)
+    public List<PickingLine> getLines(OutboundOrder outboundOrder) {
+        return pickingRepository.findByOutboundOrderId(outboundOrder.getId())
+                .map(task -> List.copyOf(task.getLines()))
+                .orElse(List.of());
+    }
+
     // 피킹 작업 목록
     public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
                                                           Long outboundOrderId, Pageable pageable) {

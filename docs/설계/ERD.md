@@ -293,6 +293,7 @@ erDiagram
     bigint customer_id FK
     string status
     datetime requested_date
+    datetime shipped_at "nullable, 확정 전 NULL (#10)"
   }
   Customer {
     bigint id PK
@@ -648,7 +649,7 @@ erDiagram
 
 ### 출고 ERD
 
-`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이고 나머지는 #9·#10에서 추가한다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
+`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이다. `PickingTask`·`PickingLine`·`ShippingInspection`은 #9에서 구현했다. 출고 확정(#10)은 새 엔터티 없이 `OutboundOrder.shipped_at`만 추가한다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
 
 ```mermaid
 erDiagram
@@ -673,6 +674,7 @@ erDiagram
     bigint customer_id FK
     string status
     datetime requested_date
+    datetime shipped_at "nullable, 확정 전 NULL (#10)"
   }
   Customer {
     bigint id PK
@@ -891,6 +893,9 @@ erDiagram
 | Organization, User, Role, UserRole | 구현됨 | #66 1단계 |
 | OutboundOrder, OutboundLine | 구현됨(상품은 `Long` 임시 참조) | #8 |
 | Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
+| Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
+| PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |
+| 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
 | 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
@@ -908,6 +913,8 @@ erDiagram
 - `Allocation`: `ALLOCATED`, `PICKED`, `SHIPPED`, `RELEASED`
 - `PickingTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`
 - `ShippingInspection.result`: `PASSED`, `FAILED`(`reason` 필수)
+- 출고 확정은 최신 `ShippingInspection.result`가 `PASSED`일 때만 가능하다. `OutboundOrder`는 `INSPECTING` → `SHIPPED`, `Allocation`은 `PICKED` → `SHIPPED`가 되고 `OutboundOrder.shipped_at`에 확정 시각을 남긴다(확정 전에는 비어 있음). `Allocation.quantity`는 할당 수량 그대로 두며 실출고 수량은 `PickingLine.quantity`다.
+- 검수 중인 요청에 출고 기준 미달 LOT가 있어 할당을 해제하면 `OutboundOrder`는 `INSPECTING` → `REQUESTED`, `Allocation`은 `PICKED` → `RELEASED`가 되고 `PickingTask`·`PickingLine`은 삭제한다. 최신 검수가 `PASSED`면 `FAILED`(`출고 기준 미달로 할당 해제`) 이력을 추가해 이전 합격을 무효로 한다.
 - `PickingTask`는 출고 요청 1건당 1건이다. `assignee_id`는 작업을 시작한 사용자이고 시작 전에는 비어 있다. `PickingLine.quantity`는 실제 피킹 수량이며, 할당 수량보다 적으면 `short_reason`이 필수다.
 - `InventoryMovement`: `REQUESTED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
