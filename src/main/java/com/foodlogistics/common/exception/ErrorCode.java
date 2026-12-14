@@ -14,6 +14,7 @@ public enum ErrorCode {
     ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED , "토큰이 만료되었습니다") , // 401
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "재로그인이 필요합니다."), // 401 - refresh 토큰이 없거나 만료·사용·폐기됨
     FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),   // 403
+    CORS_REJECTED(HttpStatus.FORBIDDEN, "허용되지 않은 출처의 요청입니다."),  // 403
     SUBSCRIPTION_REQUIRED(HttpStatus.FORBIDDEN, "구독이 유효하지 않습니다."), // 403
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),  // 404
     NOT_FOUND_USER(HttpStatus.NOT_FOUND, "계정이 존재하지 않습니다."), // 404
