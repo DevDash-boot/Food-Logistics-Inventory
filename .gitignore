@@ -60,6 +60,7 @@ test-results/
 CLAUDE.md
 .claude/
 .mcp.json
+docs/가이드/교차-검증.md
 
 ### Frontend ###
 frontend/node_modules/
