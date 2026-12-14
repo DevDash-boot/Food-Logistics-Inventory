@@ -60,3 +60,7 @@ test-results/
 CLAUDE.md
 .claude/
 .mcp.json
+
+### Frontend ###
+frontend/node_modules/
+frontend/dist/

@@ -299,9 +299,12 @@ docs:
 
 - path: docs/가이드/로컬-개발-환경.md
   title: 로컬 개발 환경·Docker MySQL과 앱 실행 방법
-  summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 자주 막히는 상황을 정리한다
+  summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 프론트엔드(React) 개발 서버 실행과 Node 버전, 자주 막히는 상황을 정리한다
   keywords:
   - 로컬 실행
+  - React
+  - Node.js
+  - npm run dev
   - 개발 환경
   - Docker
   - docker compose
