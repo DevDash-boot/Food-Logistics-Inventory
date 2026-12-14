@@ -471,6 +471,27 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 - 환불 불가·금액 초과·이미 환불된 결제는 `409`를 반환한다.
 - 결제 금액 불일치와 서명 검증 실패는 `400`을 반환한다.
 
+### 게시판 (#124, 설계)
+
+아직 구현 전이다. 요청 항목과 권한 규칙은 [게시판](../기능/게시판.md)을 따른다.
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/api/notices` | 공지 목록 |
+| GET | `/api/notices/pinned` | 상단 고정 공지 |
+| GET | `/api/notices/{id}` | 공지 상세 |
+| POST | `/api/notices` | 공지 작성(`ORG_ADMIN`) |
+| PATCH | `/api/notices/{id}` | 공지 수정·고정(`ORG_ADMIN`) |
+| DELETE | `/api/notices/{id}` | 공지 삭제(`ORG_ADMIN`) |
+| GET | `/api/handovers` | 인수인계 목록 |
+| GET | `/api/handovers/{id}` | 인수인계 상세와 댓글 |
+| POST | `/api/handovers` | 인수인계 작성 |
+| PATCH | `/api/handovers/{id}` | 수정(작성자, `ORG_ADMIN`) |
+| PATCH | `/api/handovers/{id}/status` | 처리 상태 변경 |
+| DELETE | `/api/handovers/{id}` | 삭제(작성자, `ORG_ADMIN`) |
+| POST | `/api/handovers/{id}/comments` | 댓글 작성 |
+| DELETE | `/api/handovers/{id}/comments/{commentId}` | 댓글 삭제(작성자, `ORG_ADMIN`) |
+
 ### 운영·감사
 
 | Method | Path | 설명 |

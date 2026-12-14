@@ -199,6 +199,19 @@ docs:
   - 웹훅
   - 플랜
 
+- path: docs/기능/게시판.md
+  title: 게시판·공지사항과 인수인계 설계, 인덱스 실습
+  summary: 공지사항·인수인계 게시판의 포함·제외 범위, 접근 방식 비교, 엔터티와 API, 권한 규칙, 30만 건 인덱스 실습 방법과 측정 표, 일정, 테스트와 완료 조건을 정리한다
+  keywords:
+  - 게시판
+  - 공지사항
+  - 인수인계
+  - 댓글
+  - 인덱스
+  - EXPLAIN ANALYZE
+  - 더미 데이터
+  - 실행 계획
+
 - path: docs/프로젝트/작업-분배.md
   title: 작업 분배·A/B/C/D 담당 이슈와 코드 경계, 충돌 최소화 규칙
   summary: 파트별 주담당·협업 이슈 번호, 작업량 균형 기준, 패키지 경계(inbound·inventory·outbound·returnquality·common), 브랜치 규칙, PR 충돌 최소화와 PR 담당 기준, 인수인계 방법을 정리한다
