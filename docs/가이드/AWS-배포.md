@@ -25,6 +25,8 @@ flowchart LR
 | main push(머지) | 실행 | 실행 |
 | 수동 실행(`workflow_dispatch`) | 실행 | 실행(선택한 브랜치 코드로 배포) |
 
+React 화면은 이 흐름과 별개로 `frontend`·`pages` job이 GitHub Pages에 배포한다([React 개발 가이드](React-개발-가이드.md)). `DEPLOY_ENABLED`의 영향을 받지 않는다.
+
 deploy는 저장소 변수 `DEPLOY_ENABLED`가 `true`일 때만 실행된다. 변수가 없거나 `false`이면 test만 돌고 deploy는 건너뛴다(skipped). EC2를 중지해 둘 때 끄고, 다시 켤 때 `true`로 바꾼다. `Settings → Secrets and variables → Actions → Variables`에서 바꾸거나 아래 명령을 쓴다.
 
 ```powershell

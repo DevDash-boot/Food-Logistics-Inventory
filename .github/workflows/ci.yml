@@ -44,7 +44,7 @@ jobs:
           path: build/reports/tests/test
           retention-days: 7
 
-  # A-2) PR·push 모두: 프론트(React) 검사와 빌드. 배포는 아직 하지 않는다.
+  # A-2) PR·push 모두: 프론트(React) 검사와 빌드. main에서는 Pages에 올릴 파일도 만든다.
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -65,6 +65,33 @@ jobs:
         run: npm run lint
       - name: 빌드
         run: npm run build
+      # Pages에는 주소 되돌리기 설정이 없어, 404.html로 새로 고침해도 화면이 뜨게 함
+      - name: 404.html 만들기
+        run: cp dist/index.html dist/404.html
+      - name: Pages 산출물 올리기
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist
+
+  # A-3) main push 또는 main에서 수동 실행일 때: React 화면을 GitHub Pages에 배포
+  pages:
+    needs: frontend
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Pages 배포
+        id: deploy
+        uses: actions/deploy-pages@v5
 
   # B) main push 또는 수동 실행일 때: 이미지 만들어 ECR에 올리고 EC2에 배포
   deploy:

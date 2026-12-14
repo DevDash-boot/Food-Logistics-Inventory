@@ -118,7 +118,7 @@ npm run dev
 | 빈 화면 | 브라우저 F12의 Console 오류를 본다. 고친 뒤에도 같으면 서버를 다시 시작한다 |
 | 다른 프로젝트 화면이 열린다 | 터미널의 `Local:` 주소를 확인한다 |
 | `blocked by CORS policy` | 접속 주소와 허용 출처가 같은지 확인한다 |
-| 배포 후 새로고침하면 404 | 호스팅에 `index.html`로 되돌리는 설정이 필요하다(강의 22장) |
+| 배포 후 새로고침하면 GitHub 404 화면 | CI의 `404.html 만들기` 단계가 성공했는지 확인한다 |
 
 포트를 쓰는 프로세스는 아래로 확인한다. 끄기 전에 어느 프로젝트의 서버인지 확인한다.
 
@@ -135,9 +135,17 @@ Get-NetTCPConnection -State Listen -LocalPort 5173,5174 -ErrorAction SilentlyCon
 
 `npm ci`는 `node_modules`를 지우고 다시 설치하므로 개발 서버를 끄고 실행한다. CI의 `frontend` 작업도 `npm ci`, `lint`, `build`를 실행한다.
 
-## 7. 아직 정하지 않은 것
+## 7. 배포와 남은 것
 
-- **배포 방식:** 같은 jar에 포함할지, 별도 호스팅(Netlify 등)에 올릴지 정하지 않았다(#95). 정하기 전에는 React 화면이 운영 서버에 나오지 않는다.
+React 화면은 GitHub Pages에 배포한다. 주소는 `https://devdash-boot.github.io/Food-Logistics-Inventory/`다.
+
+- `main`에 머지하면 CI의 `pages` job이 배포한다. PR에서는 검사와 빌드만 한다.
+- 처음 한 번은 저장소 `Settings → Pages → Source`를 `GitHub Actions`로 바꿔야 한다.
+- 빌드 결과는 저장소 이름 경로를 쓴다(`vite.config.js`의 `base`). `npm run preview`도 `/Food-Logistics-Inventory/`에서 열린다.
+- `public/`의 파일을 코드에서 가리킬 때는 `/파일명`이 아니라 `import.meta.env.BASE_URL`을 붙인다.
+- 새로 고침하면 화면은 보이지만 HTTP 상태 코드는 404다(`404.html` 복사본을 쓰기 때문).
+- 배포한 화면은 누구나 볼 수 있다.
+- **API 연결 전 필요:** Pages는 HTTPS라 지금의 HTTP API를 호출할 수 없다. API 서버에 HTTPS를 붙이고 운영 `CORS_ALLOWED_ORIGINS`에 `https://devdash-boot.github.io`(경로 없이)를 넣는다.
 - **mustache 화면:** 모든 화면을 옮긴 뒤에 지운다(#96). 그 전에는 지우지 않는다.
 
 ## 참고
