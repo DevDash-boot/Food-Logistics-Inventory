@@ -44,6 +44,28 @@ jobs:
           path: build/reports/tests/test
           retention-days: 7
 
+  # A-2) PR·push 모두: 프론트(React) 검사와 빌드. 배포는 아직 하지 않는다.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v6
+      - name: Node 설치
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 의존성 설치
+        run: npm ci
+      - name: 린트
+        run: npm run lint
+      - name: 빌드
+        run: npm run build
+
   # B) main push 또는 수동 실행일 때: 이미지 만들어 ECR에 올리고 EC2에 배포
   deploy:
     needs: test  # 테스트가 통과해야 실행
