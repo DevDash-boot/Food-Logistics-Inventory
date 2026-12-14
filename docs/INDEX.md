@@ -297,6 +297,20 @@ docs:
   - 재발 방지
   - 로그
 
+- path: docs/가이드/React-개발-가이드.md
+  title: React 개발 가이드·frontend 사용 방법과 주의사항
+  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목을 정리한다
+  keywords:
+  - React
+  - frontend
+  - Vite
+  - Tailwind CSS
+  - daisyUI
+  - React Router
+  - npm
+  - CORS
+  - 주의사항
+
 - path: docs/가이드/로컬-개발-환경.md
   title: 로컬 개발 환경·Docker MySQL과 앱 실행 방법
   summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 프론트엔드(React) 개발 서버 실행과 Node 버전, 자주 막히는 상황을 정리한다
