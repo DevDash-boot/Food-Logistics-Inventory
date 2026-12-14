@@ -28,3 +28,7 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
+
+# 로컬에서는 React 개발 서버를 기본으로 허용한다.
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}

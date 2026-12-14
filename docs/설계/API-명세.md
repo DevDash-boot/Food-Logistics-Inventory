@@ -10,8 +10,9 @@
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
 - 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
 - Swagger UI의 **Authorize**에 JWT를 넣고 호출한다(`Bearer ` 접두어 제외). 가입(`POST /api/organizations`)·로그인(`POST /api/auth/login`)·`/api/health`는 문서에서 인증 제외로 표시하고, 에러 형식은 각 API의 `default` 응답으로 보인다.
-- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면을 React SPA로 전환하는 안은 검토 중이며 확정되면 이 설명을 바꾼다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
+- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면은 React SPA로 전환하기로 했고, 옮기기 전까지 mustache 화면이 이 방식으로 남는다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
 - `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용하며, 적용 현황은 아래 "역할별 권한"을 따른다.
+- 다른 출처의 화면(React 개발 서버 등)은 환경 변수 `CORS_ALLOWED_ORIGINS`(쉼표 구분)에 적은 출처만 `/api`를 호출할 수 있다(#94). 기본값은 비어 있고(`local` 프로필만 `http://localhost:5173`), 같은 출처 호출은 영향이 없다. 허용 메서드는 `GET`·`POST`·`PATCH`·`DELETE`, 허용 요청 헤더는 `Authorization`·`Content-Type`이며, 화면이 읽을 수 있게 `Authorization`·`Refresh-Token` 응답 헤더를 노출한다. 사전 요청(`OPTIONS`)은 토큰 없이 응답한다.
 - 응답·에러 형식(`ApiResponse`·`ErrorResponse`·`PageResponse`)과 공통 에러 코드는 구현되어 있다(#14). 아래 엔드포인트는 기준 설계이며 파트별 Issue에서 구현한다. 구현이 끝난 API는 "요청·응답 예시"에 상세를 적는다.
 
 ## 기준 응답 형식
@@ -79,7 +80,7 @@
     - 클래스 단위 검증(예: 시작일이 종료일보다 앞서야 함)처럼 특정 필드가 없는 오류는 `field`가 `null`이다
   - `reason`: 해당 필드의 실패 사유. 서버 OS 언어나 요청 `Accept-Language`와 관계없이 한국어로 응답한다(`spring.web.locale: ko_KR` 고정)
 - `500`은 `message`를 고정 문구로 응답하고, 상세 원인은 서버 로그에만 남긴다.
-- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. SPA로 전환하면 화면 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다(제안, #96).
+- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. React로 옮긴 화면의 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다. mustache 에러 화면은 이전을 마치면 제거한다(#96).
 
 ### 공통 에러 코드표
 
@@ -92,6 +93,7 @@
 | 401 | `LOGIN_FAILED` | 로그인 실패. 로그인 ID가 없거나 비밀번호가 틀린 경우를 같은 응답으로 돌려준다 |
 | 401 | `REFRESH_TOKEN_INVALID` | refresh 토큰이 없거나 만료됐거나 이미 사용·폐기됨. 다시 로그인해야 한다 |
 | 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
+| 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |

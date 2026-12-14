@@ -28,6 +28,7 @@
 | 클래스 | 확인하는 것 |
 |---|---|
 | `SecurityErrorResponseFormatTest` | 보안 필터에서 만드는 `401`·`403` 응답 형식과 UTF-8 |
+| `CorsTest` | 허용 출처의 사전 요청과 노출 헤더, 허용되지 않은 출처·메서드의 `403 CORS_REJECTED`, `401` 응답의 CORS 헤더 |
 
 ## 감사 로그 (`common/audit`)
 
