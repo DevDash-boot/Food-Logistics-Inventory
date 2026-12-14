@@ -1,12 +1,16 @@
-package com.foodlogistics.inventory.domain;
+package com.foodlogistics.inventory.domain.StorageLocation;
 
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Getter
-
+@AllArgsConstructor
+@NoArgsConstructor
 // StorageLocation.code는 warehouse_id와 묶어서 복합 UNIQUE
 // 창고 Id와 위치코드를 한 쌍으로 구분해야하기때문
 @Table(
@@ -16,6 +20,7 @@ import lombok.Getter;
                 columnNames = {"warehouse_id", "code"}
         )
 )
+@Builder
 public class StorageLocation {
 
     @Id
@@ -42,4 +47,11 @@ public class StorageLocation {
     @Column(nullable = false)
     private boolean active;
 
+    public void changeCode(String code) {
+        this.code = code;
+    }
+
+    public void changeActive(boolean active) {
+        this.active = active;
+    }
 }

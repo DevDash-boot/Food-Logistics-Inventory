@@ -5,6 +5,9 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.category.ProductCategory;
+import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
+import com.foodlogistics.inventory.domain.category.ProductCategoryRepository;
 import com.foodlogistics.inventory.domain.product.dto.ProductRequest;
 import com.foodlogistics.inventory.domain.product.dto.ProductResponse;
 import lombok.RequiredArgsConstructor;
@@ -17,32 +20,56 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class ProductService {
 
     private final ProductRepository productRepository;
     private final OrganizationRepository organizationRepository;
+    private final ProductCategoryRepository productCategoryRepository;
 
     private Organization findOrganizationById(Long organizationId) {
         return organizationRepository.findById(organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
 
-    public void addProduct(Long organizationId ,ProductRequest.AddProduct request) {
+    @Transactional
+    public Product addProduct(Long organizationId ,ProductRequest.AddProduct addProduct) {
 
 //        유일성 검사 필요. 문자에 공백 제거
-        String sku = request.sku().trim();
+        String sku = addProduct.sku().trim();
 
 //        받은 id로 조직이 있는지 검사
         Organization organization = findOrganizationById(organizationId);
+
+        ProductCategoryGroup resolvedGroup = addProduct.categoryGroup();
+        ProductCategory resolvedCategory = null;
+
+        if (addProduct.categoryId() != null) {
+            resolvedCategory = productCategoryRepository
+                    .findByIdAndOrganizationId(addProduct.categoryId(), organizationId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+            if (resolvedGroup != null && resolvedGroup != resolvedCategory.getCategoryGroup()) {
+                throw new ApiException(
+                        ErrorCode.INVALID_REQUEST,
+                        "상세 카테고리가 선택한 대분류에 속하지 않습니다."
+                );
+            }
+
+            resolvedGroup = resolvedCategory.getCategoryGroup();
+
+        }
+
+        if (resolvedGroup == null) {
+            resolvedGroup = ProductCategoryGroup.UNCATEGORIZED;
+        }
 
 //        조직 id와 sku간 복합 unique로 되어있어서 이부분 중복여부 검사
         if(productRepository.existsByOrganizationIdAndSku(organizationId, sku)) {
             throw new ApiException(ErrorCode.CONFLICT, "이미 등록된 상품코드입니다.");
         }
 
-        Product product = request.toEntity(organization, sku);
-
-        productRepository.save(product);
+        return productRepository.save(addProduct.toEntity(organization, sku, resolvedGroup, resolvedCategory));
     }
 
     public PageResponse<ProductResponse.ListProducts> getProduct(
@@ -82,6 +109,26 @@ public class ProductService {
             Long id, Long organizationId, ProductRequest.UpdateProduct updateProduct
     ) {
         Product product = productRepository.findByIdAndOrganizationId(id, organizationId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        ProductCategoryGroup requestedGroup = updateProduct.categoryGroup();
+        Long categoryId = updateProduct.categoryId();
+
+        if (categoryId != null) {
+            ProductCategory category = productCategoryRepository
+                    .findByIdAndOrganizationId(categoryId, organizationId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+            ProductCategoryGroup actualGroup = category.getCategoryGroup();
+            if (requestedGroup != null && requestedGroup != actualGroup) {
+                throw new ApiException(
+                        ErrorCode.INVALID_REQUEST,
+                        "상세 카테고리가 선택한 대분류에 속하지 않습니다."
+                );
+            }
+
+            product.changeCategory(actualGroup, category);
+        }else if (requestedGroup != null) {
+            product.changeCategory(requestedGroup, null);
+        }
 
         if (updateProduct.name() != null) {
             String name = updateProduct.name().strip();
@@ -97,11 +144,6 @@ public class ProductService {
             product.changeActive(updateProduct.active());
         }
 
-        return new ProductResponse.UpdateProduct(
-                product.getSku(),
-                product.getName(),
-                product.getStorageType(),
-                product.isActive()
-        );
+        return ProductResponse.UpdateProduct.from(product);
     }
 }

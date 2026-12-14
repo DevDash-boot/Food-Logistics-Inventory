@@ -18,18 +18,21 @@ public class ProductController {
     private final ProductService productService;
 
     @PostMapping("/api/products")
-    public ResponseEntity<?> addProduct(@Valid @RequestBody ProductRequest.AddProduct request,
-                                        @AuthenticationPrincipal JwtPrincipal principal) {
-        productService.addProduct(principal.organizationId() ,request);
+    public ResponseEntity<ApiResponse<ProductResponse.AddProduct>> addProduct(@Valid @RequestBody ProductRequest.AddProduct addProduct,
+                                        @AuthenticationPrincipal JwtPrincipal jwtPrincipal) {
+        Product product = productService.addProduct(
+                jwtPrincipal.organizationId() ,
+                addProduct
+        );
 
-        return ApiResponse.ok(request);
+        return ApiResponse.created(ProductResponse.AddProduct.from(product));
     }
 
     @GetMapping("/api/products")
     public ResponseEntity<ApiResponse<PageResponse<ProductResponse.ListProducts>>> productList(
             @AuthenticationPrincipal JwtPrincipal principal,
             @RequestParam(name = "page", defaultValue = "0") int page,
-            @RequestParam(name = "sort", defaultValue = "ID") ProductSort sort
+            @RequestParam(name = "sort", defaultValue = "ID") ProductSort sort 
     ) {
         PageResponse<ProductResponse.ListProducts> listProducts = productService.getProduct(principal.organizationId(), page, sort);
 
@@ -50,7 +53,7 @@ public class ProductController {
     public ResponseEntity<ApiResponse<ProductResponse.UpdateProduct>> updateProduct(
             @PathVariable Long id,
             @AuthenticationPrincipal JwtPrincipal principal,
-            @RequestBody ProductRequest.UpdateProduct updateProduct
+            @Valid @RequestBody ProductRequest.UpdateProduct updateProduct
     ) {
         ProductResponse.UpdateProduct response = productService.updateProduct(id, principal.organizationId(), updateProduct);
 

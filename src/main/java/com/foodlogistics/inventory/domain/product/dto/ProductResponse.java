@@ -1,24 +1,60 @@
 package com.foodlogistics.inventory.domain.product.dto;
 
+import com.foodlogistics.inventory.domain.category.ProductCategory;
+import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import com.foodlogistics.inventory.domain.product.Product;
-import com.foodlogistics.inventory.domain.StorageType;
+import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
 
 public class ProductResponse {
+
+    public record AddProduct(
+            Long id,
+            String sku,
+            String name,
+            StorageType storageType,
+            boolean active,
+            ProductCategoryGroup categoryGroup,
+            Long categoryId,
+            String categoryName
+    ) {
+        public static AddProduct from(Product product) {
+            ProductCategory category = product.getCategory();
+
+            return new AddProduct(
+                    product.getId(),
+                    product.getSku(),
+                    product.getName(),
+                    product.getStorageType(),
+                    product.isActive(),
+                    product.getCategoryGroup(),
+                    category == null ? null : category.getId(),
+                    category == null ? null : category.getName()
+            );
+        }
+    }
 
     public record ListProducts(
             Long id,
             String sku,
             String name,
             StorageType storageType,
-            boolean active
+            boolean active,
+            ProductCategoryGroup categoryGroup,
+            Long categoryId,
+            String categoryName
+
     ) {
         public static ListProducts from(Product product) {
+            ProductCategory category = product.getCategory();
             return new ListProducts(
                     product.getId(),
                     product.getSku(),
                     product.getName(),
                     product.getStorageType(),
-                    product.isActive()
+                    product.isActive(),
+                    product.getCategoryGroup(),
+                    category == null ? null : category.getId(),
+                    category == null ? null : category.getName()
             );
         }
     }
@@ -27,6 +63,23 @@ public class ProductResponse {
             String sku,
             String name,
             StorageType storageType,
-            boolean active
-    ) {}
+            boolean active,
+            ProductCategoryGroup categoryGroup,
+            Long categoryId,
+            String categoryName
+    ) {
+        public static UpdateProduct from(Product product) {
+            ProductCategory category = product.getCategory();
+
+            return new UpdateProduct(
+                    product.getSku(),
+                    product.getName(),
+                    product.getStorageType(),
+                    product.isActive(),
+                    product.getCategoryGroup(),
+                    category == null ? null : category.getId(),
+                    category == null ? null : category.getName()
+            );
+        }
+    }
 }

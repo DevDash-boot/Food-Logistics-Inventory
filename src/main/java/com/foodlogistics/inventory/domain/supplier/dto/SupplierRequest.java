@@ -20,4 +20,6 @@ public class SupplierRequest {
                     .build();
         }
     }
+
+    public record UpdateSupplier(String name, SupplierStatus status) {}
 }

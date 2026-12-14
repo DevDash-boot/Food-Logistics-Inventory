@@ -40,4 +40,12 @@ public class Supplier {
     @Column(nullable = false)
     private SupplierStatus status = SupplierStatus.ACTIVE; // 거래처의 상태
 
+    public void changeName(String name) {
+        this.name = name;
+    }
+
+    public void changeStatus(SupplierStatus status) {
+        this.status = status;
+    }
+
 }

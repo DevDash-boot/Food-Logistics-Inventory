@@ -1,8 +1,9 @@
-package com.foodlogistics.inventory.domain;
+package com.foodlogistics.inventory.domain.warehouse;
 
 import com.foodlogistics.account.organization.Organization;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -17,6 +18,7 @@ import lombok.NoArgsConstructor;
 )
 @NoArgsConstructor
 @AllArgsConstructor
+@Builder
 public class Warehouse {
 
     @Id
@@ -32,5 +34,9 @@ public class Warehouse {
 
     @Column(nullable = false)
     private String name; //	화면에 표시할 창고명
+
+    void changeName(String name) {
+        this.name = name;
+    }
 
 }

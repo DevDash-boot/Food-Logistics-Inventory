@@ -40,4 +40,17 @@ public class SupplierController {
 
         return ApiResponse.ok(listSuppliers);
     }
+
+    @PatchMapping("/api/suppliers/{id}")
+    public ResponseEntity<ApiResponse<SupplierResponse.ListSuppliers>> updateSupplier(
+            @PathVariable("id") Long supplierId,
+            @Valid @RequestBody SupplierRequest.UpdateSupplier updateSupplier,
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal
+    ) {
+        Supplier supplier = supplierService.supplierUpdate(
+                jwtPrincipal.organizationId(), supplierId, updateSupplier
+        );
+
+        return ApiResponse.ok(SupplierResponse.ListSuppliers.from(supplier));
+    }
 }

@@ -1,7 +1,9 @@
 package com.foodlogistics.inventory.domain.product;
 
 import com.foodlogistics.account.organization.Organization;
-import com.foodlogistics.inventory.domain.StorageType;
+import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.category.ProductCategory;
+import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -42,6 +44,20 @@ public class Product {
 
     @Column(nullable = false)
     private boolean active; // 신규 입고·출고에 사용할 수 있는지 나타냄
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "category_group", nullable = false)
+    private ProductCategoryGroup categoryGroup = ProductCategoryGroup.UNCATEGORIZED;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_category_id")
+    private ProductCategory category;
+
+    public void changeCategory(ProductCategoryGroup categoryGroup, ProductCategory category) {
+        this.categoryGroup = categoryGroup;
+        this.category = category;
+    }
 
     public void changeName(String name) {
         this.name = name;
