@@ -2,10 +2,47 @@
 
 mustache(서버 렌더링) 화면을 React SPA로 바꾸면 무엇이 달라지는지, 처음 보는 사람도 이해할 수 있도록 개념부터 실행 방법까지 정리한다.
 
-> **상태: 제안(팀 합의 필요).** 현재 확정된 화면 방식은 mustache다([설계 결정 기록](../프로젝트/설계-결정-기록.md)). 이 문서는 전환을 결정하기 위한 설명이며, 합의 전에는 코드를 바꾸지 않는다.
-> 5장의 프론트엔드 실행 명령은 프론트 코드가 생긴 뒤를 가정한 **예시**다. 실제 폴더 이름과 스크립트 이름은 프론트 프로젝트를 만들 때 정한다.
+> **상태:** 업무 화면은 계속 mustache를 쓴다. `frontend/`에는 React 화면 틀이 있고 GitHub Pages 배포를 설정했다. SPA 전환 자체는 [설계 결정 기록](../프로젝트/설계-결정-기록.md)에 `선택(팀 논의 필요)`로 남아 있다.
 >
-> 관련 Issue: #93(문서), #94(CORS 도입), #95(프론트 빌드 Docker·CI), #96(전환 후 제거 체크리스트)
+> 관련 Issue: #93(문서), #94(CORS 도입), #95(프론트 CI·배포), #96(전환 후 제거 체크리스트), #122(프론트 골격)
+
+## 실행 요약
+
+PowerShell 기준이며 저장소 루트에서 시작한다. 처음 설치와 자세한 설명은 [5장](#5-실행-방법)을 본다.
+
+**React 화면만 볼 때** (백엔드 없이 열린다)
+
+```powershell
+cd frontend
+```
+
+```powershell
+npm install
+```
+
+```powershell
+npm run dev
+```
+
+터미널의 `Local:` 주소(`http://localhost:5173`)를 연다.
+
+**백엔드(mustache 화면·API)를 실행할 때**
+
+처음이라면 `.env`와 `JWT_SECRET` 설정이 먼저 필요하다([로컬 개발 환경](로컬-개발-환경.md)). 백엔드 테스트에도 `JWT_SECRET`이 필요하다.
+
+```powershell
+docker compose up -d mysql
+```
+
+그다음 IntelliJ에서 `local` 프로필로 앱을 실행하고 `http://localhost:8080`에 접속한다.
+
+| 할 일 | 명령·주소 |
+|---|---|
+| 프론트 검사와 빌드 | `frontend`에서 `npm run lint`, `npm run build` |
+| 빌드 결과 확인 | `frontend`에서 `npm run preview` 후 `/Food-Logistics-Inventory/` 주소 |
+| 백엔드 테스트 | `.\gradlew.bat test` |
+| 백엔드 상태 확인 | `http://localhost:8080/api/health` |
+| 배포 | `main`에 머지하면 CI가 화면을 GitHub Pages에 올린다 |
 
 ## 1. 한눈에 보기
 
@@ -155,11 +192,11 @@ API 호출 함수(요청):
 | 화면 파일 | `templates/` 13개와 `static/css·js` | 프론트 프로젝트로 이전 | #96 |
 | 화면 컨트롤러 | `PageController` + 영역별 6개 | 제거 | #96 |
 | 의존성 | `spring-boot-starter-mustache` | 제거 | #96 |
-| 보안 경로 규칙 | 화면 경로를 인증 없이 허용 | 정적 파일·화면 새로고침 처리 규칙으로 변경 | #95, #66 |
+| 보안 경로 규칙 | 화면 경로를 인증 없이 허용 | 백엔드가 React 파일을 내려주지 않으므로 화면 경로 규칙을 제거 | #96, #66 |
 | CORS | 필요 없음(같은 출처) | 개발 중 필요. 허용 출처는 환경 변수로 받는다 | #94 |
 | 오류 응답 | 화면 주소 실패 시 HTML 오류 페이지 | `/api`는 JSON 그대로. 화면 오류는 프론트가 처리 | #96 |
 | 토큰 처리 | 화면 JS가 헤더에 토큰을 실음 | React API 호출 코드 한 곳에서 부착·재발급 | #66과 협의 |
-| Docker·CI | 백엔드 빌드만 | Node 빌드 단계 추가 | #95 |
+| Docker·CI | 백엔드 빌드만 | CI에 프론트 검사·빌드와 Pages 배포 추가. Docker는 그대로 | #95 |
 | 로컬 개발 | 서버 1개 실행 | 백엔드 + 프론트 개발 서버 | 5장 |
 | 테스트 | 백엔드 테스트 | 프론트 테스트 추가, 화면 오류 페이지 관련 백엔드 테스트 영향 확인 | #96 |
 | 문서 | mustache 기준 | 기술 스택·API 명세·코드 컨벤션 갱신 | #93 |
@@ -183,7 +220,7 @@ docker compose up -d mysql
 
 그다음 IntelliJ에서 `local` 프로필로 앱을 실행하고 `http://localhost:8080`으로 접속한다.
 
-### 5.2 전환 후 개발 실행 (프론트 코드가 생긴 뒤 기준)
+### 5.2 프론트와 백엔드를 함께 실행
 
 터미널은 세 개를 쓴다. 각 단계의 순서를 지킨다.
 
@@ -193,7 +230,7 @@ docker compose up -d mysql
 |---|---|---|
 | JDK 21 | `java -version` | 지금과 같다 |
 | Docker Desktop | `docker version` | 지금과 같다 |
-| Node.js (LTS) | `node -v`, `npm -v` | 새로 필요하다. 설치 후 터미널을 다시 연다. 팀이 같은 버전을 쓰도록 버전은 합의해 고정한다 |
+| Node.js 24 | `node -v`, `npm -v` | 버전은 `frontend/.nvmrc`에 고정했다. 설치 후 터미널을 다시 연다 |
 
 **1단계: MySQL 실행**
 
@@ -203,7 +240,7 @@ docker compose up -d mysql
 
 **2단계: 백엔드 실행**
 
-IntelliJ에서 `local` 프로필로 실행하고, 실행 구성의 **환경 변수**에 화면 출처를 허용한다(CORS 도입 후, #94).
+IntelliJ에서 `local` 프로필로 실행하고, 실행 구성의 **환경 변수**에 화면 출처를 허용한다(#94). `local` 프로필은 값을 넣지 않아도 `http://localhost:5173`을 허용한다.
 
 ```text
 CORS_ALLOWED_ORIGINS=http://localhost:5173
@@ -215,7 +252,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:5173
 http://localhost:8080/api/health
 ```
 
-**3단계: 프론트엔드 개발 서버 실행** (폴더 이름은 `frontend`를 예로 든다)
+**3단계: 프론트엔드 개발 서버 실행**
 
 ```powershell
 cd frontend
@@ -237,13 +274,15 @@ npm run dev
 
 **4단계: 동작 확인**
 
+지금 React 화면은 틀만 있어 메뉴 이동과 화면 표시만 확인한다. 아래는 로그인과 API를 연결한 뒤에 확인한다.
+
 1. 로그인 화면에서 로그인한다.
 2. 브라우저 개발자 도구(F12)의 Network 탭에서 `/api/...` 요청이 200인지 본다.
 3. Console 탭에 `blocked by CORS policy`가 없어야 한다.
 
 **종료**: 프론트·백엔드 터미널에서 `Ctrl + C`, MySQL은 `docker compose stop mysql`.
 
-> 참고: 프론트 개발 서버의 프록시 기능으로 `/api`를 `localhost:8080`에 대신 전달하면 개발 중 CORS 없이도 같은 출처처럼 개발할 수 있다. 이 문서는 CORS 도입(#94)을 기준으로 설명하며, 프록시 병행 여부는 합의 대상이다.
+> 참고: 프론트 개발 서버의 프록시 기능으로 `/api`를 `localhost:8080`에 대신 전달하면 개발 중 CORS 없이도 같은 출처처럼 개발할 수 있다. 이 문서는 CORS 설정(#94)을 기준으로 설명하며, 프록시 병행 여부는 합의 대상이다.
 
 ### 5.3 CORS 값을 넣는 곳
 
@@ -255,7 +294,7 @@ npm run dev
 
 운영에는 기본값을 두지 않는다. 값이 없을 때 임의의 출처를 허용하는 동작이 되어서는 안 된다.
 
-### 5.4 빌드와 Docker 실행
+### 5.4 빌드와 배포
 
 프론트를 빌드하면 배포용 파일이 만들어진다(Vite 기준 `dist/` 폴더).
 
@@ -263,12 +302,14 @@ npm run dev
 npm run build
 ```
 
-배포 방식에 따라 실행 방법이 달라진다(#95에서 결정).
+React 화면은 백엔드 jar나 컨테이너에 넣지 않고 GitHub Pages로 따로 배포한다(#95). 백엔드의 Docker 실행 방법은 그대로다.
 
-| 방식 | 실행 | 포트 | CORS |
-|---|---|---|---|
-| A. 같은 jar에 포함 | `docker compose up --build` 한 번 | 8080 하나 | 운영에서는 필요 없음 |
-| B. 프론트 별도 컨테이너 | 컨테이너가 하나 더 뜸 | 프론트·백엔드 두 개 | 필요 |
+| 대상 | 배포 위치 | 배포 시점 |
+|---|---|---|
+| React 화면 | GitHub Pages | `main`에 머지하면 CI의 `pages` job |
+| 백엔드 API | EC2의 Docker 컨테이너 | [AWS 배포](AWS-배포.md)의 `deploy` job |
+
+화면과 API의 출처가 다르므로 운영에서도 CORS 설정이 필요하다. 설정 방법과 API 연결 전에 할 일은 [React 개발 가이드](React-개발-가이드.md) 7절을 본다.
 
 ### 5.5 테스트 실행
 
@@ -276,11 +317,14 @@ npm run build
 .\gradlew.bat test
 ```
 
-백엔드 테스트는 H2 메모리 DB로 돌아가므로 MySQL이 필요 없다. 프론트 테스트는 프론트 폴더에서 실행한다(스크립트 이름은 프로젝트 생성 시 정한다).
+백엔드 테스트는 H2 메모리 DB로 돌아가므로 MySQL이 필요 없다. 프론트 자동 테스트는 아직 없고, `frontend` 폴더에서 검사와 빌드로 확인한다.
 
 ```powershell
-cd frontend
-npm test
+npm run lint
+```
+
+```powershell
+npm run build
 ```
 
 ### 5.6 문제가 생겼을 때
@@ -292,7 +336,7 @@ npm test
 | 사전 요청(OPTIONS)이 401 | 인증 필터가 CORS보다 먼저 동작한다 | `CorsFilter`가 인증 필터보다 앞에 있는지 확인한다 |
 | `403 CORS_REJECTED` | 허용되지 않은 출처로 호출했다 | 허용 출처 환경 변수를 확인한다 |
 | 환경 변수를 바꿨는데 그대로 | 값은 시작할 때 한 번만 읽는다 | 백엔드를 다시 시작한다 |
-| 같은 jar 배포에서 화면 새로고침 시 404 | 서버가 화면 주소를 모른다 | 화면 주소는 `index.html`로 되돌리는 처리가 필요하다(#95, 일반적인 SPA 배포 동작) |
+| 배포한 화면에서 새로 고침하면 GitHub 404 화면 | `404.html`이 올라가지 않았다 | CI의 `404.html 만들기` 단계를 확인한다(#95) |
 | `401 ACCESS_TOKEN_EXPIRED`가 반복 | 재발급 처리가 없거나 재시도가 루프를 돈다 | 재발급은 실패 시 한 번만 재시도하고, 그래도 실패하면 로그인으로 보낸다 |
 | `npm`을 찾을 수 없음 | Node.js 미설치 또는 터미널을 다시 열지 않았다 | 설치 후 터미널을 닫고 새로 연다 |
 | 5173 포트를 이미 사용 중 | 다른 프로세스가 사용 중이다 | 프론트가 다른 포트로 뜨면 허용 출처도 그 포트로 바꾼다 |
@@ -301,7 +345,7 @@ npm test
 ## 6. 전환 순서 (제안)
 
 1. 팀 합의와 결정 기록: 이 문서와 [설계 결정 기록](../프로젝트/설계-결정-기록.md)의 제안 행을 검토한다. (#93)
-2. 방식 결정: 같은 jar로 서빙할지, 프론트를 따로 배포할지, 프론트 폴더 위치와 Node 버전, UI 라이브러리. (#95)
+2. 방식 결정(완료): GitHub Pages로 따로 배포, 코드는 `frontend/`, Node 24, Tailwind CSS와 daisyUI. (#95)
 3. 프론트 골격: 라우터, API 호출 코드(토큰·재발급), 공통 레이아웃, 로그인 화면.
 4. 백엔드 준비: CORS 설정과 Docker·CI. (#94, #95)
 5. 화면 이전: 각 파트가 자기 영역 화면을 React로 옮긴다. 전환 기간에는 mustache와 함께 둔다.
@@ -311,9 +355,10 @@ npm test
 ## 7. 아직 정해지지 않은 것
 
 - [ ] 전환 여부와 시점(일정 영향: 프론트 통합 테스트 12/28)
-- [ ] 배포 방식: 같은 jar / 프론트 별도
-- [ ] 프론트 기술 구성(제안: 시범 단계는 최소 구성인 Vite + React + JavaScript + React Router. TanStack Query와 UI 라이브러리는 화면이 늘어나 호출 코드가 반복될 때 도입). 수업 교재에는 프론트 내용이 없어 일반적인 구성을 제안한 것이다
-- [ ] 프론트 코드 위치와 Node 버전
+- [x] 배포 방식: GitHub Pages로 별도 배포
+- [x] 프론트 기본 구성: Vite + React + JavaScript + React Router, Tailwind CSS·daisyUI
+- [ ] TanStack Query 도입 여부(API 호출 코드가 반복될 때 검토)
+- [x] 프론트 코드 위치와 Node 버전: `frontend/`, Node 24
 - [ ] 토큰 보관 방식(`sessionStorage` 유지 여부)
 - [ ] 개발 중 프록시 병행 여부
 - [ ] 파트별 화면 이전 담당과 일정

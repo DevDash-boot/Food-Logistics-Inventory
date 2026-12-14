@@ -106,7 +106,7 @@ docs:
 
 - path: docs/가이드/화면-SPA-전환-가이드.md
   title: 화면 SPA(React) 전환 가이드·개념과 변경점, 실행 방법
-  summary: mustache에서 React SPA로 전환하는 제안을 처음 보는 사람도 이해하도록 정리한다. 서버 렌더링과 SPA의 차이, React 용어, 출처·CORS·사전 요청, 토큰 재발급 흐름, 전환 후 달라지는 파일·설정·Docker·CI, 백엔드와 프론트 개발 서버 실행·빌드·테스트 방법, 문제 해결, 용어 사전, 전환 순서를 다룬다
+  summary: 프론트와 백엔드 실행 요약을 맨 앞에 두고, mustache에서 React SPA로 전환하는 제안을 처음 보는 사람도 이해하도록 정리한다. 서버 렌더링과 SPA의 차이, React 용어, 출처·CORS·사전 요청, 토큰 재발급 흐름, 전환 후 달라지는 파일·설정·Docker·CI, 백엔드와 프론트 개발 서버 실행·빌드·테스트 방법, 문제 해결, 용어 사전, 전환 순서를 다룬다
   keywords:
   - SPA 전환
   - React
@@ -299,7 +299,7 @@ docs:
 
 - path: docs/가이드/React-개발-가이드.md
   title: React 개발 가이드·frontend 사용 방법과 주의사항
-  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목을 정리한다
+  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일을 정리한다
   keywords:
   - React
   - frontend
