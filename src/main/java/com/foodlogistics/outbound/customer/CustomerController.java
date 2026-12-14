@@ -3,11 +3,11 @@ package com.foodlogistics.outbound.customer;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.common.web.AllowedSort;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -31,7 +31,7 @@ public class CustomerController {
     public ResponseEntity<ApiResponse<PageResponse<CustomerRes.CustomerDto>>> search(
             @AuthenticationPrincipal JwtPrincipal principal,
             @ParameterObject @ModelAttribute CustomerReq.SearchDto searchDto,
-            @ParameterObject @PageableDefault(size = 20) Pageable pageable) {
+            @ParameterObject @AllowedSort({"name", "code", "id"}) Pageable pageable) {
         PageResponse<CustomerRes.CustomerDto> res = customerService.search(principal.organizationId(), searchDto, pageable);
         return ApiResponse.ok(res);
     }

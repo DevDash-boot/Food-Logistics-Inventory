@@ -1,0 +1,243 @@
+package com.foodlogistics.outbound.customer;
+
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.account.organization.OrganizationStatus;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// 출고처 API의 상태 코드·응답 형식·조직 범위가 API 명세와 맞는지 확인한다. (#8, #14)
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class CustomerControllerTest {
+
+    private static final String BASE = "/api/customers";
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    OrganizationRepository organizationRepository;
+
+    @Autowired
+    CustomerRepository customerRepository;
+
+    private Organization organization;
+
+    @BeforeEach
+    void login() {
+        organization = saveOrganization("출고처 테스트 조직");
+        TestSecurityContextHolder.setAuthentication(loginOf(organization));
+    }
+
+    private Organization saveOrganization(String name) {
+        return organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, name));
+    }
+
+    private static Authentication loginOf(Organization organization) {
+        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "customer-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
+        return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
+    }
+
+    private ResultActions createCustomer(String code, String name, String address) throws Exception {
+        String addressJson = address == null ? "null" : "\"" + address + "\"";
+        return mockMvc.perform(post(BASE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        { "code": "%s", "name": "%s", "address": %s }
+                        """.formatted(code, name, addressJson)));
+    }
+
+    // ---------- 등록 ----------
+
+    @Test
+    void 등록하면_201과_공통_성공_형식으로_응답한다() throws Exception {
+        createCustomer("C001", "가나마트", "서울시 중구")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").isNumber())
+                .andExpect(jsonPath("$.data.code").value("C001"))
+                .andExpect(jsonPath("$.data.name").value("가나마트"))
+                .andExpect(jsonPath("$.data.address").value("서울시 중구"))
+                .andExpect(jsonPath("$.data.active").value(true))
+                .andExpect(jsonPath("$.message").value("성공"))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    void 주소는_선택이라_없어도_등록된다() throws Exception {
+        createCustomer("C002", "다라마트", null)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.address").doesNotExist());
+    }
+
+    @Test
+    void 같은_조직에서_코드가_겹치면_409_CONFLICT() throws Exception {
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+
+        createCustomer("C001", "다른마트", null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
+    @Test
+    void 다른_조직에서는_같은_코드를_쓸_수_있다() throws Exception {
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+        TestSecurityContextHolder.setAuthentication(loginOf(saveOrganization("다른 조직")));
+
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+    }
+
+    @Test
+    void 코드와_이름이_비어_있으면_400_VALIDATION_FAILED와_필드_오류를_준다() throws Exception {
+        mockMvc.perform(post(BASE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "code": "", "name": " " }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("code")))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("name")));
+    }
+
+    @Test
+    void 코드_50자는_통과하고_51자는_400이다() throws Exception {
+        createCustomer("c".repeat(50), "경계값마트", null).andExpect(status().isCreated());
+
+        createCustomer("c".repeat(51), "경계값마트", null)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("code")));
+    }
+
+    @Test
+    void 이름_100자는_통과하고_101자는_400이다() throws Exception {
+        createCustomer("C100", "이".repeat(100), null).andExpect(status().isCreated());
+
+        createCustomer("C101", "이".repeat(101), null)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("name")));
+    }
+
+    // ---------- 검색·목록 ----------
+
+    @Test
+    void 이름이나_코드_일부로_검색하고_공통_페이징_형식으로_응답한다() throws Exception {
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+        createCustomer("D002", "다라슈퍼", null).andExpect(status().isCreated());
+
+        mockMvc.perform(get(BASE).param("keyword", "가나"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].code").value(contains("C001")))
+                .andExpect(jsonPath("$.data.page").value(0))
+                .andExpect(jsonPath("$.data.size").value(20))
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.totalPages").value(1));
+
+        mockMvc.perform(get(BASE).param("keyword", "D00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].name").value(contains("다라슈퍼")));
+    }
+
+    @Test
+    void active로_사용_여부를_걸러낸다() throws Exception {
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+
+        mockMvc.perform(get(BASE).param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mockMvc.perform(get(BASE).param("active", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    @Test
+    void 목록은_같은_조직의_출고처만_보여_준다() throws Exception {
+        createCustomer("C001", "우리조직마트", null).andExpect(status().isCreated());
+        Organization other = saveOrganization("다른 조직");
+        customerRepository.save(Customer.create(other, "X001", "남의마트", null));
+
+        mockMvc.perform(get(BASE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].name").value(contains("우리조직마트")));
+    }
+
+    @Test
+    void active가_true_false가_아니면_400이다() throws Exception {
+        mockMvc.perform(get(BASE).param("active", "maybe"))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ---------- 인증 ----------
+
+    @Test
+    void 로그인하지_않으면_401_UNAUTHORIZED() throws Exception {
+        mockMvc.perform(get(BASE).with(anonymous()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        mockMvc.perform(post(BASE).with(anonymous())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void 인증된_다른_사용자도_조직이_다르면_서로의_출고처를_볼_수_없다() throws Exception {
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+
+        mockMvc.perform(get(BASE).with(authentication(loginOf(saveOrganization("남의 조직")))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    // ---------- 권한 ----------
+
+    private void loginAs(String authority) {
+        JwtPrincipal principal = new JwtPrincipal(2L, organization.getId(), "role-tester",
+                List.of(new SimpleGrantedAuthority(authority)));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+    }
+
+    @Test
+    void 조직_관리자는_출고처를_등록할_수_있다() throws Exception {
+        loginAs("ROLE_ORG_ADMIN");
+
+        createCustomer("C001", "가나마트", null).andExpect(status().isCreated());
+    }
+
+    @Test
+    void 다른_담당_역할은_출고처_등록이_403_FORBIDDEN() throws Exception {
+        loginAs("ROLE_INBOUND_STAFF");
+
+        createCustomer("C001", "가나마트", null)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+}

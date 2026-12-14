@@ -9,9 +9,11 @@
 - 검증 실패는 `400`, 권한 부족은 `403`, 대상 없음은 `404`, 상태·재고 충돌은 `409`를 사용한다.
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
 - 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
-- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면을 React SPA로 전환하는 안은 검토 중이며 확정되면 이 설명을 바꾼다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
-- 로그인(#66)과 권한 검사(#13)가 끝나기 전까지 `SecurityConfig`는 임시로 모든 요청을 허용하고 CSRF를 끈다. 운영 배포 전에 제거한다.
-- 응답·에러 형식(`ApiResponse`·`ErrorResponse`·`PageResponse`)과 공통 에러 코드는 구현되어 있다(#14). 아래 엔드포인트는 기준 설계이며 파트별 Issue에서 구현한다. 현재는 컨트롤러 골격만 있고 구현된 엔드포인트가 없다.
+- Swagger UI의 **Authorize**에 JWT를 넣고 호출한다(`Bearer ` 접두어 제외). 가입(`POST /api/organizations`)·로그인(`POST /api/auth/login`)·`/api/health`는 문서에서 인증 제외로 표시하고, 에러 형식은 각 API의 `default` 응답으로 보인다.
+- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면은 React SPA로 전환하기로 했고, 옮기기 전까지 mustache 화면이 이 방식으로 남는다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
+- `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용하며, 적용 현황은 아래 "역할별 권한"을 따른다.
+- 다른 출처의 화면(React 개발 서버 등)은 환경 변수 `CORS_ALLOWED_ORIGINS`(쉼표 구분)에 적은 출처만 `/api`를 호출할 수 있다(#94). 기본값은 비어 있고(`local` 프로필만 `http://localhost:5173`), 같은 출처 호출은 영향이 없다. 허용 메서드는 `GET`·`POST`·`PATCH`·`DELETE`, 허용 요청 헤더는 `Authorization`·`Content-Type`이며, 화면이 읽을 수 있게 `Authorization`·`Refresh-Token` 응답 헤더를 노출한다. 사전 요청(`OPTIONS`)은 토큰 없이 응답한다.
+- 응답·에러 형식(`ApiResponse`·`ErrorResponse`·`PageResponse`)과 공통 에러 코드는 구현되어 있다(#14). 아래 엔드포인트는 기준 설계이며 파트별 Issue에서 구현한다. 구현이 끝난 API는 "요청·응답 예시"에 상세를 적는다.
 
 ## 기준 응답 형식
 
@@ -47,6 +49,14 @@
 
 - `size`가 최대값을 넘거나 `page`가 음수이면 `400 VALIDATION_FAILED`를 반환한다.
 - 허용하지 않은 `sort` 필드도 `400 VALIDATION_FAILED`를 반환한다.
+- `sort`는 한 번에 하나만 지정할 수 있다. 둘 이상이면 `400 VALIDATION_FAILED`다. 방향을 생략하면 `asc`로 본다.
+- `sort`를 보내지 않으면 API마다 정한 기본 정렬을 따른다.
+- API별 허용 `sort` 필드
+
+| API | 허용 필드 |
+|---|---|
+| `GET /api/outbound-orders` | `requestedDate`, `id` |
+| `GET /api/customers` | `name`, `code`, `id` |
 
 ## 에러 응답 형식
 
@@ -70,19 +80,20 @@
     - 클래스 단위 검증(예: 시작일이 종료일보다 앞서야 함)처럼 특정 필드가 없는 오류는 `field`가 `null`이다
   - `reason`: 해당 필드의 실패 사유. 서버 OS 언어나 요청 `Accept-Language`와 관계없이 한국어로 응답한다(`spring.web.locale: ko_KR` 고정)
 - `500`은 `message`를 고정 문구로 응답하고, 상세 원인은 서버 로그에만 남긴다.
-- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. SPA로 전환하면 화면 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다(제안, #96).
+- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. React로 옮긴 화면의 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다. mustache 에러 화면은 이전을 마치면 제거한다(#96).
 
 ### 공통 에러 코드표
 
 | HTTP | code | 사용 상황 |
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | 필수 값 누락, 형식·범위 오류, 잘못된 페이징·정렬 값 |
-| 400 | `INVALID_REQUEST` | JSON 파싱 실패, 파라미터 타입 불일치, 필수 쿼리 파라미터·헤더 누락, 표에 없는 그 밖의 요청 오류 |
-| 401 | `UNAUTHORIZED` | 로그인이 필요함. access 토큰이 없거나 서명이 틀리거나 형식이 잘못됨 |
-| 401 | `ACCESS_TOKEN_EXPIRED` | access 토큰의 서명은 맞지만 만료됨. 클라이언트가 재발급을 시도하는 신호다 |
+| 400 | `INVALID_REQUEST` | JSON 파싱 실패, 파라미터 타입 불일치(검색 조건 객체 포함), 필수 쿼리 파라미터·헤더 누락, 표에 없는 그 밖의 요청 오류 |
+| 401 | `UNAUTHORIZED` | access 토큰이 없거나 서명·형식이 잘못된 경우, 또는 비활성 계정의 로그인 요청 |
+| 401 | `ACCESS_TOKEN_EXPIRED` | access 토큰의 서명은 맞지만 만료됨. #66 1단계 클라이언트는 다시 로그인한다 |
 | 401 | `LOGIN_FAILED` | 로그인 실패. 로그인 ID가 없거나 비밀번호가 틀린 경우를 같은 응답으로 돌려준다 |
 | 401 | `REFRESH_TOKEN_INVALID` | refresh 토큰이 없거나 만료됐거나 이미 사용·폐기됨. 다시 로그인해야 한다 |
 | 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
+| 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
@@ -119,32 +130,70 @@
 
 ### 사용자·권한
 
-| Method | Path | 설명 |
+#### #66 1단계 구현
+
+1단계 시나리오 테스트를 통과했다. 이 단계의 조직 범위 제한은 관리자 기능인 직원 생성에 적용된다. 직원 역할은 계정 생성 시 부여할 수 있다. 업무 담당 역할별 권한 검사는 #13에서 적용했으며 아래 "역할별 권한" 표를 따른다.
+
+| Method | Path | 접근 조건 | 성공 | `data` 필드 |
+|---|---|---|---|---|
+| POST | `/api/organizations` | 공개 | `201` | `id`, `loginId`, `name`, `organizationId`, `organizationName` |
+| POST | `/api/auth/login` | 공개 | `200` | `id`, `loginId`, `name` |
+| GET | `/api/users/me` | 로그인 | `200` | `id`, `loginId`, `name`, `organizationId`, `organizationName`, `roleCodes` |
+| POST | `/api/users` | `ORG_ADMIN` | `201` | `id`, `loginId`, `name`, `organizationId`, `organizationName`, `roleCodes` |
+
+- **조직 가입**은 조직과 최초 `ORG_ADMIN` 계정을 함께 생성한다. 요청 본문에 `organizationName`, `loginId`, `password`, `name`이 필요하다. 응답의 `id`는 최초 관리자 사용자 ID다.
+- **로그인**은 `loginId`, `password`를 받으며 access 토큰을 응답 헤더 `Authorization: Bearer <access 토큰>`으로 발급한다. 비밀번호와 토큰은 응답 본문에 포함하지 않는다. 등록되지 않은 로그인 ID 또는 잘못된 비밀번호로 요청하면 `401 LOGIN_FAILED`, 비활성 계정은 `401 UNAUTHORIZED`로 응답한다.
+- **내 정보 조회**는 JWT의 사용자 ID로 본인 정보만 반환한다. 요청에서 대상 사용자나 조직을 지정할 수 없다.
+- **직원 생성**은 `loginId`, `password`, `name`, `roleCodes`를 받는다. 직원은 관리자 JWT의 `organizationId`에 해당하는 조직에 생성된다. `loginId`와 `name`은 각각 최대 255자이고 `roleCodes`에는 역할 코드가 하나 이상 있어야 한다. 코드는 `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`다. 일반 직원이 요청하면 `403 FORBIDDEN`이다.
+- 조직 가입과 직원 생성의 비밀번호는 영문 대소문자·숫자로 구성된 4~72자다. 입력 제약 위반은 `400 VALIDATION_FAILED`, JSON 파싱 실패나 정의되지 않은 역할 코드는 `400 INVALID_REQUEST`, 중복 로그인 ID는 `409 CONFLICT`다. 로그인 ID는 조직과 무관하게 유일하다.
+- **JWT 인증**은 서버 세션 없이 처리한다. 인증이 필요한 요청은 `Authorization: Bearer <access 토큰>`을 보낸다. access 토큰은 HS512로 서명하고 만료 기준은 `jwt.access-token-expiration`의 `30m`이다. 클레임은 `sub`(문자열로 표현한 사용자 ID), `iss`, `iat`, `exp`, `loginId`, `organizationId`, `roles`이며 `roles`에는 `ROLE_` 접두사가 붙는다. 보호된 요청에서 토큰이 없거나 형식·서명이 잘못되면 `401 UNAUTHORIZED`, 서명이 맞고 만료됐으면 `401 ACCESS_TOKEN_EXPIRED`다. 인증·인가 실패에는 공통 `ErrorResponse`를 사용한다.
+- **로그아웃**은 클라이언트가 보관한 access 토큰을 삭제하고 이후 요청에서 인증 헤더를 생략하는 방식이다. 이미 발급된 토큰은 만료까지 유효하다. 토큰 만료 후에는 다시 로그인한다.
+
+조직 가입 요청 예시
+
+```json
+{"organizationName":"물류센터 A","loginId":"center-admin","password":"Example1234","name":"조직 관리자"}
+```
+
+직원 생성 요청 예시
+
+```json
+{"loginId":"inbound-worker","password":"Example1234","name":"입고 담당자","roleCodes":["INBOUND_STAFF"]}
+```
+
+직원 생성 및 내 정보 조회 응답의 `data` 예시
+
+```json
+{"id":2,"loginId":"inbound-worker","name":"입고 담당자","organizationId":1,"organizationName":"물류센터 A","roleCodes":["INBOUND_STAFF"]}
+```
+
+#### #66 2단계 계획
+
+| Method | Path | 예정 동작 |
 |---|---|---|
-| POST | `/api/organizations` | 조직 가입과 최초 조직 관리자 생성(인증 제외) |
-| POST | `/api/auth/login` | 로그인하고 access·refresh 토큰을 응답 헤더로 발급(인증 제외) |
-| POST | `/api/auth/refresh` | 본문의 refresh 토큰으로 access 토큰 재발급(인증 제외). 쓴 refresh 토큰은 지우고 새 것으로 교체한다 |
-| POST | `/api/auth/logout` | 본문의 refresh 토큰을 서버에서 삭제한다(인증 제외). 없는 토큰이어도 성공으로 응답한다 |
-| GET | `/api/users/me` | 현재 사용자와 역할 조회 |
-| GET | `/api/users` | 관리자용 사용자 목록(같은 조직만) |
-| POST | `/api/users` | 관리자가 사용자 계정 생성 |
-| PATCH | `/api/users/{id}/status` | 관리자가 사용자 활성·비활성 전환 |
-| PATCH | `/api/users/{id}/roles` | 사용자 역할 변경 |
+| POST | `/api/auth/refresh` | 요청 본문의 refresh 토큰을 검증한 후 access 토큰과 새 refresh 토큰을 발급한다 |
+| POST | `/api/auth/logout` | 요청 본문의 refresh 토큰을 폐기한다. 이미 없는 토큰이어도 성공으로 응답한다 |
+| GET | `/api/users` | 조직 관리자가 같은 조직의 사용자 목록을 조회한다 |
+| PATCH | `/api/users/{id}/status` | 조직 관리자가 같은 조직 사용자의 활성·비활성 상태를 전환한다 |
+| PATCH | `/api/users/{id}/roles` | 조직 관리자가 같은 조직 사용자의 역할을 변경한다 |
 
-소셜 로그인과 이메일 인증은 제공하지 않는다. 내부 인증 방식은 JWT 기반으로 최소한으로 구현하며 세션(쿠키)은 사용하지 않는다. 웹 화면과 이후 핸디 스캐너·모바일 단말이 같은 방식으로 호출한다.
+refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14일이다. 로그인·재발급 응답의 `Refresh-Token` 헤더로 전달하고, 재발급·서버 로그아웃 요청은 본문에 `refreshToken`을 보낸다. 재발급 시 이전 refresh 토큰을 교체하고 현재 역할로 access 토큰을 발급한다. 로그아웃, 비밀번호 변경, 계정 비활성화 시 해당 refresh 토큰을 폐기한다. 사용자 관리 시 마지막 조직 관리자를 보호한다.
 
-- **발급**: 로그인에 성공하면 응답 헤더 `Authorization: Bearer <access 토큰>`과 `Refresh-Token: <refresh 토큰>`으로 돌려주고, 본문에는 사용자 정보(`id`, `loginId`, `name`)만 담는다. 비밀번호와 토큰은 본문에 넣지 않는다. 브라우저 JS가 헤더를 읽을 수 있도록 CORS 설정에서 두 헤더를 노출한다. CORS는 화면과 API의 출처가 다른 SPA 전환 때 도입하며(#94), 같은 출처의 mustache 화면에서는 필요하지 않다.
-- **access 토큰**: JWT(HS512 서명), 기준 만료 30분이다. 클레임은 `sub`(로그인 ID), `iat`, `exp`, `id`(사용자 번호)와 조직·역할 식별에 필요한 값만 담고, 비밀번호·개인정보는 넣지 않는다. 인증이 필요한 `/api` 요청은 `Authorization: Bearer <access 토큰>` 헤더로 보낸다.
-- **refresh 토큰**: 추측할 수 없는 무작위 문자열(UUID)이며 서버 DB(`refresh_token_tb`)에 저장한다. 기준 만료는 14일이고 쿠키로 보내지 않는다. 재발급·로그아웃 요청은 본문 `{"refreshToken": "..."}`으로 보낸다.
-- **재발급**: access 토큰이 만료되면 `401 ACCESS_TOKEN_EXPIRED`를 받고, 클라이언트는 `/api/auth/refresh`로 새 토큰을 받아 요청을 다시 보낸다. 재발급할 때마다 쓴 refresh 토큰을 지우고 새 refresh 토큰을 준다(교체). 새 access 토큰의 역할은 DB의 현재 값을 읽어 만든다. 서명이 틀린 토큰은 만료 여부와 관계없이 `401 UNAUTHORIZED`다.
-- **폐기**: 로그아웃하면 그 refresh 토큰을 지운다. 사용자 비밀번호를 바꾸거나 계정을 비활성화하면 그 사용자의 refresh 토큰을 모두 지운다. 이미 발급된 access 토큰은 만료까지 유효하다. 역할 변경은 refresh 토큰을 지우지 않으며, 다음 재발급부터 새 역할이 반영된다.
-- **요청 처리**: 인증 필터는 잘못된 토큰이어도 요청을 막지 않고 인증 정보만 넣지 않는다. 막는 일은 주소 규칙이 한다. 인증 없이 열리는 주소는 `/api/organizations`, `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, 화면 경로이고, 나머지 `/api/**`는 인증이 필요하다. 서버는 세션을 만들지 않는다(STATELESS).
-- **필터 단계 오류**: 필터에서 발생한 `401`·`403`은 `GlobalExceptionHandler`에 도달하지 않으므로 인증 진입점과 접근 거부 핸들러가 같은 `ErrorResponse` 형식으로 직접 응답한다.
-- 토큰 값은 로그·응답 메시지·문서에 남기지 않는다. 서명 키는 환경 변수로만 주입한다. 화면은 access·refresh 토큰을 `sessionStorage`에 두고 `/api` 호출 때 헤더에 실으며, 화면 경로 자체는 인증 없이 열린다([기술 스택](기술-스택.md)). SPA로 전환하면 토큰 보관 방식을 다시 검토한다(#93).
-- 만료 시간은 설정 값(`app.jwt.*`)이며 위 값은 기준이다.
-- 이 단계에서는 이미 사용한 refresh 토큰의 재사용 탐지와 access 토큰 차단 목록을 구현하지 않는다([기술 스택](기술-스택.md) 확장 과제).
+#### 역할별 권한 (#13)
 
-사용자·역할 변경은 `ORG_ADMIN`만 할 수 있고, 모든 조회·변경은 사용자의 조직 범위로 제한한다. 역할별 권한은 [기능 목록](기능-목록.md) 14장을 따른다.
+원칙: 조회(`GET`)는 로그인한 사용자 전체에게 허용하고(감사 로그는 `ORG_ADMIN`만), 변경은 담당 역할과 `ORG_ADMIN`만 허용한다. 권한이 없으면 `403 FORBIDDEN`, 인증이 없으면 `401`이다. 다른 조직의 데이터는 역할과 관계없이 접근할 수 없다.
+
+| Method | Path | 허용 역할 | 적용 |
+|---|---|---|---|
+| POST | `/api/users` | `ORG_ADMIN` | 적용 |
+| POST | `/api/outbound-orders/**` (등록·취소·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/outbound-orders/**` (수량 수정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/picking-tasks/**` (시작·완료) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
+
+- 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
 
 ### 요청·응답 예시
 
@@ -246,9 +295,11 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 할당 해제(`POST /api/outbound-orders/{id}/release`, #6). 요청 본문은 없다.
 
 - `ALLOCATED` 상태인 할당을 모두 `RELEASED`로 바꾸고, 할당 수량을 가용 수량으로 되돌린다. 출고 요청은 `REQUESTED`가 된다.
-- 해제할 `ALLOCATED` 할당이 없으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 검수 중(`INSPECTING`)인 요청은 실제로 나가는(피킹 수량이 있는) LOT 중 출고 기준에 미달한 것이 있을 때만 해제할 수 있고, 이때는 `PICKED` 할당을 해제한다(#10). 기준을 모두 만족하면 `409 INVALID_STATE`다.
+- 해제할 할당이 없으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 할당 응답과 같은 구조다. 바깥 `status`는 `REQUESTED`, `allocations[].status`는 `RELEASED`다.
 - 해제 뒤에 다시 `allocate`를 호출해 재할당할 수 있다.
+- 할당과 해제는 감사 로그(`OUTBOUND_ALLOCATED`, `OUTBOUND_ALLOCATION_RELEASED`)를 남긴다. 기존 할당 결과를 돌려주는 재호출은 남기지 않는다.
 
 ### 식품 기능 추가분 (제안)
 
@@ -356,10 +407,38 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
 | POST | `/api/customers` | 출고처 등록(#8) |
 | GET | `/api/customers` | 출고처 검색·목록(#8) |
-| GET | `/api/picking-tasks` | 피킹 작업 목록 |
-| POST | `/api/picking-tasks/{id}/complete` | 피킹 완료 |
-| POST | `/api/outbound-orders/{id}/inspection` | 출고 검수 |
-| POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감 |
+| GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9) |
+| POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9) |
+| POST | `/api/picking-tasks/{id}/complete` | 피킹 완료(`IN_PROGRESS`만, 라인별 `quantity`, 부족하면 `shortReason` 필수, #9) |
+| POST | `/api/outbound-orders/{id}/inspection` | 출고 검수(`result`, 불합격이면 `reason` 필수, `201`, #9) |
+| POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감(요청 본문 없음, `200`, #10) |
+
+- 피킹 완료 요청: `{"lines":[{"pickingLineId":1,"quantity":8,"shortReason":"파손 2개"}]}`. `quantity`는 0 이상, 할당 수량 이하다. 할당 수량보다 적은데 `shortReason`이 없거나 범위를 벗어나면 `400 VALIDATION_FAILED`, 대기 중이 아닌 작업의 시작이나 진행 중이 아닌 작업의 완료는 `409 INVALID_STATE`다.
+
+- 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다. 예외로, 검수 중(`INSPECTING`)인 요청에 출고 기준에 미달한 LOT가 있으면 해제할 수 있다.
+- 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
+- 피킹 완료와 출고 검수는 감사 로그(`PICKING_COMPLETED`, `OUTBOUND_INSPECTED`)를 남긴다. 피킹 시작은 남기지 않는다.
+- 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
+- 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
+
+출고 확정(`POST /api/outbound-orders/{id}/confirm`, #10) 응답 `data`:
+
+```json
+{
+  "id": 1,
+  "status": "SHIPPED",
+  "shippedAt": "2026-12-11T15:00:00",
+  "lines": [
+    { "inventoryLotId": 1, "inventoryBalanceId": 1, "quantity": 8 }
+  ]
+}
+```
+
+- 요청이 `INSPECTING`이고 최신 검수가 `PASSED`일 때만 확정한다. `lines[].quantity`는 실출고(피킹) 수량이다. LOT 번호와 위치 코드는 재고(#5) 연동 후 추가한다.
+- 확정 직전에 LOT를 다시 검사한다. 기준일은 오늘과 출고 요청일 중 늦은 날이고, 유통기한까지 남은 일수가 `minShippableDays`보다 적은 LOT가 하나라도 있으면 전체를 거부한다. 피킹 수량이 0인 LOT는 나가지 않으므로 판정하지 않는다. 이때는 할당을 해제하고 다시 할당해야 한다. 해제하면 피킹 작업이 삭제되고, 이전 검수 합격은 불합격 이력(`출고 기준 미달로 할당 해제`)을 남겨 무효가 되며, 요청은 `REQUESTED`로 돌아간다.
+- 할당 수량 전체를 할당 재고에서 차감하고, 미출고 잔량은 가용으로 되돌린다. 거래 이력은 `SHIPMENT`(실출고)와 `RELEASE`(잔량)다. 지금은 임시 구현이라 재고와 이력이 바뀌지 않는다.
+- 에러: 다른 담당 역할 `403 FORBIDDEN`, 없는 요청·다른 조직 `404 NOT_FOUND`, 검수 전·불합격·이미 확정·출고 기준 미달 `409 INVALID_STATE`. 실패하면 상태·재고·이력이 함께 롤백된다.
+- 감사 로그 `OUTBOUND_SHIPPED`를 남긴다.
 
 ### 반품·품질
 
@@ -404,7 +483,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 - `POST /api/outbound-orders/{id}/allocate`는 LOT 가용 수량을 잠근 뒤 할당한다.
 - `POST /api/outbound-orders/{id}/release`는 출고 요청을 잠근 뒤 해제하므로 같은 할당을 두 번 되돌리지 않는다.
-- `POST /api/outbound-orders/{id}/confirm`은 중복 확정을 거부한다.
+- `POST /api/outbound-orders/{id}/confirm`은 출고 요청을 잠근 뒤 확정한다. 동시에 들어온 요청은 하나만 성공하고 나머지는 `409 INVALID_STATE`다.
 - 출고·입고·적치·조정이 실패하면 상태와 수량 변경이 함께 롤백되어야 한다.
 - `POST /api/subscriptions`와 `POST /api/payments/{id}/refund`는 같은 `payment_id`를 한 번만 처리한다.
 - `POST /api/payments/webhook`은 `event_id`로 중복 이벤트를 거부한다.

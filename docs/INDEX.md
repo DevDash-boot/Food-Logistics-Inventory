@@ -86,7 +86,7 @@ docs:
 
 - path: docs/설계/기술-스택.md
   title: 기술 스택·아키텍처와 프로필, 기술 선택 이유
-  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식, 화면 SPA 전환 제안 요약을 정리한다
+  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식, 화면 SPA 전환 요약을 정리한다
   keywords:
   - 기술 스택
   - 아키텍처
@@ -106,7 +106,7 @@ docs:
 
 - path: docs/가이드/화면-SPA-전환-가이드.md
   title: 화면 SPA(React) 전환 가이드·개념과 변경점, 실행 방법
-  summary: mustache에서 React SPA로 전환하는 제안을 처음 보는 사람도 이해하도록 정리한다. 서버 렌더링과 SPA의 차이, React 용어, 출처·CORS·사전 요청, 토큰 재발급 흐름, 전환 후 달라지는 파일·설정·Docker·CI, 백엔드와 프론트 개발 서버 실행·빌드·테스트 방법, 문제 해결, 용어 사전, 전환 순서를 다룬다
+  summary: 프론트와 백엔드 실행 요약을 맨 앞에 두고, mustache에서 React SPA로 전환하는 내용을 처음 보는 사람도 이해하도록 정리한다. 서버 렌더링과 SPA의 차이, React 용어, 출처·CORS·사전 요청, 토큰 재발급 흐름, 전환 후 달라지는 파일·설정·Docker·CI, 백엔드와 프론트 개발 서버 실행·빌드·테스트 방법, 문제 해결, 용어 사전, 전환 순서를 다룬다
   keywords:
   - SPA 전환
   - React
@@ -123,7 +123,7 @@ docs:
 
 - path: docs/프로젝트/설계-결정-기록.md
   title: 설계 결정 기록·결정 근거와 상태, 영향 문서
-  summary: 세션에서 JWT로 바꾼 인증 결정, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면과 SPA 전환 제안, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
+  summary: 세션에서 JWT로 바꾼 인증 결정, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면과 SPA 전환, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
   keywords:
   - 설계 결정
   - 결정 기록
@@ -161,6 +161,7 @@ docs:
   - 패키지 배치
   - PaymentGateway
   - AllocationService
+  - ShipmentService
 
 - path: docs/설계/API-명세.md
   title: API 명세·공통 응답·에러 형식과 엔드포인트 목록
@@ -240,9 +241,54 @@ docs:
   - 배포
   - 산출물
 
+- path: docs/테스트/테스트-전략.md
+  title: 자동 테스트 전략·실행 방법과 폴더별 담당, 필수 확인 항목
+  summary: 전체·영역별 테스트 실행 명령과 CI 실행 시점, 도메인 폴더와 담당 파트, 단위·서비스·API 계약·동시성 테스트의 구분, 기능마다 확인할 항목, 작성 규칙, H2와 가짜 재고 구현의 한계를 정리한다
+  keywords:
+  - 자동 테스트
+  - 테스트 전략
+  - 단위 테스트
+  - 통합 테스트
+  - 동시성 테스트
+  - JUnit
+  - MockMvc
+  - gradlew test
+  - H2
+
+- path: docs/테스트/자동/common.md
+  title: 자동 테스트 common — 공통 응답·예외·페이징
+  summary: 공통 응답과 예외 처리, 401·403 형식, 페이징 검증 테스트 클래스와 실행 명령
+  keywords:
+  - 자동 테스트
+  - common
+
+- path: docs/테스트/자동/outbound.md
+  title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수·확정
+  summary: 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수, 출고 확정 테스트 클래스와 실행 명령, 가짜 재고의 한계
+  keywords:
+  - 자동 테스트
+  - outbound
+  - 피킹
+  - 출고 검수
+  - 출고 확정
+
+- path: docs/테스트/자동/account.md
+  title: 자동 테스트 account — 가입·로그인·사용자
+  summary: 가입, 로그인, 직원 생성 테스트 클래스와 실행 명령
+  keywords:
+  - 자동 테스트
+  - account
+
+- path: docs/테스트/자동/returnquality.md
+  title: 자동 테스트 returnquality — 반품·검수
+  summary: 반품 접수와 검수 테스트 클래스와 실행 명령
+  keywords:
+  - 자동 테스트
+  - returnquality
+
 - path: docs/가이드/트러블슈팅.md
   title: 트러블슈팅 기록 규칙·문제 기록 순서
-  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·ECR 로그인·EC2 폴더 누락 기록을 정리한다
+  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·EC2 폴더 누락 기록을 정리한다
   keywords:
   - 트러블슈팅
   - 오류 기록
@@ -251,11 +297,26 @@ docs:
   - 재발 방지
   - 로그
 
+- path: docs/가이드/React-개발-가이드.md
+  title: React 개발 가이드·frontend 사용 방법과 주의사항
+  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일을 정리한다
+  keywords:
+  - React
+  - frontend
+  - Vite
+  - React Router
+  - npm
+  - CORS
+  - 주의사항
+
 - path: docs/가이드/로컬-개발-환경.md
   title: 로컬 개발 환경·Docker MySQL과 앱 실행 방법
-  summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 자주 막히는 상황을 정리한다
+  summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 프론트엔드(React) 개발 서버 실행과 Node 버전, 자주 막히는 상황을 정리한다
   keywords:
   - 로컬 실행
+  - React
+  - Node.js
+  - npm run dev
   - 개발 환경
   - Docker
   - docker compose
@@ -265,6 +326,19 @@ docs:
   - 3307
   - local 프로필
   - Swagger UI
+
+- path: docs/가이드/Flyway-마이그레이션.md
+  title: Flyway 마이그레이션 사용 방법·DB 스키마 변경 절차
+  summary: 프로필별 Flyway와 ddl-auto 동작, 마이그레이션 파일 위치와 이름 규칙, 파일을 추가해야 하는 변경, 작업 순서, 적용한 파일 수정 금지, 기존 DB baseline 처리, 자주 막히는 상황을 정리한다
+  keywords:
+  - Flyway
+  - 마이그레이션
+  - DB 스키마
+  - ddl-auto
+  - validate
+  - baseline
+  - checksum
+  - V1__init.sql
 
 - path: docs/가이드/AWS-배포.md
   title: AWS 배포·GitHub Actions CI/CD와 ECR·EC2 배포, 롤백 절차
@@ -301,7 +375,7 @@ docs:
   - assistant
   - 선택 기능
 
-- path: docs/수동-테스트/A-입고-사용자.md
+- path: docs/테스트/수동/A-입고-사용자.md
   title: 파트 A 수동 테스트 — 입고·사용자
   summary: 사용자 계정·로그인, 입고 검수·확정, 격리·반송, 적치를 직접 실행해 결과를 기록하는 표
   keywords:
@@ -310,7 +384,7 @@ docs:
   - 적치
   - 로그인
 
-- path: docs/수동-테스트/B-재고-창고.md
+- path: docs/테스트/수동/B-재고-창고.md
   title: 파트 B 수동 테스트 — 재고·창고
   summary: 상품·위치 규칙, LOT·유통기한 재고, 실사·조정, 위치 이동을 직접 실행해 결과를 기록하는 표
   keywords:
@@ -319,7 +393,7 @@ docs:
   - 실사
   - LOT
 
-- path: docs/수동-테스트/C-출고-공통.md
+- path: docs/테스트/수동/C-출고-공통.md
   title: 파트 C 수동 테스트 — 출고·공통
   summary: FEFO 할당, 출고 요청·피킹·확정, 공통 응답·페이징, Swagger, 권한, 배포 확인 결과를 기록하는 표
   keywords:
@@ -328,7 +402,7 @@ docs:
   - FEFO
   - Swagger
 
-- path: docs/수동-테스트/D-반품-구독-감사.md
+- path: docs/테스트/수동/D-반품-구독-감사.md
   title: 파트 D 수동 테스트 — 반품·구독·감사
   summary: 반품 접수·검수·재입고·폐기, 감사 로그, 구독 결제·해지·환불을 직접 실행해 결과를 기록하는 표
   keywords:
@@ -337,7 +411,7 @@ docs:
   - 구독
   - 감사 로그
 
-- path: docs/수동-테스트/통합-흐름.md
+- path: docs/테스트/수동/통합-흐름.md
   title: 통합 수동 테스트 — 입고에서 반품까지 흐름과 불변식
   summary: 입고→재고→출고→반품 전체 흐름과 핵심 불변식, 구독·권한·조직 격리를 확인하는 표
   keywords:

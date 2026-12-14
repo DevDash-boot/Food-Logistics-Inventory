@@ -9,3 +9,5 @@ docs
 .env
 *.log
 *.generated.md
+frontend/node_modules
+frontend/dist

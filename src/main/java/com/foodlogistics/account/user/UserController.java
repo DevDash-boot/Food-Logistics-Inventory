@@ -2,6 +2,7 @@ package com.foodlogistics.account.user;
 
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,11 +20,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
     private final UserService userService;
 
+    @SecurityRequirements
     @PostMapping("/api/organizations")
     public ResponseEntity<ApiResponse<UserRes.SignupDto>> signup(@Valid @RequestBody UserReq.SignupDto reqDto){
         return ApiResponse.created(userService.signup(reqDto));
     }
 
+    @SecurityRequirements
     @PostMapping("/api/auth/login")
     public ResponseEntity<ApiResponse<UserRes.SigninDto>> signin(@Valid @RequestBody UserReq.SigninDto reqDto , HttpServletResponse res) {
         UserRes.SigninResult result = userService.signin(reqDto);

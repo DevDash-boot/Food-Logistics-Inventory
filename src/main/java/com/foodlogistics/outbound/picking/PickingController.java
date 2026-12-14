@@ -1,0 +1,52 @@
+package com.foodlogistics.outbound.picking;
+
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.common.response.ApiResponse;
+import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.common.web.AllowedSort;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+
+@RestController
+@RequiredArgsConstructor
+public class PickingController {
+    private final PickingService pickingService;
+
+    // 피킹 작업 목록
+    @GetMapping("/api/picking-tasks")
+    public ResponseEntity<ApiResponse<PageResponse<PickingRes.PickingTaskDto>>> search(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) PickingStatus status,
+            @RequestParam(required = false) Long outboundOrderId,
+            @ParameterObject @AllowedSort({"id"}) Pageable pageable) {
+        PageResponse<PickingRes.PickingTaskDto> res = pickingService
+                .search(principal.organizationId(), status, outboundOrderId, pageable);
+        return ApiResponse.ok(res);
+    }
+
+    // 피킹 시작
+    @PostMapping("/api/picking-tasks/{id}/start")
+    public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> start(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        PickingRes.PickingTaskDto res = pickingService.start(principal.organizationId(), principal.userId(), id);
+        return ApiResponse.ok(res);
+    }
+
+    // 피킹 완료
+    @PostMapping("/api/picking-tasks/{id}/complete")
+    public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> complete(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody PickingReq.CompleteDto completeDto) {
+        PickingRes.PickingTaskDto res = pickingService
+                .complete(principal.organizationId(), principal.userId(), id, completeDto);
+        return ApiResponse.ok(res);
+    }
+}
