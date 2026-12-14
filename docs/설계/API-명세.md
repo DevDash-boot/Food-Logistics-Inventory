@@ -293,7 +293,8 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 할당 해제(`POST /api/outbound-orders/{id}/release`, #6). 요청 본문은 없다.
 
 - `ALLOCATED` 상태인 할당을 모두 `RELEASED`로 바꾸고, 할당 수량을 가용 수량으로 되돌린다. 출고 요청은 `REQUESTED`가 된다.
-- 해제할 `ALLOCATED` 할당이 없으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 검수 중(`INSPECTING`)인 요청은 실제로 나가는(피킹 수량이 있는) LOT 중 출고 기준에 미달한 것이 있을 때만 해제할 수 있고, 이때는 `PICKED` 할당을 해제한다(#10). 기준을 모두 만족하면 `409 INVALID_STATE`다.
+- 해제할 할당이 없으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 할당 응답과 같은 구조다. 바깥 `status`는 `REQUESTED`, `allocations[].status`는 `RELEASED`다.
 - 해제 뒤에 다시 `allocate`를 호출해 재할당할 수 있다.
 - 할당과 해제는 감사 로그(`OUTBOUND_ALLOCATED`, `OUTBOUND_ALLOCATION_RELEASED`)를 남긴다. 기존 할당 결과를 돌려주는 재호출은 남기지 않는다.
@@ -408,15 +409,34 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9) |
 | POST | `/api/picking-tasks/{id}/complete` | 피킹 완료(`IN_PROGRESS`만, 라인별 `quantity`, 부족하면 `shortReason` 필수, #9) |
 | POST | `/api/outbound-orders/{id}/inspection` | 출고 검수(`result`, 불합격이면 `reason` 필수, `201`, #9) |
-| POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감 |
+| POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감(요청 본문 없음, `200`, #10) |
 
 - 피킹 완료 요청: `{"lines":[{"pickingLineId":1,"quantity":8,"shortReason":"파손 2개"}]}`. `quantity`는 0 이상, 할당 수량 이하다. 할당 수량보다 적은데 `shortReason`이 없거나 범위를 벗어나면 `400 VALIDATION_FAILED`, 대기 중이 아닌 작업의 시작이나 진행 중이 아닌 작업의 완료는 `409 INVALID_STATE`다.
 
-- 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다.
+- 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다. 예외로, 검수 중(`INSPECTING`)인 요청에 출고 기준에 미달한 LOT가 있으면 해제할 수 있다.
 - 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
 - 피킹 완료와 출고 검수는 감사 로그(`PICKING_COMPLETED`, `OUTBOUND_INSPECTED`)를 남긴다. 피킹 시작은 남기지 않는다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
 - 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
+
+출고 확정(`POST /api/outbound-orders/{id}/confirm`, #10) 응답 `data`:
+
+```json
+{
+  "id": 1,
+  "status": "SHIPPED",
+  "shippedAt": "2026-12-11T15:00:00",
+  "lines": [
+    { "inventoryLotId": 1, "inventoryBalanceId": 1, "quantity": 8 }
+  ]
+}
+```
+
+- 요청이 `INSPECTING`이고 최신 검수가 `PASSED`일 때만 확정한다. `lines[].quantity`는 실출고(피킹) 수량이다. LOT 번호와 위치 코드는 재고(#5) 연동 후 추가한다.
+- 확정 직전에 LOT를 다시 검사한다. 기준일은 오늘과 출고 요청일 중 늦은 날이고, 유통기한까지 남은 일수가 `minShippableDays`보다 적은 LOT가 하나라도 있으면 전체를 거부한다. 피킹 수량이 0인 LOT는 나가지 않으므로 판정하지 않는다. 이때는 할당을 해제하고 다시 할당해야 한다. 해제하면 피킹 작업이 삭제되고, 이전 검수 합격은 불합격 이력(`출고 기준 미달로 할당 해제`)을 남겨 무효가 되며, 요청은 `REQUESTED`로 돌아간다.
+- 할당 수량 전체를 할당 재고에서 차감하고, 미출고 잔량은 가용으로 되돌린다. 거래 이력은 `SHIPMENT`(실출고)와 `RELEASE`(잔량)다. 지금은 임시 구현이라 재고와 이력이 바뀌지 않는다.
+- 에러: 다른 담당 역할 `403 FORBIDDEN`, 없는 요청·다른 조직 `404 NOT_FOUND`, 검수 전·불합격·이미 확정·출고 기준 미달 `409 INVALID_STATE`. 실패하면 상태·재고·이력이 함께 롤백된다.
+- 감사 로그 `OUTBOUND_SHIPPED`를 남긴다.
 
 ### 반품·품질
 
@@ -461,7 +481,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 - `POST /api/outbound-orders/{id}/allocate`는 LOT 가용 수량을 잠근 뒤 할당한다.
 - `POST /api/outbound-orders/{id}/release`는 출고 요청을 잠근 뒤 해제하므로 같은 할당을 두 번 되돌리지 않는다.
-- `POST /api/outbound-orders/{id}/confirm`은 중복 확정을 거부한다.
+- `POST /api/outbound-orders/{id}/confirm`은 출고 요청을 잠근 뒤 확정한다. 동시에 들어온 요청은 하나만 성공하고 나머지는 `409 INVALID_STATE`다.
 - 출고·입고·적치·조정이 실패하면 상태와 수량 변경이 함께 롤백되어야 한다.
 - `POST /api/subscriptions`와 `POST /api/payments/{id}/refund`는 같은 `payment_id`를 한 번만 처리한다.
 - `POST /api/payments/webhook`은 `event_id`로 중복 이벤트를 거부한다.

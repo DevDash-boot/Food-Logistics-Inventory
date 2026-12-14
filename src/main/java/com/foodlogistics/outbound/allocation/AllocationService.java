@@ -6,7 +6,10 @@ import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 import com.foodlogistics.outbound.picking.PickingService;
+import com.foodlogistics.outbound.shipment.ShippabilityChecker;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -30,6 +33,8 @@ public class AllocationService {
     private final Clock outboundClock;
     private final FefoAllocator fefoAllocator = new FefoAllocator();
     private final PickingService pickingService;
+    private final ShippingInspectionService shippingInspectionService;
+    private final ShippabilityChecker shippabilityChecker;
     private final ApplicationEventPublisher eventPublisher;
 
     // 할당 실행: 유통기한이 빠른 LOT부터 할당한다. (FEFO)
@@ -86,15 +91,27 @@ public class AllocationService {
         // 1. 출고 요청을 조직 범위에서 잠그고 조회
         OutboundOrder outboundOrder = outboundOrderRepository.findForUpdate(outboundOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
-        // 2. ALLOCATED 할당을 잠그고 조회
-        List<Allocation> existing = allocationRepository.findForUpdateByOutboundOrderIdAndAllocationStatus(outboundOrderId, AllocationStatus.ALLOCATED);
+        // 2. 해제할 할당을 잠그고 조회 (검수 중이면 피킹을 마친 할당)
+        boolean inspecting = outboundOrder.getStatus() == OutboundStatus.INSPECTING;
+        List<Allocation> existing = allocationRepository.findForUpdateByOutboundOrderIdAndAllocationStatus(
+                outboundOrderId, inspecting ? AllocationStatus.PICKED : AllocationStatus.ALLOCATED);
         if (existing.isEmpty()) {
             throw new ApiException(ErrorCode.INVALID_STATE, "해제할 할당이 없습니다");
         }
-        // 시작하지 않은 피킹 작업 삭제 (재고를 되돌리기 전에 검사)
-        pickingService.removeNotStarted(outboundOrder);
-        // 3. inventoryBalanceId 오름차순으로 재고를 되돌리고 RELEASED로 변경 (데드락 방지)
+        // 3. inventoryBalanceId 오름차순으로 처리 (데드락 방지)
         List<Allocation> allocations = existing.stream().sorted(Comparator.comparing(Allocation::getInventoryBalanceId)).toList();
+        // 피킹 작업 정리 (재고를 되돌리기 전에 검사)
+        if (inspecting) {
+            // 검수 중 해제는 확정할 수 없는 요청(출고 기준 미달 LOT)만 허용한다
+            if (shippabilityChecker.allShippable(organizationId, outboundOrder, pickingService.getLines(outboundOrder))) {
+                throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 출고 요청은 출고 기준에 미달한 LOT가 있을 때만 해제할 수 있습니다.");
+            }
+            pickingService.removeCompleted(outboundOrder);
+            shippingInspectionService.invalidatePassed(outboundOrder);
+        } else {
+            pickingService.removeNotStarted(outboundOrder);
+        }
+        // 재고를 되돌리고 RELEASED로 변경
         for (Allocation allocation : allocations) {
             allocationStockPort.release(organizationId, userId, allocation.getInventoryBalanceId(), allocation.getQuantity());
             allocation.release();
