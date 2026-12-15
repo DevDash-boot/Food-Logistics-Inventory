@@ -1,4 +1,72 @@
+/* 공통 스타일. 색·간격은 아래 변수로만 쓰고, 화면 CSS에서 값을 직접 쓰지 않는다. */
+:root {
+  --color-text: #1f2933;
+  --color-muted: #616e7c;
+  --color-primary: #1d4ed8;
+  --color-error: #b42318;
+  --color-border: #cbd2d9;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+}
+
 body {
   margin: 0;
   font-family: system-ui, sans-serif;
+  color: var(--color-text);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+main {
+  padding: var(--space-4);
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.auth-card {
+  max-width: 360px;
+  margin: var(--space-4) auto;
+}
+
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.auth-card input {
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.form-error {
+  margin: 0;
+  color: var(--color-error);
+}
+
+.profile {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-3);
+}
+
+.profile dt {
+  color: var(--color-muted);
+}
+
+.profile dd {
+  margin: 0;
 }
