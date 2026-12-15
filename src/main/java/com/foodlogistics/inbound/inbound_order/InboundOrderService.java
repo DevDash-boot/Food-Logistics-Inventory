@@ -8,10 +8,10 @@ import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.InventoryLot;
 import com.foodlogistics.inventory.domain.InventoryLotRepository;
 import com.foodlogistics.inventory.domain.product.Product;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
 import com.foodlogistics.inventory.domain.supplier.SupplierRepository;
-import com.foodlogistics.inventory.domain.supplier.SupplierStatus;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,7 +45,7 @@ public class InboundOrderService {
         Supplier supplier = supplierRepository.findByIdAndOrganizationId(orderReq.supplierId() , orgId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
-        if(supplier.getStatus() != SupplierStatus.ACTIVE) throw new ApiException(ErrorCode. INVALID_STATE , "이 거래처는 거래중단 상태입니다");
+        if(supplier.getStatus() != InventoryStatus.ACTIVE) throw new ApiException(ErrorCode. INVALID_STATE , "이 거래처는 거래중단 상태입니다");
 
         List<Long> productIds = orderReq.inboundLines().stream()
                 .map(InboundOrderReq.LineReq::productId).distinct().toList();
@@ -54,7 +54,7 @@ public class InboundOrderService {
 
         if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND, "등록되어있지 않은 상품이 존재합니다");
 
-        if(products.stream().anyMatch(p -> !p.isActive())) throw new ApiException(ErrorCode.INVALID_STATE);
+        if(products.stream().anyMatch(p -> p.getStatus() != InventoryStatus.ACTIVE)) throw new ApiException(ErrorCode.INVALID_STATE);
 
         // 상품들을 map으로 변환. --> for문으로 id로 상품 하나씩 꺼낼필요없이 바로 쓰려고
         Map<Long , Product> productMap = products.stream()
