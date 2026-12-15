@@ -133,6 +133,10 @@ public class SecurityConfig {
                                 .hasAnyRole("QUALITY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/audit-logs")
                                 .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/subscriptions")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/payments/webhook")
+                                .permitAll()
 
                                 .requestMatchers(HttpMethod.PATCH, "/api/warehouses/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
