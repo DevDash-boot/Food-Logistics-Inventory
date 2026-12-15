@@ -1,9 +1,10 @@
 package com.foodlogistics.inventory.domain.product.dto;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.category.ProductCategory;
 import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import com.foodlogistics.inventory.domain.product.Product;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 
 public class ProductResponse {
 
@@ -12,7 +13,7 @@ public class ProductResponse {
             String sku,
             String name,
             StorageType storageType,
-            boolean active,
+            InventoryStatus status,
             ProductCategoryGroup categoryGroup,
             Long categoryId,
             String categoryName
@@ -25,7 +26,7 @@ public class ProductResponse {
                     product.getSku(),
                     product.getName(),
                     product.getStorageType(),
-                    product.isActive(),
+                    product.getStatus(),
                     product.getCategoryGroup(),
                     category == null ? null : category.getId(),
                     category == null ? null : category.getName()
@@ -38,7 +39,7 @@ public class ProductResponse {
             String sku,
             String name,
             StorageType storageType,
-            boolean active,
+            InventoryStatus status,
             ProductCategoryGroup categoryGroup,
             Long categoryId,
             String categoryName
@@ -51,7 +52,7 @@ public class ProductResponse {
                     product.getSku(),
                     product.getName(),
                     product.getStorageType(),
-                    product.isActive(),
+                    product.getStatus(),
                     product.getCategoryGroup(),
                     category == null ? null : category.getId(),
                     category == null ? null : category.getName()
@@ -63,7 +64,7 @@ public class ProductResponse {
             String sku,
             String name,
             StorageType storageType,
-            boolean active,
+            InventoryStatus status,
             ProductCategoryGroup categoryGroup,
             Long categoryId,
             String categoryName
@@ -75,7 +76,7 @@ public class ProductResponse {
                     product.getSku(),
                     product.getName(),
                     product.getStorageType(),
-                    product.isActive(),
+                    product.getStatus(),
                     product.getCategoryGroup(),
                     category == null ? null : category.getId(),
                     category == null ? null : category.getName()

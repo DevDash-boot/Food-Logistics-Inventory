@@ -59,4 +59,13 @@ public class ProductController {
 
         return ApiResponse.ok(response);
     }
+
+    @DeleteMapping("/api/products/{id}")
+    public ResponseEntity<Void> deleteProduct(
+            @PathVariable("id") Long id,
+            @AuthenticationPrincipal JwtPrincipal principal
+    ) {
+        productService.deleteProduct(id, principal.organizationId());
+        return ResponseEntity.noContent().build();
+    }
 }

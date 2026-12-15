@@ -1,10 +1,11 @@
-package com.foodlogistics.inventory.domain.StorageLocation;
+package com.foodlogistics.inventory.domain.storageLocation;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
-import com.foodlogistics.inventory.domain.StorageLocation.dto.StorageLocationRequest;
-import com.foodlogistics.inventory.domain.StorageLocation.dto.StorageLocationResponse;
+import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationRequest;
+import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationResponse;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import com.foodlogistics.inventory.domain.warehouse.WarehouseRepository;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
+
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -20,9 +23,12 @@ public class StorageLocationService {
     private final StorageLocalRepository storageLocalRepository;
     private final WarehouseRepository warehouseRepository;
 
-    private Warehouse findWarehouseAndOrganizationById(Long warehouseId, Long organizationId) {
-        return warehouseRepository.findByIdAndOrganizationId(warehouseId, organizationId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    private Warehouse requireVisibleWarehouse(Optional<Warehouse> result) {
+        Warehouse warehouse = result.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (warehouse.getStatus() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+        return warehouse;
     }
 
     @Transactional
@@ -31,7 +37,7 @@ public class StorageLocationService {
             long warehouseId,
             StorageLocationRequest.AddStorageLocation addStorageLocation
     ) {
-        Warehouse warehouse = findWarehouseAndOrganizationById(warehouseId, organizationId);
+        Warehouse warehouse = requireVisibleWarehouse(warehouseRepository.findForUpdateByIdAndOrganizationId(warehouseId, organizationId));
 
         String code = addStorageLocation.code().strip();
 
@@ -46,9 +52,9 @@ public class StorageLocationService {
     public PageResponse<StorageLocationResponse.ListItem> getStorageLocation (
             Long organizationId, Long warehouseId, Pageable pageable
     ) {
-        Warehouse warehouse = findWarehouseAndOrganizationById(warehouseId, organizationId);
+        Warehouse warehouse = requireVisibleWarehouse(warehouseRepository.findByIdAndOrganizationId(warehouseId, organizationId));
 
-        Page<StorageLocationResponse.ListItem> locations = storageLocalRepository.findByWarehouseId(warehouseId, pageable)
+        Page<StorageLocationResponse.ListItem> locations = storageLocalRepository.findByWarehouseIdAndStatusNot(warehouseId, InventoryStatus.DELETED, pageable)
                 .map(location -> StorageLocationResponse.ListItem.from(location, warehouse.getId()));
 
         return PageResponse.from(locations);
@@ -61,10 +67,9 @@ public class StorageLocationService {
             Long locationid,
             StorageLocationRequest.UpdateStorageLocation updateStorageLocation
     ) {
-        findWarehouseAndOrganizationById(warehouseId, organizationId);
+        requireVisibleWarehouse(warehouseRepository.findForUpdateByIdAndOrganizationId(warehouseId, organizationId));
 
-        StorageLocation location = storageLocalRepository.findByIdAndWarehouseId(locationid, warehouseId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        StorageLocation location = findVisibleLocationForUpdate(locationid, warehouseId);
 
         if (updateStorageLocation.code() != null) {
             String code = updateStorageLocation.code().strip();
@@ -93,5 +98,20 @@ public class StorageLocationService {
         return location;
     }
 
+    @Transactional
+    public void deleteStorageLocation(Long organizationId, Long warehouseId, Long locationId) {
+        requireVisibleWarehouse(warehouseRepository.findForUpdateByIdAndOrganizationId(warehouseId, organizationId));
+        StorageLocation location = findVisibleLocationForUpdate(locationId, warehouseId);
+        location.changeStatus(InventoryStatus.DELETED);
+    }
 
+    private StorageLocation findVisibleLocationForUpdate(Long locationId, Long warehouseId) {
+        StorageLocation location = storageLocalRepository.findForUpdateByIdAndWarehouseId(locationId, warehouseId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if (location.getStatus() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+        return location;
+    }
 }
