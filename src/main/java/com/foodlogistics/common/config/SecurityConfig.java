@@ -116,7 +116,8 @@ public class SecurityConfig {
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/product-categories/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
-                                .requestMatchers(HttpMethod.DELETE, "/api/product-categories/{id}")
+                                .requestMatchers(HttpMethod.DELETE, "/api/product-categories/{id}", "/api/suppliers/{id}",
+                                        "/api/products/{id}", "/api/warehouses/{id}", "/api/storage-locations/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
 
                                 .requestMatchers(HttpMethod.POST , "/api/users")

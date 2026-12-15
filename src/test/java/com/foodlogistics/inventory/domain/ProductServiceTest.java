@@ -4,7 +4,7 @@ import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.category.ProductCategory;
 import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import com.foodlogistics.inventory.domain.category.ProductCategoryRepository;
@@ -19,9 +19,7 @@ import org.mockito.ArgumentCaptor;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
@@ -154,35 +152,35 @@ class ProductServiceTest {
 
     @Test
     void 사용_중지만_요청하면_상품명이_유지된다() {
-        Product product = Product.builder().name("요거트").active(true).build();
-        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+        Product product = Product.builder().name("요거트").status(InventoryStatus.ACTIVE).build();
+        when(productRepository.findForUpdateByIdAndOrganizationId(42L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(
-                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, false, null, null));
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, InventoryStatus.INACTIVE, null, null));
 
         assertEquals("요거트", product.getName());
-        assertFalse(product.isActive());
+        assertEquals(InventoryStatus.INACTIVE, product.getStatus());
         assertEquals("요거트", response.name());
-        assertFalse(response.active());
+        assertEquals(InventoryStatus.INACTIVE, response.status());
     }
 
     @Test
     void 상품명만_요청하면_공백을_제거하고_사용_상태를_유지한다() {
         ProductCategory category = ProductCategory.builder()
                 .categoryGroup(ProductCategoryGroup.DAIRY).name("요거트류").build();
-        Product product = Product.builder().name("요거트").active(true)
+        Product product = Product.builder().name("요거트").status(InventoryStatus.ACTIVE)
                 .categoryGroup(ProductCategoryGroup.DAIRY).category(category).build();
-        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+        when(productRepository.findForUpdateByIdAndOrganizationId(42L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(
                 42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(" 새 요거트 ", null, null, null));
 
         assertEquals("새 요거트", product.getName());
-        assertTrue(product.isActive());
+        assertEquals(InventoryStatus.ACTIVE, product.getStatus());
         assertEquals("새 요거트", response.name());
-        assertTrue(response.active());
+        assertEquals(InventoryStatus.ACTIVE, response.status());
         assertSame(category, product.getCategory());
         assertEquals(ProductCategoryGroup.DAIRY, response.categoryGroup());
         assertEquals("요거트류", response.categoryName());
@@ -191,12 +189,12 @@ class ProductServiceTest {
 
     @Test
     void 현재_조직에서_상품을_찾지_못하면_수정할_수_없다() {
-        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+        when(productRepository.findForUpdateByIdAndOrganizationId(42L, ORGANIZATION_ID))
                 .thenReturn(Optional.empty());
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> productService.updateProduct(
-                        42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, false, null, null)));
+                        42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, InventoryStatus.INACTIVE, null, null)));
 
         assertEquals(ErrorCode.NOT_FOUND, exception.getErrorCode());
     }
@@ -208,7 +206,7 @@ class ProductServiceTest {
         when(category.getCategoryGroup()).thenReturn(ProductCategoryGroup.SEAFOOD);
         when(category.getId()).thenReturn(12L);
         when(category.getName()).thenReturn("생선");
-        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+        when(productRepository.findForUpdateByIdAndOrganizationId(42L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(product));
         when(categoryRepository.findByIdAndOrganizationId(12L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(category));
@@ -228,7 +226,7 @@ class ProductServiceTest {
                 .categoryGroup(ProductCategoryGroup.DAIRY).name("요거트류").build();
         Product product = Product.builder()
                 .categoryGroup(ProductCategoryGroup.DAIRY).category(category).build();
-        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+        when(productRepository.findForUpdateByIdAndOrganizationId(42L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(42L, ORGANIZATION_ID,
@@ -239,5 +237,39 @@ class ProductServiceTest {
         assertNull(response.categoryId());
         assertNull(response.categoryName());
         verifyNoInteractions(categoryRepository);
+    }
+
+    @Test
+    void deletesProductAndPreventsReactivation() {
+        Product product = Product.builder().status(InventoryStatus.ACTIVE).build();
+        when(productRepository.findForUpdateByIdAndOrganizationId(42L, ORGANIZATION_ID))
+                .thenReturn(Optional.of(product));
+        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+                .thenReturn(Optional.of(product));
+
+        productService.deleteProduct(42L, ORGANIZATION_ID);
+
+        assertEquals(InventoryStatus.DELETED, product.getStatus());
+        assertEquals(ErrorCode.NOT_FOUND, assertThrows(ApiException.class,
+                () -> productService.updateProduct(42L, ORGANIZATION_ID,
+                        new ProductRequest.UpdateProduct(null, InventoryStatus.ACTIVE, null, null))).getErrorCode());
+        assertEquals(ErrorCode.NOT_FOUND, assertThrows(ApiException.class,
+                () -> productService.getProductDetail(42L, ORGANIZATION_ID)).getErrorCode());
+        assertEquals(InventoryStatus.DELETED, product.getStatus());
+    }
+
+    @Test
+    void rejectsDeletedStatusInProductPatchBeforeChangingName() {
+        Product product = Product.builder().name("Original").status(InventoryStatus.ACTIVE).build();
+        when(productRepository.findForUpdateByIdAndOrganizationId(42L, ORGANIZATION_ID))
+                .thenReturn(Optional.of(product));
+
+        ApiException exception = assertThrows(ApiException.class, () -> productService.updateProduct(
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(
+                        "Changed", InventoryStatus.DELETED, null, null)));
+
+        assertEquals(ErrorCode.INVALID_REQUEST, exception.getErrorCode());
+        assertEquals("Original", product.getName());
+        assertEquals(InventoryStatus.ACTIVE, product.getStatus());
     }
 }

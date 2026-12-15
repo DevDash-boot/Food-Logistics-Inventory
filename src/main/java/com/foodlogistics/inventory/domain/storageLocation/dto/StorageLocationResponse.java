@@ -1,7 +1,7 @@
-package com.foodlogistics.inventory.domain.StorageLocation.dto;
+package com.foodlogistics.inventory.domain.storageLocation.dto;
 
-import com.foodlogistics.inventory.domain.StorageLocation.StorageLocation;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 
 public class StorageLocationResponse {
 

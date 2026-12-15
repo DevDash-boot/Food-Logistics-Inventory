@@ -350,10 +350,10 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | POST | `/api/products` | 상품 등록 및 카테고리 지정 |
 | GET | `/api/products` | 상품 목록 |
 | GET | `/api/products/{id}` | 상품 상세 |
-| PATCH | `/api/products/{id}` | 상품 이름·사용 여부·카테고리 수정 |
+| PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리 수정 |
 | POST | `/api/warehouses` | 물류센터 등록 |
 | GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 20건 |
-| PATCH | `/api/warehouses/{id}` | 창고 이름 수정 (`{"name":"새 창고명"}`) |
+| PATCH | `/api/warehouses/{id}` | 창고 이름·상태 수정 (`{"name":"새 창고명"}`) |
 | GET | `/api/warehouses/{id}/locations` | 보관 위치 목록 |
 | POST | `/api/warehouses/{id}/locations` | 보관 위치 등록 |
 | PATCH | `/api/storage-locations/{locationId}?warehouseId={warehouseId}` | 보관 위치 코드·사용 여부 수정 |
@@ -362,6 +362,12 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | PATCH | `/api/product-categories/{id}` | 상세 카테고리 이름 수정 |
 | DELETE | `/api/product-categories/{id}` | 상품이 참조하지 않는 상세 카테고리 삭제 |
 | GET | `/api/storage-locations` | 창고·보관 유형·사용 여부로 보관 위치 검색(#29) |
+
+#### 상품·창고 상태 (#4)
+
+- 등록 응답과 조회·수정 응답은 `status`에 상태 코드를 담는다. 신규 상품은 `INACTIVE`, 신규 창고는 `ACTIVE`로 등록한다.
+- PATCH에서 `{"status":"INACTIVE"}` 또는 `{"status":"ACTIVE"}`를 보낼 수 있다. 생략한 상태는 유지한다. 수정 요청의 `DELETED`는 `400`으로 거절하며, 삭제된 대상 수정은 `404`다.
+- 상품과 창고의 논리 삭제는 각각 `DELETE /api/products/{id}`와 `DELETE /api/warehouses/{id}`로 수행한다. 성공 응답은 `204`이며, 삭제되지 않은 보관 위치가 있는 창고는 `409`다.
 
 #### 상품 카테고리 (#4)
 
