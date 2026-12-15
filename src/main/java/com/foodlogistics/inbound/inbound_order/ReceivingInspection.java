@@ -1,9 +1,12 @@
 package com.foodlogistics.inbound.inbound_order;
 
 import com.foodlogistics.account.user.User;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.InventoryLot;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.NotNull;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
@@ -24,8 +27,8 @@ public class ReceivingInspection {
     @ManyToOne(fetch = FetchType.LAZY , optional = false)
     private InboundLine inboundLine;
 
-    @Column(length = 1000 , nullable = false)
-    private String reason;
+    @Column(length = 1000)
+    private String reason; // 검수 불합격시 불합격 사유.
 
     @JoinColumn(name = "inspector" , nullable = false)
     @ManyToOne(fetch = FetchType.LAZY , optional = false)
@@ -36,9 +39,49 @@ public class ReceivingInspection {
     private LocalDateTime inspectedAt;
 
     @Column(nullable = false)
+    private LocalDateTime expirationDate;
+
+    @Column(nullable = false)
+    private LocalDateTime manufactureDate;
+
+    @Column(nullable = false)
+    private int receivedQuantity; //  입고 실 수량.
+
+    @Column(nullable = false)
+    private int passQuantity;
+
+    @Column(nullable = false)
+    private int failQuantity;
+
+    @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     private InboundInspectionResult result;
 
     @Column(precision = 5 , scale = 2)
     private BigDecimal temperature;
+
+    @JoinColumn(name = "inventory_lot_id")
+    @OneToOne(fetch = FetchType.LAZY)
+    private InventoryLot inventoryLot; // 검수 한건당 Lot 하나 생성.
+
+    // Lot
+    public void assignLot(InventoryLot inventoryLot) {
+        if(this.inventoryLot != null) throw new ApiException(ErrorCode.INVALID_STATE , "이미 LOT가 생성된 검수항목입니다");
+        if(this.passQuantity <= 0) throw new ApiException(ErrorCode.INVALID_STATE , "합격상품이 없는 검수항목입니다");
+        this.inventoryLot = inventoryLot;
+    }
+
+    @Builder
+    public ReceivingInspection(InboundOrderReq.InspectionReq req , User inspector , InboundLine line , InboundInspectionResult result){
+        this.inboundLine = line;
+        this.reason = req.reason();
+        this.inspector = inspector;
+        this.expirationDate = req.expirationDate();
+        this.manufactureDate = req.manufactureDate();
+        this.receivedQuantity = req.receivedQuantity();
+        this.passQuantity = req.passQuantity();
+        this.failQuantity = req.failQuantity();
+        this.result = result;
+        this.temperature = req.temperature();
+    }
 }

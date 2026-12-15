@@ -1,12 +1,15 @@
 package com.foodlogistics.inventory.domain;
 
 
+import com.foodlogistics.inbound.inbound_order.ReceivingInspection;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Getter
 @Entity
@@ -29,4 +32,13 @@ public class InventoryLot {
 
     @Column(nullable = false)
     private LocalDate expirationDate;
+
+    @Builder
+    public InventoryLot(Product product , String lotNumber , LocalDate manufacturedDate , LocalDate expirationDate){
+        this.product = product;
+        this.lotNumber = lotNumber;
+        this.manufacturedDate = manufacturedDate;
+        this.expirationDate = expirationDate;
+    }
+
 }
