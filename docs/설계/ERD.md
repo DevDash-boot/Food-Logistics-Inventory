@@ -980,7 +980,7 @@ erDiagram
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
 | PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |
 | 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
-| BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 인덱스는 실습 후 추가) | #124 |
+| BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함) | #124 |
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
 | 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
