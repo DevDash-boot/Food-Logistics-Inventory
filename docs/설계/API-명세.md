@@ -194,6 +194,9 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
+| POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| DELETE | `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 
 - 인수인계는 업무 담당과 관계없이 주고받으므로 "변경은 담당 역할만" 원칙의 예외다. 작성자 검사는 Service에서 한다.
 - 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
@@ -345,15 +348,31 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/suppliers` | 거래처 등록 |
-| GET | `/api/suppliers` | 거래처 검색 |
-| POST | `/api/products` | 상품 등록(유통기한 정책값 `imminentDays`·`minShippableDays` 선택 입력, #5) |
-| GET | `/api/products` | 상품 검색·목록 |
+| GET | `/api/suppliers` | 거래처 목록 |
+| PATCH | `/api/suppliers/{id}` | 거래처 이름·상태 수정 |
+| POST | `/api/products` | 상품 등록 및 카테고리 지정 |
+| GET | `/api/products` | 상품 목록 |
 | GET | `/api/products/{id}` | 상품 상세 |
-| PATCH | `/api/products/{id}` | 상품 수정·사용 중지(유통기한 정책값 수정 포함) |
+| PATCH | `/api/products/{id}` | 상품 이름·사용 여부·카테고리 수정 |
 | POST | `/api/warehouses` | 물류센터 등록 |
+| GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 20건 |
+| PATCH | `/api/warehouses/{id}` | 창고 이름 수정 (`{"name":"새 창고명"}`) |
 | GET | `/api/warehouses/{id}/locations` | 보관 위치 목록 |
 | POST | `/api/warehouses/{id}/locations` | 보관 위치 등록 |
+| PATCH | `/api/storage-locations/{locationId}?warehouseId={warehouseId}` | 보관 위치 코드·사용 여부 수정 |
+| POST | `/api/product-categories` | 상세 카테고리 등록 |
+| GET | `/api/product-categories?categoryGroup=DAIRY` | 지정 대분류의 상세 카테고리 목록, 이름 오름차순 |
+| PATCH | `/api/product-categories/{id}` | 상세 카테고리 이름 수정 |
+| DELETE | `/api/product-categories/{id}` | 상품이 참조하지 않는 상세 카테고리 삭제 |
 | GET | `/api/storage-locations` | 창고·보관 유형·사용 여부로 보관 위치 검색(#29) |
+
+#### 상품 카테고리 (#4)
+
+- 대분류 코드는 `AGRICULTURE`, `LIVESTOCK`, `SEAFOOD`, `DAIRY`, `PROCESSED_FOOD`, `UNCATEGORIZED`다. 보관 유형은 상품 등록에서 별도로 지정한다.
+- 상세 등록 요청은 `{"categoryGroup":"DAIRY","name":"요거트류"}` 형식이고, 이름 수정 요청은 `{"name":"발효유"}` 형식이다. 등록·목록·수정 응답 항목은 `id`, `categoryGroup`, `name`이다. 같은 조직·대분류 내 이름 중복은 `409`다.
+- 상품 등록·수정에서 `categoryId`를 지정하면 로그인 조직의 상세 카테고리를 연결하고 그 대분류를 사용한다. 함께 보낸 `categoryGroup`이 상세의 대분류와 다르면 `400`이다. 해당 조직에서 상세 ID를 찾지 못하면 `404`다.
+- 두 필드를 모두 생략하면 등록은 `UNCATEGORIZED`를 적용하고 수정은 기존 분류를 유지한다. 대분류만 지정하면 상세 연결을 비운다. 상품 등록·조회·수정 응답에 `categoryGroup`, `categoryId`, `categoryName`을 포함하며, 상세 미지정 시 ID와 이름은 `null`이다.
+- 상세 삭제 요청의 본문은 비워 둔다. 로그인 조직에서 대상을 찾지 못하면 `404`, 상품이 참조 중이면 `409`, 삭제 성공은 본문 없는 `204`다. 삭제 후 같은 조직과 대분류에서 같은 이름을 다시 등록할 수 있다.
 
 ### 입고·검수
 

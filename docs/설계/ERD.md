@@ -28,6 +28,8 @@ erDiagram
   Organization ||--o{ AuditLog : scopes
   Organization ||--o{ Supplier : owns
   Organization ||--o{ Product : owns
+  Organization ||--o{ ProductCategory : owns
+  ProductCategory |o--o{ Product : classifies
   Organization ||--o{ Warehouse : owns
   Organization ||--o{ InboundOrder : owns
   Organization ||--o{ OutboundOrder : owns
@@ -199,6 +201,14 @@ erDiagram
     boolean active
     int imminent_days
     int min_shippable_days
+    string category_group
+    bigint product_category_id FK
+  }
+  ProductCategory {
+    bigint id PK
+    bigint organization_id FK
+    string category_group
+    string name
   }
   Warehouse {
     bigint id PK
@@ -573,6 +583,8 @@ erDiagram
 ```mermaid
 erDiagram
   Organization ||--o{ Product : owns
+  Organization ||--o{ ProductCategory : owns
+  ProductCategory |o--o{ Product : classifies
   Organization ||--o{ Warehouse : owns
   Organization ||--o{ Stocktake : owns
   Warehouse ||--o{ StorageLocation : contains
@@ -597,6 +609,14 @@ erDiagram
     boolean active
     int imminent_days
     int min_shippable_days
+    string category_group
+    bigint product_category_id FK
+  }
+  ProductCategory {
+    bigint id PK
+    bigint organization_id FK
+    string category_group
+    string name
   }
   Warehouse {
     bigint id PK
@@ -944,6 +964,8 @@ erDiagram
 |---|---|---|
 | `ReceivingInspection` | `measured_temperature`(측정 온도, 소수). 보관 유형별 허용 온도를 벗어나면 불합격 사유 `TEMPERATURE_OUT_OF_RANGE`(온도 불량) | A, #2·#3 |
 | `Product` | `imminent_days`(임박 기준 일수), `min_shippable_days`(출고 허용 최소 잔여 일수). 값이 없으면 기본값을 쓴다 | B, #5 (출고 적용은 C, #6) |
+| `Product` | `category_group` 필수. 미선택 기본값 및 기존 상품 초기화 값은 `UNCATEGORIZED`. 상세 선택 시 같은 조직의 `product_category_id`를 사용하며, 상세 미선택 시 FK는 NULL | B, #4 |
+| `ProductCategory` | 물리 테이블 `product_category`. `organization_id`는 소유 조직 FK, `category_group`은 공통 대분류 코드. `(organization_id, category_group, name)`은 복합 UNIQUE. 상품이 참조 중이면 상세 카테고리 삭제를 제한 | B, #4 |
 | `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓰지 않고 별도 엔터티로 구현했다 | C, #8 |
 
 - 창고 안 만료 재고 폐기(#12, 선택 기능)에 필요한 `DisposalRecord` 출처 구분은 진행이 정해지면 추가한다.

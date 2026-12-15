@@ -13,9 +13,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class SupplierService {
 
     private final SupplierRepository supplierRepository;
@@ -26,6 +28,7 @@ public class SupplierService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
 
+    @Transactional
     public Supplier addSupplier(Long organizationId, SupplierRequest.AddSupplier addSupplier) {
         String code = addSupplier.code();
 
@@ -60,6 +63,29 @@ public class SupplierService {
                 .map(SupplierResponse.ListSuppliers::from);
 
         return PageResponse.from(suppliers);
+    }
+
+    @Transactional
+    public Supplier supplierUpdate(
+            Long organizationId, Long supplierId, SupplierRequest.UpdateSupplier updateSupplier
+    ) {
+        Supplier supplier = supplierRepository.findByIdAndOrganizationId(supplierId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if(updateSupplier.name() != null) {
+            String name = updateSupplier.name().strip();
+
+            if (name.isBlank()) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST, "거래처명을 입력해주세요.");
+            }
+            supplier.changeName(name);
+        }
+
+        if (updateSupplier.status() != null) {
+            supplier.changeStatus(updateSupplier.status());
+        }
+
+        return supplier;
     }
 
 }
