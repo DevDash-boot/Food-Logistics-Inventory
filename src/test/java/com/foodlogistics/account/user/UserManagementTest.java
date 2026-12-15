@@ -91,6 +91,50 @@ class UserManagementTest {
     }
 
     @Test
+    void 다른_조직_ID를_보내도_직원은_관리자_소속_조직에_생성된다() throws Exception {
+        Admin admin = signupAdmin("organization-scope-admin");
+        Admin otherAdmin = signupAdmin("organization-scope-other-admin");
+        String loginId = "organization-scope-employee";
+
+        mockMvc.perform(post(USERS)
+                        .header(HttpHeaders.AUTHORIZATION, admin.authorization())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(Map.of(
+                                "loginId", loginId,
+                                "password", PASSWORD,
+                                "name", "입고 담당자",
+                                "roleCodes", new String[]{"INBOUND_STAFF"},
+                                "organizationId", otherAdmin.organizationId()
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.organizationId").value(equalTo(admin.organizationId()), Long.class));
+
+        mockMvc.perform(get(USERS + "/me").header(HttpHeaders.AUTHORIZATION, login(loginId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.organizationId").value(equalTo(admin.organizationId()), Long.class));
+    }
+
+    @Test
+    void 내_정보_조회에_다른_조직_사용자_ID를_보내도_본인_정보만_반환한다() throws Exception {
+        String loginId = "my-info-scope-admin";
+        Admin admin = signupAdmin(loginId);
+        Admin otherAdmin = signupAdmin("my-info-scope-other-admin");
+        String otherProfile = mockMvc.perform(get(USERS + "/me")
+                        .header(HttpHeaders.AUTHORIZATION, otherAdmin.authorization()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Number otherUserId = JsonPath.read(otherProfile, "$.data.id");
+
+        mockMvc.perform(get(USERS + "/me")
+                        .header(HttpHeaders.AUTHORIZATION, admin.authorization())
+                        .param("userId", otherUserId.toString())
+                        .param("organizationId", Long.toString(otherAdmin.organizationId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.loginId").value(loginId))
+                .andExpect(jsonPath("$.data.organizationId").value(equalTo(admin.organizationId()), Long.class));
+    }
+
+    @Test
     void 일반_직원은_다른_직원을_생성할_수_없다() throws Exception {
         Admin admin = signupAdmin("user-management-staff-admin");
         String loginId = "user-management-staff";

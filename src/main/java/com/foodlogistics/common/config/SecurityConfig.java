@@ -134,6 +134,8 @@ public class SecurityConfig {
                                 .hasAnyRole("QUALITY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/audit-logs")
                                 .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/inbound-orders/**")
+                                .hasAnyRole("INBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/subscriptions")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook")

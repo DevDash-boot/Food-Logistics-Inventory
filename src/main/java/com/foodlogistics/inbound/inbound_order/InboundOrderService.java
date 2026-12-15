@@ -1,18 +1,232 @@
 package com.foodlogistics.inbound.inbound_order;
 
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.InventoryLotRepository;
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
+import com.foodlogistics.inventory.domain.supplier.Supplier;
+import com.foodlogistics.inventory.domain.supplier.SupplierRepository;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class InboundOrderService {
+    private final InboundRepository inboundRepository;
+    private final SupplierRepository supplierRepository;
+    private final InboundLineRepository inboundLineRepository;
+    private final UserRepository userRepository;
+    private final ReceivingInspectionRepository receivingInspectionRepository;
+    private final InventoryLotRepository inventoryLotRepository;
 
+    // TODO 동일 입고를 중복등록 방지 , 미등록 상품 구현예정.
     /// 입고요청 등록.
     @Transactional
-    public void orderCreate(InboundOrderReq.OrderReq orderReq){
+    public InboundOrderRes.InboundRes createOrder(JwtPrincipal jwtPrincipal , InboundOrderReq.OrderReq orderReq){
+        Long orgId = jwtPrincipal.organizationId();
 
+        Supplier supplier = supplierRepository.findByIdAndOrganizationId(orderReq.supplierId() , orgId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if(supplier.getStatus() != InventoryStatus.ACTIVE) throw new ApiException(ErrorCode. INVALID_STATE , "이 거래처는 거래중단 상태입니다");
+
+        List<Long> productIds = orderReq.inboundLines().stream()
+                .map(InboundOrderReq.LineReq::productId).distinct().toList();
+
+        List<Product> products = inboundRepository.findProductsByProductIds(productIds, orgId);
+
+        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND, "등록되어있지 않은 상품이 존재합니다");
+
+        if(products.stream().anyMatch(p -> p.getStatus() != InventoryStatus.ACTIVE)) throw new ApiException(ErrorCode.INVALID_STATE);
+
+        // 상품들을 map으로 변환. --> for문으로 id로 상품 하나씩 꺼낼필요없이 바로 쓰려고
+        Map<Long , Product> productMap = products.stream()
+                .collect(Collectors.toMap(Product::getId , Function.identity()));
+
+        InboundOrder inboundOrder = InboundOrder.builder()
+                .organization(supplier.getOrganization())
+                .supplier(supplier)
+                .expectedDate(orderReq.expectedDate())
+                .build();
+
+        inboundRepository.save(inboundOrder);
+
+        // inboundLine생성(map에서 바로 product 꺼내면됨)
+        List<InboundLine> inboundLines =  orderReq.inboundLines().stream()
+                .map(line -> InboundLine.builder()
+                        .inboundOrder(inboundOrder)
+                        .product(productMap.get(line.productId()))
+                        .expectedQuantity(line.expectedQuantity())
+                        .build()).toList();
+
+        inboundLineRepository.saveAll(inboundLines);
+
+        return InboundOrderRes.InboundRes.of(inboundOrder , inboundLines);
     }
 
+
+    // TODO 부분확정/거절 시 나머지 상품들 처리방식 결정 후 추가구현.
+    /// 검수 + 확정/거절/부분 확정.
+    @Transactional
+    public InboundOrderRes.ReceivingInspectionRes inspection(JwtPrincipal jwtPrincipal , InboundOrderReq.OrderInspectionReq req , Long inboundOrderId){
+        User inspector = userRepository.findById(jwtPrincipal.userId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+
+        InboundOrder inboundOrder = inboundRepository.findWithLockByIdAndOrganizationId(inboundOrderId , jwtPrincipal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // "검수 중" 상태로
+        inboundOrder.startInspection();
+
+        List<InboundLine> inboundLines = inboundLineRepository.LockFindByIdWithProducts(inboundOrderId);
+
+        Map<Long, InboundLine> inboundLineMap = inboundLines.stream()
+                .collect(Collectors.toMap(InboundLine::getId , Function.identity()));
+
+        Set<Long> inboundLineIds = req.inspectionLines().stream()
+                .map(InboundOrderReq.InspectionReq::inboundLineId)
+                .collect(Collectors.toSet());
+
+        if(inboundLineIds.size() != req.inspectionLines().size()) throw new ApiException(ErrorCode.VALIDATION_FAILED, "검수 중복건이 있습니다");
+        if(!inboundLineIds.equals(inboundLineMap.keySet())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "입고 상세항목과 검수 항목이 일치하지 않습니다");
+        }
+
+        List<ReceivingInspection> receivingInspections = req.inspectionLines().stream()
+                        .map(lineReq -> {
+                            InboundLine line = inboundLineMap.get(lineReq.inboundLineId());
+
+                            InboundInspectionResult result = inspectionResult(lineReq);
+                            validate(result , line , lineReq);
+                            line.recordReceivedQuantity(lineReq.receivedQuantity());
+
+                            return ReceivingInspection.builder()
+                                    .req(lineReq)
+                                    .inspector(inspector)
+                                    .line(line)
+                                    .result(result)
+                                    .build();
+                        }).toList();
+
+        receivingInspectionRepository.saveAll(receivingInspections);
+
+        boolean allPassed = receivingInspections.stream()
+                .allMatch(r -> r.getResult() == InboundInspectionResult.PASSED);
+
+        boolean allFailed = receivingInspections.stream()
+                .allMatch(r -> r.getResult() == InboundInspectionResult.FAILED);
+
+        // inboundOrder 상태저장.
+        if(allPassed) inboundOrder.setPassed();
+        else if (allFailed) inboundOrder.setFailed();
+        else  inboundOrder.setPartialPassed();
+
+        return InboundOrderRes.ReceivingInspectionRes.of(inboundOrder , receivingInspections);
+    }
+
+
+    /// 검수 처리 후 합격상품 입고확정.
+    @Transactional
+    public InboundOrderRes.ConfirmRes confirm(JwtPrincipal jwtPrincipal , Long inboundOrderId){
+        InboundOrder inboundOrder = inboundRepository.findWithLockByIdAndOrganizationId(inboundOrderId , jwtPrincipal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        inboundOrder.setConfirm();
+
+        List<ReceivingInspection> inspections = receivingInspectionRepository.findAllPassedInspections(inboundOrderId);
+
+        if(inspections.isEmpty()) throw new ApiException(ErrorCode.INVALID_STATE , "합격상품이 없는 검수항목입니다");
+
+        List<InventoryLot> lots = inspections.stream()
+                .map(i -> {
+                        InventoryLot lot = InventoryLot.builder()
+                        .product(i.getInboundLine().getProduct())
+                        .lotNumber(generateLot(i))
+                        .manufacturedDate(i.getManufactureDate().toLocalDate())
+                        .expirationDate(i.getExpirationDate().toLocalDate())
+                        .build();
+
+                        i.assignLot(lot); // 생성한 LOT를 검수기록에 저장.
+                        return lot;
+                }).toList();
+
+        inventoryLotRepository.saveAll(lots);
+
+        return InboundOrderRes.ConfirmRes.of(inboundOrder , inspections);
+    }
+
+
+
+    /// ================================================== 편의 메서드 =============================================
+
+    // 검수 검증
+    private void validate(InboundInspectionResult result , InboundLine line , InboundOrderReq.InspectionReq req){
+        StorageType type = line.getProduct().getStorageType();
+
+        if(req.passQuantity() + req.failQuantity() != req.receivedQuantity()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "합격 / 불합격 수량이 입고된 수량과 일치하지 않습니다");
+        }
+
+        if(req.expirationDate().isBefore(req.manufactureDate())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "소비기한이 제조일보다 빠를 수 없습니다");
+        }
+
+        if(req.manufactureDate().isAfter(LocalDateTime.now())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "현재날짜가 제조일보다 빠를 수 없습니다");
+        }
+
+        if((type == StorageType.CHILLED || type == StorageType.FROZEN) && req.temperature() == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "냉장/냉동 식품은 측정온도 필수입력입니다");
+        }
+
+        if(!checkTemperature(type , req.temperature()) && req.passQuantity() > 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "허용 온도를 벗어난 식품은 불합격 처리됩니다");
+        }
+
+        if((result != InboundInspectionResult.PASSED) && (req.reason() == null || req.reason().isBlank())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "불합격 사유를 입력해주세요");
+        }
+    }
+
+    // 검수 상품 온도 체크.
+    private boolean checkTemperature(StorageType type , BigDecimal temperature){
+        return switch (type) {
+            case CHILLED -> temperature.compareTo(new BigDecimal("10")) <= 0  &&
+                            temperature.compareTo(BigDecimal.ZERO) >= 0;
+
+            case FROZEN -> temperature.compareTo(new BigDecimal("-18")) <= 0;
+
+            default -> true;
+        };
+    }
+
+    // 검수 결과 판단.
+    private InboundInspectionResult inspectionResult(InboundOrderReq.InspectionReq req) {
+        if(req.passQuantity() == 0) return InboundInspectionResult.FAILED;
+        else if (req.failQuantity() == 0) return InboundInspectionResult.PASSED;
+        else return InboundInspectionResult.PARTIAL_PASS;
+    }
+
+    // 검수 통과상품 LOT번호 생성.(예시 : LOT-20261204-1)
+    private String generateLot(ReceivingInspection inspection) {
+        return String.format("LOT-%s-%d" ,
+                inspection.getManufactureDate().format(DateTimeFormatter.BASIC_ISO_DATE) , inspection.getId());
+    }
 }
