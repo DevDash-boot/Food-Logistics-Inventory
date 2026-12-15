@@ -86,7 +86,7 @@ docs:
 
 - path: docs/설계/기술-스택.md
   title: 기술 스택·아키텍처와 프로필, 기술 선택 이유
-  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식, 화면 SPA 전환 제안 요약을 정리한다
+  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식, 화면 SPA 전환 요약을 정리한다
   keywords:
   - 기술 스택
   - 아키텍처
@@ -106,7 +106,7 @@ docs:
 
 - path: docs/가이드/화면-SPA-전환-가이드.md
   title: 화면 SPA(React) 전환 가이드·개념과 변경점, 실행 방법
-  summary: mustache에서 React SPA로 전환하는 제안을 처음 보는 사람도 이해하도록 정리한다. 서버 렌더링과 SPA의 차이, React 용어, 출처·CORS·사전 요청, 토큰 재발급 흐름, 전환 후 달라지는 파일·설정·Docker·CI, 백엔드와 프론트 개발 서버 실행·빌드·테스트 방법, 문제 해결, 용어 사전, 전환 순서를 다룬다
+  summary: 프론트와 백엔드 실행 요약을 맨 앞에 두고, mustache에서 React SPA로 전환하는 내용을 처음 보는 사람도 이해하도록 정리한다. 서버 렌더링과 SPA의 차이, React 용어, 출처·CORS·사전 요청, 토큰 재발급 흐름, 전환 후 달라지는 파일·설정·Docker·CI, 백엔드와 프론트 개발 서버 실행·빌드·테스트 방법, 문제 해결, 용어 사전, 전환 순서를 다룬다
   keywords:
   - SPA 전환
   - React
@@ -123,7 +123,7 @@ docs:
 
 - path: docs/프로젝트/설계-결정-기록.md
   title: 설계 결정 기록·결정 근거와 상태, 영향 문서
-  summary: 세션에서 JWT로 바꾼 인증 결정, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면과 SPA 전환 제안, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
+  summary: 세션에서 JWT로 바꾼 인증 결정, 임시 API 허용, H2 제한, RDS·S3 선택, 오류 응답·404 은닉, mustache 화면과 SPA 전환, 포트원 테스트 채널, 핵심 불변식 등 팀이 정한 결정을 날짜·근거·영향 문서와 함께 표로 남기고, 결정을 바꾸는 절차를 정리한다
   keywords:
   - 설계 결정
   - 결정 기록
@@ -161,6 +161,7 @@ docs:
   - 패키지 배치
   - PaymentGateway
   - AllocationService
+  - ShipmentService
 
 - path: docs/설계/API-명세.md
   title: API 명세·공통 응답·에러 형식과 엔드포인트 목록
@@ -270,11 +271,14 @@ docs:
   - 입고 확정
 
 - path: docs/테스트/자동/outbound.md
-  title: 자동 테스트 outbound — 출고·FEFO 할당
-  summary: 출고 요청, 출고처, FEFO 할당 테스트 클래스와 실행 명령, 가짜 재고의 한계
+  title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수·확정
+  summary: 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수, 출고 확정 테스트 클래스와 실행 명령, 가짜 재고의 한계
   keywords:
   - 자동 테스트
   - outbound
+  - 피킹
+  - 출고 검수
+  - 출고 확정
 
 - path: docs/테스트/자동/account.md
   title: 자동 테스트 account — 가입·로그인·사용자
@@ -292,7 +296,7 @@ docs:
 
 - path: docs/가이드/트러블슈팅.md
   title: 트러블슈팅 기록 규칙·문제 기록 순서
-  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·ECR 로그인·EC2 폴더 누락 기록을 정리한다
+  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·EC2 폴더 누락 기록을 정리한다
   keywords:
   - 트러블슈팅
   - 오류 기록
@@ -301,11 +305,26 @@ docs:
   - 재발 방지
   - 로그
 
+- path: docs/가이드/React-개발-가이드.md
+  title: React 개발 가이드·frontend 사용 방법과 주의사항
+  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일을 정리한다
+  keywords:
+  - React
+  - frontend
+  - Vite
+  - React Router
+  - npm
+  - CORS
+  - 주의사항
+
 - path: docs/가이드/로컬-개발-환경.md
   title: 로컬 개발 환경·Docker MySQL과 앱 실행 방법
-  summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 자주 막히는 상황을 정리한다
+  summary: 개발 중 MySQL만 Docker로 띄우고 앱은 IntelliJ에서 local 프로필로 실행하는 방법, .env 변수와 MySQL 포트(3306·3307) 변경, 앱까지 Docker로 실행하는 방법과 차이, 상태 확인·중지·초기화, 프론트엔드(React) 개발 서버 실행과 Node 버전, 자주 막히는 상황을 정리한다
   keywords:
   - 로컬 실행
+  - React
+  - Node.js
+  - npm run dev
   - 개발 환경
   - Docker
   - docker compose

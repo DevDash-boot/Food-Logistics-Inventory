@@ -12,5 +12,5 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long> {
 
     Page<Supplier> findByOrganizationId(Long organizationId, Pageable pageable);
 
-    Optional<Supplier> findByIdAndOrganizationId(Long id , Long ordId);
+    Optional<Supplier> findByIdAndOrganizationId(Long id, Long organizationId);
 }

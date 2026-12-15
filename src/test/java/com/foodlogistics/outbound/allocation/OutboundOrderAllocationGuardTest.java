@@ -36,7 +36,6 @@ class OutboundOrderAllocationGuardTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
     private static final LocalDate BASE = REQUESTED_AT.toLocalDate();
-    private static final long USER_ID = 1L;
     private static final long PRODUCT = 10L;
 
     @Autowired
@@ -84,7 +83,7 @@ class OutboundOrderAllocationGuardTest {
         order.addLine(PRODUCT, 70);
         partiallyAllocated = outboundOrderRepository.save(order);
         lineId = partiallyAllocated.getLines().get(0).getId();
-        allocationService.allocate(org.getId(), USER_ID, partiallyAllocated.getId());
+        allocationService.allocate(org.getId(), userId, partiallyAllocated.getId());
         assertThat(partiallyAllocated.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
     }
 
@@ -113,7 +112,7 @@ class OutboundOrderAllocationGuardTest {
 
     @Test
     void 할당을_해제하면_다시_수량을_수정하고_취소할_수_있다() {
-        allocationService.release(org.getId(), USER_ID, partiallyAllocated.getId());
+        allocationService.release(org.getId(), userId, partiallyAllocated.getId());
 
         outboundOrderService.changeQuantity(org.getId(), userId, partiallyAllocated.getId(), lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30));

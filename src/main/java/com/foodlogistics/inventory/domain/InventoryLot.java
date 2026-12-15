@@ -1,7 +1,7 @@
 package com.foodlogistics.inventory.domain;
 
 
-import com.foodlogistics.inbound.inbound_order.ReceivingInspection;
+import com.foodlogistics.inventory.domain.product.Product;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -9,7 +9,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 
 @Getter
 @Entity

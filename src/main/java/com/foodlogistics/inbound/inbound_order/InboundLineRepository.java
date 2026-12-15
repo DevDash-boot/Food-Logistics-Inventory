@@ -13,7 +13,7 @@ public interface InboundLineRepository extends JpaRepository<InboundLine , Long>
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
        select l from InboundLine l join fetch l.product p
-       where l.inboundOrder.id = :inboundOrderId            
+       where l.inboundOrder.id = :inboundOrderId
 """)
     List<InboundLine> LockFindByIdWithProducts(@Param("inboundOrderId") Long inboundOrderId);
 }

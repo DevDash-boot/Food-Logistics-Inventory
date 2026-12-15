@@ -7,8 +7,8 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.InventoryLot;
 import com.foodlogistics.inventory.domain.InventoryLotRepository;
-import com.foodlogistics.inventory.domain.Product;
-import com.foodlogistics.inventory.domain.StorageType;
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
 import com.foodlogistics.inventory.domain.supplier.SupplierRepository;
 import com.foodlogistics.inventory.domain.supplier.SupplierStatus;
@@ -229,9 +229,4 @@ public class InboundOrderService {
         return String.format("LOT-%s-%d" ,
                 inspection.getManufactureDate().format(DateTimeFormatter.BASIC_ISO_DATE) , inspection.getId());
     }
-
 }
-
-
-
-
