@@ -6,7 +6,7 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.product.Product;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +22,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -68,7 +69,7 @@ class InboundReceivingTest {
 
     private Product product(String sku, StorageType type) {
         Product item = Product.builder().organization(organization).sku(sku).name(sku)
-                .storageType(type).active(true).build();
+                .storageType(type).status(InventoryStatus.ACTIVE).build();
         em.persist(item);
         return item;
     }
