@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.warehouse;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -39,4 +40,12 @@ public class Warehouse {
         this.name = name;
     }
 
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private InventoryStatus status = InventoryStatus.ACTIVE;
+
+    public void changeStatus(InventoryStatus status) {
+        this.status = status;
+    }
 }

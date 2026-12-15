@@ -1,7 +1,7 @@
-package com.foodlogistics.inventory.domain.StorageLocation.dto;
+package com.foodlogistics.inventory.domain.storageLocation.dto;
 
-import com.foodlogistics.inventory.domain.StorageLocation.StorageLocation;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -25,7 +25,6 @@ public class StorageLocationRequest {
                     .storageType(storageType)
                     .capacity(capacity)
                     .usedCapacity(0)
-                    .active(true)
                     .build();
         }
     }

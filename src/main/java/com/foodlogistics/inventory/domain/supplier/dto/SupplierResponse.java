@@ -1,7 +1,7 @@
 package com.foodlogistics.inventory.domain.supplier.dto;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
-import com.foodlogistics.inventory.domain.supplier.SupplierStatus;
 
 public class SupplierResponse {
 
@@ -9,7 +9,7 @@ public class SupplierResponse {
             Long id,
             String code,
             String name,
-            SupplierStatus status
+            InventoryStatus status
     ) {
         public static AddSupplier from(Supplier supplier) {
             return new AddSupplier(
@@ -25,7 +25,7 @@ public class SupplierResponse {
             Long id,
             String code,
             String name,
-            SupplierStatus status
+            InventoryStatus status
     ) {
         public static ListSuppliers from(Supplier supplier) {
             return new ListSuppliers(

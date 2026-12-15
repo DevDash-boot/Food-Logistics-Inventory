@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.product;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
@@ -17,6 +18,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -91,16 +94,14 @@ public class ProductService {
         Pageable pageable = PageRequest.of(page, 20, sort);
 
         Page<ProductResponse.ListProducts> products = productRepository
-                .findByOrganizationId(organizationId, pageable)
+                .findByOrganizationIdAndStatusNot(organizationId, InventoryStatus.DELETED, pageable)
                 .map(ProductResponse.ListProducts::from);
 
         return PageResponse.from(products);
     }
 
     public ProductResponse.ListProducts getProductDetail(Long id, Long organizationId) {
-        Product product = productRepository.findByIdAndOrganizationId(id, organizationId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-
+        Product product = requireVisibleProduct(productRepository.findByIdAndOrganizationId(id, organizationId));
         return ProductResponse.ListProducts.from(product);
     }
 
@@ -108,7 +109,12 @@ public class ProductService {
     public ProductResponse.UpdateProduct updateProduct(
             Long id, Long organizationId, ProductRequest.UpdateProduct updateProduct
     ) {
-        Product product = productRepository.findByIdAndOrganizationId(id, organizationId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        Product product = requireVisibleProduct(productRepository.findForUpdateByIdAndOrganizationId(id, organizationId));
+
+        if (updateProduct.status() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "삭제는 DELETE 요청으로 처리해 주세요.");
+        }
+
         ProductCategoryGroup requestedGroup = updateProduct.categoryGroup();
         Long categoryId = updateProduct.categoryId();
 
@@ -140,10 +146,25 @@ public class ProductService {
             product.changeName(name);
         }
 
-        if (updateProduct.active() != null) {
-            product.changeActive(updateProduct.active());
+        if (updateProduct.status() != null) {
+            product.changeStatus(updateProduct.status());
         }
 
         return ProductResponse.UpdateProduct.from(product);
+    }
+
+    @Transactional
+    public void deleteProduct(Long id, Long organizationId) {
+        Product product = requireVisibleProduct(productRepository.findForUpdateByIdAndOrganizationId(id, organizationId));
+        product.changeStatus(InventoryStatus.DELETED);
+    }
+
+    private Product requireVisibleProduct(Optional<Product> result) {
+        Product product = result.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if (product.getStatus() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+        return product;
     }
 }

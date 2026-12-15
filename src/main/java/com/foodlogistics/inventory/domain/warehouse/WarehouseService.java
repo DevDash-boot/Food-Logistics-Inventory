@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain.warehouse;
 
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
@@ -20,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class WarehouseService {
     private final WarehouseRepository warehouseRepository;
+    private final StorageLocalRepository storageLocalRepository;
     private final OrganizationRepository organizationRepository;
 
     private Organization findOrganizationById(Long organizationId) {
@@ -44,7 +47,7 @@ public class WarehouseService {
         Pageable pageable = PageRequest.of(page, 20, Sort.by("code"));
 
         Page<WarehouseResponse.ListItem> warehouses = warehouseRepository
-                .findAllByOrganizationId(organizationId, pageable)
+                .findAllByOrganizationIdAndStatusNot(organizationId, InventoryStatus.DELETED, pageable)
                 .map(WarehouseResponse.ListItem::from);
 
         return PageResponse.from(warehouses);
@@ -54,10 +57,44 @@ public class WarehouseService {
     public WarehouseResponse.ListItem updateWarehouse(
             Long id, Long organizationId, WarehouseRequest.UpdateWarehouse request
     ) {
-        Warehouse warehouse = warehouseRepository.findByIdAndOrganizationId(id, organizationId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        warehouse.changeName(request.name().strip());
+        Warehouse warehouse = findVisibleWarehouseForUpdate(id, organizationId);
+
+        if (request.status() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "삭제는 DELETE 요청으로 처리해 주세요.");
+        }
+
+        if (request.name() != null) {
+            String name = request.name().strip();
+            if (name.isBlank()) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST, "창고명을 입력해 주세요.");
+            }
+            warehouse.changeName(name);
+        }
+
+        if (request.status() != null) {
+            warehouse.changeStatus(request.status());
+        }
+
         return WarehouseResponse.ListItem.from(warehouse);
     }
 
+    @Transactional
+    public void deleteWarehouse(Long id, Long organizationId) {
+        Warehouse warehouse = findVisibleWarehouseForUpdate(id, organizationId);
+        if (storageLocalRepository.existsByWarehouseIdAndStatusNot(id, InventoryStatus.DELETED)) {
+            throw new ApiException(ErrorCode.CONFLICT, "보관 위치가 남아 있는 창고는 삭제할 수 없습니다.");
+        }
+
+        warehouse.changeStatus(InventoryStatus.DELETED);
+    }
+
+    private Warehouse findVisibleWarehouseForUpdate(Long id, Long organizationId) {
+        Warehouse warehouse = warehouseRepository.findForUpdateByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if (warehouse.getStatus() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+        return warehouse;
+    }
 }

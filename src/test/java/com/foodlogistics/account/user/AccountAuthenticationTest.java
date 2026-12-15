@@ -1,16 +1,24 @@
 package com.foodlogistics.account.user;
 
+import java.time.Duration;
 import java.util.stream.Stream;
 
+import com.foodlogistics.account.auth.JwtUtil;
+import com.foodlogistics.account.auth.LoginUser;
+import com.foodlogistics.account.auth.LoginUserService;
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -20,6 +28,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,6 +45,21 @@ class AccountAuthenticationTest {
 
     @Autowired
     UserRoleRepository userRoleRepository;
+
+    @Autowired
+    OrganizationRepository organizationRepository;
+
+    @Autowired
+    PasswordEncoder passwordEncoder;
+
+    @Autowired
+    LoginUserService loginUserService;
+
+    @Value("${jwt.secret}")
+    String jwtSecret;
+
+    @Value("${jwt.issuer}")
+    String jwtIssuer;
 
     @Test
     void 로그인_화면은_인증_없이_열린다() throws Exception {
@@ -57,6 +81,7 @@ class AccountAuthenticationTest {
 
         String accessToken = login(loginId, password)
                 .andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getRequest().getSession(false)).isNull())
                 .andExpect(header().string(HttpHeaders.AUTHORIZATION, startsWith("Bearer ")))
                 .andExpect(jsonPath("$.data.id").value(equalTo(userId), Long.class))
                 .andExpect(jsonPath("$.data.loginId").value(loginId))
@@ -102,6 +127,54 @@ class AccountAuthenticationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("LOGIN_FAILED"))
                 .andExpect(header().doesNotExist(HttpHeaders.AUTHORIZATION));
+    }
+
+    @Test
+    void 비활성_계정은_비밀번호가_맞아도_로그인할_수_없다() throws Exception {
+        String loginId = "inactive-account-login";
+        String password = "Test1234";
+        Organization organization = organizationRepository.save(new Organization("비활성 계정 테스트 조직"));
+        userRepository.save(new User(null, loginId, passwordEncoder.encode(password),
+                "비활성 사용자", organization, UserStatus.INACTIVE));
+
+        login(loginId, password)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(header().doesNotExist(HttpHeaders.AUTHORIZATION));
+    }
+
+    @Test
+    void 만료된_액세스_토큰은_ACCESS_TOKEN_EXPIRED를_반환한다() throws Exception {
+        LoginUser user = createTokenTestUser("expired-token-admin");
+        String token = new JwtUtil(jwtSecret, Duration.ofMinutes(-1), jwtIssuer).createAccessToken(user);
+
+        expectUnauthorizedToken(token, "ACCESS_TOKEN_EXPIRED");
+    }
+
+    @Test
+    void 서명이_다른_액세스_토큰은_UNAUTHORIZED를_반환한다() throws Exception {
+        LoginUser user = createTokenTestUser("wrong-signature-admin");
+        String token = new JwtUtil(jwtSecret + "-different", Duration.ofMinutes(30), jwtIssuer)
+                .createAccessToken(user);
+
+        expectUnauthorizedToken(token, "UNAUTHORIZED");
+    }
+
+    @Test
+    void 형식이_잘못된_액세스_토큰은_UNAUTHORIZED를_반환한다() throws Exception {
+        expectUnauthorizedToken("Bearer malformed-token", "UNAUTHORIZED");
+    }
+
+    private LoginUser createTokenTestUser(String loginId) throws Exception {
+        signup(loginId, "Test1234", "토큰 검증 테스트 조직").andExpect(status().isCreated());
+        return (LoginUser) loginUserService.loadUserByUsername(loginId);
+    }
+
+    private void expectUnauthorizedToken(String token, String code) throws Exception {
+        mockMvc.perform(get("/api/users/me").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value(code));
     }
 
     private ResultActions signup(String loginId, String password, String organizationName) throws Exception {

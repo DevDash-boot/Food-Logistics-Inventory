@@ -194,7 +194,7 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
 | POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
-| DELETE | `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| DELETE | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 
 - 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
 
@@ -347,21 +347,34 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | POST | `/api/suppliers` | 거래처 등록 |
 | GET | `/api/suppliers` | 거래처 목록 |
 | PATCH | `/api/suppliers/{id}` | 거래처 이름·상태 수정 |
+| DELETE | `/api/suppliers/{id}` | 거래처 논리 삭제 |
 | POST | `/api/products` | 상품 등록 및 카테고리 지정 |
 | GET | `/api/products` | 상품 목록 |
 | GET | `/api/products/{id}` | 상품 상세 |
-| PATCH | `/api/products/{id}` | 상품 이름·사용 여부·카테고리 수정 |
+| PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리 수정 |
+| DELETE | `/api/products/{id}` | 상품 논리 삭제 |
 | POST | `/api/warehouses` | 물류센터 등록 |
 | GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 20건 |
-| PATCH | `/api/warehouses/{id}` | 창고 이름 수정 (`{"name":"새 창고명"}`) |
+| PATCH | `/api/warehouses/{id}` | 창고 이름·상태 수정 (`{"name":"새 창고명"}`) |
+| DELETE | `/api/warehouses/{id}` | 창고 논리 삭제 |
 | GET | `/api/warehouses/{id}/locations` | 보관 위치 목록 |
 | POST | `/api/warehouses/{id}/locations` | 보관 위치 등록 |
 | PATCH | `/api/storage-locations/{locationId}?warehouseId={warehouseId}` | 보관 위치 코드·사용 여부 수정 |
+| DELETE | `/api/storage-locations/{locationId}?warehouseId={warehouseId}` | 보관 위치 논리 삭제 |
 | POST | `/api/product-categories` | 상세 카테고리 등록 |
 | GET | `/api/product-categories?categoryGroup=DAIRY` | 지정 대분류의 상세 카테고리 목록, 이름 오름차순 |
 | PATCH | `/api/product-categories/{id}` | 상세 카테고리 이름 수정 |
 | DELETE | `/api/product-categories/{id}` | 상품이 참조하지 않는 상세 카테고리 삭제 |
 | GET | `/api/storage-locations` | 창고·보관 유형·사용 여부로 보관 위치 검색(#29) |
+
+#### 기준정보 상태와 논리 삭제 (#4)
+
+- 상품·거래처·창고의 등록·조회·수정 응답은 `status`에 상태 코드를 담는다. 신규 상품의 기본 상태는 `INACTIVE`이고, 거래처와 창고는 `ACTIVE`다.
+- 상품·거래처·창고 PATCH에는 `{"status":"INACTIVE"}` 또는 `{"status":"ACTIVE"}`를 보낼 수 있다. 상태를 생략하면 기존 값을 유지한다. `{"status":"DELETED"}` 요청은 `400`으로 거절한다.
+- 보관 위치는 등록·조회·수정 응답에 `active`를 제공하고, PATCH에서 `{"active":false}` 또는 `{"active":true}`로 사용 여부를 바꾼다. 신규 보관 위치의 `active`는 `true`다.
+- 상품·거래처·창고·보관 위치의 DELETE는 요청 본문 없이 호출한다. 성공하면 저장된 행의 상태를 `DELETED`로 바꾸고 `204 No Content`를 반환한다. 보관 위치 삭제의 `warehouseId` 쿼리 파라미터는 필수다.
+- 일반 목록은 `DELETED`를 제외하고 `INACTIVE`는 포함한다. 삭제된 대상의 재삭제·수정, 삭제된 상품의 상세 조회, 삭제된 창고의 보관 위치 목록·등록은 `404`다.
+- 삭제되지 않은 보관 위치가 하나라도 있으면 창고 삭제는 `409`다. 논리 삭제한 행도 SKU·코드의 기존 중복 검사에 포함된다.
 
 #### 상품 카테고리 (#4)
 
