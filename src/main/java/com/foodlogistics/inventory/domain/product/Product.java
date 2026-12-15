@@ -1,7 +1,8 @@
 package com.foodlogistics.inventory.domain.product;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.category.ProductCategory;
 import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import jakarta.persistence.*;
@@ -42,8 +43,10 @@ public class Product {
     @Column(nullable = false, name = "storage_type")
     private StorageType storageType; // 상품이 요구하는 보관 조건
 
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private boolean active; // 신규 입고·출고에 사용할 수 있는지 나타냄
+    private InventoryStatus status = InventoryStatus.INACTIVE; // 신규 입고·출고에 사용할 수 있는지 나타냄
 
     @Builder.Default
     @Enumerated(EnumType.STRING)
@@ -63,7 +66,7 @@ public class Product {
         this.name = name;
     }
 
-    public void changeActive(boolean active) {
-        this.active = active;
+    public void changeStatus(InventoryStatus status) {
+        this.status = status;
     }
 }

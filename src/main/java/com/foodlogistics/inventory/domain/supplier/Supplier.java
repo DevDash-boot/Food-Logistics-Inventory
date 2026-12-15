@@ -1,6 +1,7 @@
 package com.foodlogistics.inventory.domain.supplier;
 
 import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -38,13 +39,13 @@ public class Supplier {
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private SupplierStatus status = SupplierStatus.ACTIVE; // 거래처의 상태
+    private InventoryStatus status = InventoryStatus.ACTIVE; // 거래처의 상태
 
     public void changeName(String name) {
         this.name = name;
     }
 
-    public void changeStatus(SupplierStatus status) {
+    public void changeStatus(InventoryStatus status) {
         this.status = status;
     }
 

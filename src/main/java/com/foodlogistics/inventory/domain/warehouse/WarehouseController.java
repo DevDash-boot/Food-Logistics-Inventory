@@ -52,4 +52,12 @@ public class WarehouseController {
         return ApiResponse.ok(warehouseService.updateWarehouse(id, jwtPrincipal.organizationId(), request));
     }
 
+    @DeleteMapping("/api/warehouses/{id}")
+    public ResponseEntity<Void> deleteWarehouse(
+            @PathVariable("id") Long id,
+            @AuthenticationPrincipal JwtPrincipal principal
+    ) {
+        warehouseService.deleteWarehouse(id, principal.organizationId());
+        return ResponseEntity.noContent().build();
+    }
 }

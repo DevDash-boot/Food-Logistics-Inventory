@@ -5,6 +5,7 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.supplier.dto.SupplierRequest;
 import com.foodlogistics.inventory.domain.supplier.dto.SupplierResponse;
 import lombok.RequiredArgsConstructor;
@@ -59,7 +60,7 @@ public class SupplierService {
         Pageable pageable = PageRequest.of(page, 20, sort);
 
         Page<SupplierResponse.ListSuppliers> suppliers = supplierRepository
-                .findByOrganizationId(organizationId, pageable)
+                .findByOrganizationIdAndStatusNot(organizationId, InventoryStatus.DELETED, pageable)
                 .map(SupplierResponse.ListSuppliers::from);
 
         return PageResponse.from(suppliers);
@@ -69,8 +70,19 @@ public class SupplierService {
     public Supplier supplierUpdate(
             Long organizationId, Long supplierId, SupplierRequest.UpdateSupplier updateSupplier
     ) {
-        Supplier supplier = supplierRepository.findByIdAndOrganizationId(supplierId, organizationId)
+        Supplier supplier = supplierRepository.findForUpdateByIdAndOrganizationId(supplierId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if (supplier.getStatus() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+
+        if (updateSupplier.status() == InventoryStatus.DELETED) {
+            throw new ApiException(
+                    ErrorCode.INVALID_REQUEST,
+                    "거래처 삭제는 삭제 API에서 처리해 주세요."
+            );
+        }
 
         if(updateSupplier.name() != null) {
             String name = updateSupplier.name().strip();
@@ -86,6 +98,19 @@ public class SupplierService {
         }
 
         return supplier;
+    }
+
+    @Transactional
+    public void deleteSupplier(Long organizationId, Long supplierId) {
+        Supplier supplier = supplierRepository
+                .findForUpdateByIdAndOrganizationId(supplierId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if (supplier.getStatus() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+
+        supplier.changeStatus(InventoryStatus.DELETED);
     }
 
 }

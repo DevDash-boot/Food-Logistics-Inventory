@@ -1,11 +1,12 @@
 package com.foodlogistics.inventory.domain.product.dto;
 
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.inventory.domain.category.ProductCategory;
 import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import com.foodlogistics.inventory.domain.product.Product;
-import com.foodlogistics.inventory.domain.StorageLocation.StorageType;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -40,7 +41,7 @@ public class ProductRequest {
 //    TODO - sku 관리자검토로 수정 생각중
     public record UpdateProduct(
             String name,
-            Boolean active,
+            InventoryStatus status,
             ProductCategoryGroup categoryGroup,
             @Positive(message = "카테고리 Id는 1 이상이여야 합니다.") Long categoryId
     ) {}

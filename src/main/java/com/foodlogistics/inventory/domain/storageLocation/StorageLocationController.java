@@ -1,10 +1,10 @@
-package com.foodlogistics.inventory.domain.StorageLocation;
+package com.foodlogistics.inventory.domain.storageLocation;
 
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
-import com.foodlogistics.inventory.domain.StorageLocation.dto.StorageLocationRequest;
-import com.foodlogistics.inventory.domain.StorageLocation.dto.StorageLocationResponse;
+import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationRequest;
+import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -60,4 +60,13 @@ public class StorageLocationController {
 
     }
 
+    @DeleteMapping("/api/storage-locations/{id}")
+    public ResponseEntity<Void> deleteStorageLocation(
+            @PathVariable("id") Long id,
+            @RequestParam("warehouseId") Long warehouseId,
+            @AuthenticationPrincipal JwtPrincipal principal
+    ) {
+        storageLocationService.deleteStorageLocation(principal.organizationId(), warehouseId, id);
+        return ResponseEntity.noContent().build();
+    }
 }

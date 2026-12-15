@@ -116,7 +116,8 @@ public class SecurityConfig {
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/product-categories/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
-                                .requestMatchers(HttpMethod.DELETE, "/api/product-categories/{id}")
+                                .requestMatchers(HttpMethod.DELETE, "/api/product-categories/{id}", "/api/suppliers/{id}",
+                                        "/api/products/{id}", "/api/warehouses/{id}", "/api/storage-locations/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
 
                                 .requestMatchers(HttpMethod.POST , "/api/users")
@@ -136,6 +137,12 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.POST, "/api/notices/**").hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/notices/**").hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.DELETE, "/api/notices/**").hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/inbound-orders/**")
+                                .hasAnyRole("INBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/subscriptions")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/payments/webhook")
+                                .permitAll()
 
                                 .requestMatchers(HttpMethod.PATCH, "/api/warehouses/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")

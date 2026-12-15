@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.warehouse.dto;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.validation.constraints.NotBlank;
@@ -21,9 +22,9 @@ public class WarehouseRequest {
         }
     }
     public record UpdateWarehouse(
-            @NotBlank(message = "창고명을 입력해주세요.")
             @Size(max = 255, message = "창고명은 255자 이하여야 합니다.")
-            String name
+            String name,
+            InventoryStatus status
     ) {
     }
 }

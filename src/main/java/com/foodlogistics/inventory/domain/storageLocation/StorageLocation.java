@@ -1,5 +1,6 @@
-package com.foodlogistics.inventory.domain.StorageLocation;
+package com.foodlogistics.inventory.domain.storageLocation;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -44,14 +45,25 @@ public class StorageLocation {
     @Column(nullable = false, name = "used_capacity")
     private int usedCapacity;
 
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private boolean active;
+    private InventoryStatus status = InventoryStatus.ACTIVE;
 
     public void changeCode(String code) {
         this.code = code;
     }
 
     public void changeActive(boolean active) {
-        this.active = active;
+        changeStatus(active ? InventoryStatus.ACTIVE : InventoryStatus.INACTIVE);
+    }
+
+
+    public boolean isActive() {
+        return status == InventoryStatus.ACTIVE;
+    }
+
+    public void changeStatus(InventoryStatus status) {
+        this.status = status;
     }
 }

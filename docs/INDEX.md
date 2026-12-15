@@ -283,6 +283,14 @@ docs:
   - 자동 테스트
   - common
 
+- path: docs/테스트/자동/inbound.md
+  title: 자동 테스트 inbound — 입고 등록·검수·확정
+  summary: 입고 API 응답, 부분 합격 수량과 LOT 연결, 주문 잠금과 롤백 검증 범위를 설명한다
+  keywords:
+  - 자동 테스트
+  - inbound
+  - 입고 확정
+
 - path: docs/테스트/자동/outbound.md
   title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수·확정
   summary: 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수, 출고 확정 테스트 클래스와 실행 명령, 가짜 재고의 한계
