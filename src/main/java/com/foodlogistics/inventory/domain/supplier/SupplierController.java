@@ -53,4 +53,13 @@ public class SupplierController {
 
         return ApiResponse.ok(SupplierResponse.ListSuppliers.from(supplier));
     }
+
+    @DeleteMapping("/api/suppliers/{id}")
+    public ResponseEntity<Void> deleteSuppliers(
+            @PathVariable("id") Long id,
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal
+    ) {
+        supplierService.deleteSupplier(jwtPrincipal.organizationId(), id);
+        return ResponseEntity.noContent().build();
+    }
 }

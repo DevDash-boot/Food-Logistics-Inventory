@@ -30,6 +30,11 @@ jwt:
   issuer: food-logistics # Jwt를 발급한 주체.
   access-token-expiration: 30m
 
+portone:
+  api-secret: ${PORTONE_API_SECRET:}
+  store-id: ${PORTONE_STORE_ID:}
+  channel-key: ${PORTONE_CHANNEL_KEY:}
+  webhook-secret: ${PORTONE_WEBHOOK_SECRET:}
 # 다른 출처에서 /api 를 호출할 수 있는 화면 주소(쉼표 구분). 비어 있으면 다른 출처는 모두 거절한다.
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:}
