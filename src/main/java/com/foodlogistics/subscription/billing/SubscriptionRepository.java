@@ -10,6 +10,8 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             Long organizationId, List<SubscriptionStatus> statuses
     );
 
+    Optional<Subscription> findFirstByOrganization_IdOrderByIdDesc(Long organizationId);
+
     boolean existsByOrganization_IdAndStatusIn(
             Long organizationId, List<SubscriptionStatus> statuses
     );

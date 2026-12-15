@@ -1,5 +1,6 @@
 package com.foodlogistics.subscription.billing;
 
+import com.foodlogistics.account.user.User;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -22,6 +23,10 @@ public class Payment {
     @JoinColumn(name = "subscription_id", nullable = false)
     private Subscription subscription;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "created_by_user_id", nullable = false)
+    private User createdBy;
+
     @Column(name = "payment_id", nullable = false, unique = true, length = 100)
     private String paymentId;
 
@@ -41,17 +46,18 @@ public class Payment {
 
     private LocalDateTime refundedAt;
 
-    private Payment(Subscription subscription, String paymentId, BigDecimal amount) {
+    private Payment(Subscription subscription, User createdBy, String paymentId, BigDecimal amount) {
         this.subscription = subscription;
+        this.createdBy = createdBy;
         this.paymentId = paymentId;
         this.amount = amount;
         this.refundedAmount = BigDecimal.ZERO;
         this.status = PaymentStatus.READY;
     }
 
-    public static Payment create(Subscription subscription, String paymentId, BigDecimal amount) {
-        if (subscription == null) {
-            throw new IllegalArgumentException("구독 정보는 필수입니다");
+    public static Payment create(Subscription subscription, User createdBy, String paymentId, BigDecimal amount) {
+        if (subscription == null || createdBy == null) {
+            throw new IllegalArgumentException("구독 정보와 결제 신청 사용자는 필수입니다");
         }
         if (paymentId == null || paymentId.isBlank()) {
             throw new IllegalArgumentException("결제 ID는 필수입니다");
@@ -59,7 +65,7 @@ public class Payment {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("결제 금액은 0보다 커야 합니다");
         }
-        return new Payment(subscription, paymentId, amount);
+        return new Payment(subscription, createdBy, paymentId, amount);
     }
 
     public void markPaid(BigDecimal verifiedAmount, LocalDateTime paidAt) {

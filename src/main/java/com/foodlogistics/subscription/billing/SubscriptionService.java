@@ -2,7 +2,10 @@ package com.foodlogistics.subscription.billing;
 
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.account.user.UserStatus;
+import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.subscription.plan.SubscriptionPlan;
@@ -12,9 +15,12 @@ import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -30,6 +36,7 @@ public class SubscriptionService {
     private final PortOnePaymentGateway portOnePaymentGateway;
     private final TransactionTemplate transactionTemplate;
     private final EntityManager entityManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     private String createPaymentId() {
         return "wms-sub-" + UUID.randomUUID();
@@ -68,5 +75,160 @@ public class SubscriptionService {
         if (hasActiveSubscription) {
             throw new ApiException(ErrorCode.DUPLICATE_REQUEST, "이미 유효한 구독이 있습니다");
         }
+    }
+
+    private PreparedPayment preparePaymentAttempt(Long organizationId, Long userId, SubscriptionReq request,
+                                                  PortOnePaymentGateway.BillingKeyDetails billingKeyDetails) {
+
+        return transactionTemplate.execute(status -> {
+            Organization organization = findActiveOrganization(organizationId);
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+            if (user.getStatus() != UserStatus.ACTIVE || !user.getOrganization().getId().equals(organizationId)) {
+                throw new ApiException(ErrorCode.FORBIDDEN);
+            }
+            SubscriptionPlan plan = findActivePlan(request.planId());
+            ensureNoActiveSubscription(organizationId);
+
+            Subscription subscription = subscriptionRepository.findFirstByOrganization_IdAndStatusInOrderByIdDesc(organizationId, List.of(SubscriptionStatus.PENDING))
+                    .map(pending -> {
+                        Payment latestPayment = paymentRepository
+                                .findFirstBySubscription_IdOrderByIdDesc(pending.getId())
+                                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "대기 구독의 결제 이력이 없습니다"));
+                        if (latestPayment.getStatus() == PaymentStatus.READY) {
+                            throw new ApiException(ErrorCode.DUPLICATE_REQUEST, "이미 결제가 진행 중입니다");
+                        }
+                        if (latestPayment.getStatus() != PaymentStatus.FAILED) {
+                            throw new ApiException(ErrorCode.INVALID_STATE, "재시도할 수 없는 결제 상태입니다");
+                        }
+                        if (!pending.getPlan().getId().equals(plan.getId())
+                                || !pending.getBillingKey().getPortoneBillingKey()
+                                .equals(request.billingKey())) {
+                            throw new ApiException(ErrorCode.INVALID_STATE, "대기 구독은 같은 플랜과 결제수단으로 재시도해야 합니다");
+                        }
+                        return pending;
+                    })
+                    .orElseGet(() -> {
+                        BillingKey billingKey = billingKeyRepository.save(
+                                BillingKey.create(organization, request.billingKey(), billingKeyDetails.methodLabel())
+                        );
+                        return subscriptionRepository.save(Subscription.create(organization, plan, billingKey));
+                    });
+            String paymentId = createPaymentId();
+            paymentRepository.save(Payment.create(subscription, user, paymentId, plan.getMonthlyPrice()));
+
+            return new PreparedPayment(
+                    subscription.getId(),
+                    paymentId,
+                    request.billingKey(),
+                    "WMS 구독 - " + plan.getName(),
+                    userId.toString(),
+                    user.getName(),
+                    plan.getMonthlyPrice(),
+                    plan.getCurrency()
+            );
+        });
+    }
+
+    public SubscriptionRes subscribe(Long organizationId, Long userId, SubscriptionReq request) {
+        PortOnePaymentGateway.BillingKeyDetails billingKeyDetails =
+                portOnePaymentGateway.getBillingKeyDetails(request.billingKey());
+        PreparedPayment prepared = preparePaymentAttempt(
+                organizationId,
+                userId,
+                request,
+                billingKeyDetails
+        );
+        portOnePaymentGateway.requestBillingPayment(
+                prepared.billingKey(),
+                prepared.paymentId(),
+                prepared.orderName(),
+                prepared.customerId(),
+                prepared.customerName(),
+                prepared.amount(),
+                prepared.currency()
+        );
+
+        PortOnePaymentGateway.PaymentDetails verifiedPayment =
+                portOnePaymentGateway.getPayment(prepared.paymentId());
+        if (!prepared.paymentId().equals(verifiedPayment.paymentId())) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 ID가 일치하지 않습니다");
+        }
+        if ("FAILED".equals(verifiedPayment.status())) {
+            markPaymentFailed(prepared.paymentId(), "포트원 결제 실패");
+            throw new ApiException(ErrorCode.INVALID_STATE, "첫 결제에 실패했습니다");
+        }
+        if (!"PAID".equals(verifiedPayment.status())) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제가 완료되지 않았습니다");
+        }
+        if (verifiedPayment.amount() == null
+                || prepared.amount().compareTo(verifiedPayment.amount()) != 0
+                || verifiedPayment.paidAt() == null) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
+        }
+        return transactionTemplate.execute(status -> {
+            Payment payment = paymentRepository.findByPaymentId(prepared.paymentId())
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+            Subscription subscription = payment.getSubscription();
+            payment.markPaid(verifiedPayment.amount(), verifiedPayment.paidAt());
+            subscription.activate(verifiedPayment.paidAt());
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    organizationId,
+                    userId,
+                    "PAYMENT_PAID",
+                    "Payment",
+                    payment.getId(),
+                    "첫 구독 결제 완료: " + verifiedPayment.amount()
+            ));
+
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    organizationId,
+                    userId,
+                    "SUBSCRIPTION_ACTIVATED",
+                    "Subscription",
+                    subscription.getId(),
+                    "구독 상태: PENDING → ACTIVE"
+            ));
+            return new SubscriptionRes(subscription);
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public SubscriptionRes findCurrent(Long organizationId) {
+        Subscription subscription = subscriptionRepository
+                .findFirstByOrganization_IdOrderByIdDesc(organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        return new SubscriptionRes(subscription);
+    }
+
+    private void markPaymentFailed(String paymentId, String reason) {
+        transactionTemplate.execute(status -> {
+            Payment payment = paymentRepository.findByPaymentId(paymentId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+            payment.markFailed(reason);
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    payment.getSubscription().getOrganization().getId(),
+                    payment.getCreatedBy().getId(),
+                    "PAYMENT_FAILED",
+                    "Payment",
+                    payment.getId(),
+                    reason
+            ));
+            return null;
+        });
+    }
+
+
+    private record PreparedPayment(
+            Long subscriptionId,
+            String paymentId,
+            String billingKey,
+            String orderName,
+            String customerId,
+            String customerName,
+            BigDecimal amount,
+            String currency
+    ) {
     }
 }
