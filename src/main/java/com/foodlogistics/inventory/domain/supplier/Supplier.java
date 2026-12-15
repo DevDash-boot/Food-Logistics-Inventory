@@ -1,9 +1,13 @@
-package com.foodlogistics.inventory.domain;
+package com.foodlogistics.inventory.domain.supplier;
 
 import com.foodlogistics.account.organization.Organization;
 import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 
+@Builder
 @Entity
 @Getter
 @Table(
@@ -13,6 +17,8 @@ import lombok.Getter;
                 columnNames = {"organization_id", "code"}
         )
 )
+@AllArgsConstructor
+@NoArgsConstructor
 public class Supplier {
 
     @Id
@@ -23,14 +29,23 @@ public class Supplier {
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 255)
     private String code; // 조직 안에서 거래처를 구분하는 업무 코드
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 255)
     private String name; //	화면에 표시할 거래처명
 
+    @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private SupplierStatus status; // 거래처의 상태
+    private SupplierStatus status = SupplierStatus.ACTIVE; // 거래처의 상태
+
+    public void changeName(String name) {
+        this.name = name;
+    }
+
+    public void changeStatus(SupplierStatus status) {
+        this.status = status;
+    }
 
 }

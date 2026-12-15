@@ -35,6 +35,63 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew build --no-daemon
+      # 테스트가 실패해도 원인을 볼 수 있게 리포트를 올림 (Actions 실행 화면의 Artifacts)
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report
+          path: build/reports/tests/test
+          retention-days: 7
+
+  # A-2) PR·push 모두: 프론트(React) 검사와 빌드. main에서는 Pages에 올릴 파일도 만든다.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v6
+      - name: Node 설치
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 의존성 설치
+        run: npm ci
+      - name: 린트
+        run: npm run lint
+      - name: 빌드
+        run: npm run build
+      # Pages에는 주소 되돌리기 설정이 없어, 404.html로 새로 고침해도 화면이 뜨게 함
+      - name: 404.html 만들기
+        run: cp dist/index.html dist/404.html
+      - name: Pages 산출물 올리기
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist
+
+  # A-3) main push 또는 main에서 수동 실행일 때: React 화면을 GitHub Pages에 배포
+  pages:
+    needs: frontend
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Pages 배포
+        id: deploy
+        uses: actions/deploy-pages@v5
 
   # B) main push 또는 수동 실행일 때: 이미지 만들어 ECR에 올리고 EC2에 배포
   deploy:
@@ -91,15 +148,15 @@ jobs:
             cd ~/app
             # 롤백용으로 지금 돌고 있는 태그를 기억
             PREV_TAG=$(grep '^APP_TAG=' .env | cut -d= -f2)
-            # .env의 APP_TAG= 줄을 찾아 값을 이번 커밋 번호로 바꿈
-            sed -i "s/^APP_TAG=.*/APP_TAG=${{ github.sha }}/" .env
             # EC2의 IAM 역할로 ECR 로그인 (끝의 \ = 다음 줄로 이어짐)
             aws ecr get-login-password --region ${{ env.AWS_REGION }} \
               | docker login --username AWS \
                 --password-stdin ${{ steps.login-ecr.outputs.registry }}
-            # 새 태그의 앱 이미지만 받기
-            docker compose pull my-server
-            # 바뀐 my-server만 다시 만듦 (MySQL·Redis·데이터는 그대로)
+            # 새 태그의 앱 이미지만 받기 (실패하면 .env는 이전 태그 그대로)
+            APP_TAG=${{ github.sha }} docker compose pull my-server
+            # 받기에 성공한 뒤에 .env의 APP_TAG= 값을 이번 커밋 번호로 바꿈
+            sed -i "s/^APP_TAG=.*/APP_TAG=${{ github.sha }}/" .env
+            # 바뀐 my-server만 다시 만듦 (MySQL·데이터는 그대로)
             docker compose up -d
             # 헬스체크: 5초 간격 최대 24번(약 2분) 확인
             for i in $(seq 1 24); do

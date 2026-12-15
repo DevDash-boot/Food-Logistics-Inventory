@@ -9,8 +9,10 @@
 - 검증 실패는 `400`, 권한 부족은 `403`, 대상 없음은 `404`, 상태·재고 충돌은 `409`를 사용한다.
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
 - 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
-- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면을 React SPA로 전환하는 안은 검토 중이며 확정되면 이 설명을 바꾼다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
+- Swagger UI의 **Authorize**에 JWT를 넣고 호출한다(`Bearer ` 접두어 제외). 가입(`POST /api/organizations`)·로그인(`POST /api/auth/login`)·`/api/health`는 문서에서 인증 제외로 표시하고, 에러 형식은 각 API의 `default` 응답으로 보인다.
+- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면은 React SPA로 전환하기로 했고, 옮기기 전까지 mustache 화면이 이 방식으로 남는다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
 - `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용하며, 적용 현황은 아래 "역할별 권한"을 따른다.
+- 다른 출처의 화면(React 개발 서버 등)은 환경 변수 `CORS_ALLOWED_ORIGINS`(쉼표 구분)에 적은 출처만 `/api`를 호출할 수 있다(#94). 기본값은 비어 있고(`local` 프로필만 `http://localhost:5173`), 같은 출처 호출은 영향이 없다. 허용 메서드는 `GET`·`POST`·`PATCH`·`DELETE`, 허용 요청 헤더는 `Authorization`·`Content-Type`이며, 화면이 읽을 수 있게 `Authorization`·`Refresh-Token` 응답 헤더를 노출한다. 사전 요청(`OPTIONS`)은 토큰 없이 응답한다.
 - 응답·에러 형식(`ApiResponse`·`ErrorResponse`·`PageResponse`)과 공통 에러 코드는 구현되어 있다(#14). 아래 엔드포인트는 기준 설계이며 파트별 Issue에서 구현한다. 구현이 끝난 API는 "요청·응답 예시"에 상세를 적는다.
 
 ## 기준 응답 형식
@@ -78,7 +80,7 @@
     - 클래스 단위 검증(예: 시작일이 종료일보다 앞서야 함)처럼 특정 필드가 없는 오류는 `field`가 `null`이다
   - `reason`: 해당 필드의 실패 사유. 서버 OS 언어나 요청 `Accept-Language`와 관계없이 한국어로 응답한다(`spring.web.locale: ko_KR` 고정)
 - `500`은 `message`를 고정 문구로 응답하고, 상세 원인은 서버 로그에만 남긴다.
-- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. SPA로 전환하면 화면 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다(제안, #96).
+- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. React로 옮긴 화면의 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다. mustache 에러 화면은 이전을 마치면 제거한다(#96).
 
 ### 공통 에러 코드표
 
@@ -91,6 +93,7 @@
 | 401 | `LOGIN_FAILED` | 로그인 실패. 로그인 ID가 없거나 비밀번호가 틀린 경우를 같은 응답으로 돌려준다 |
 | 401 | `REFRESH_TOKEN_INVALID` | refresh 토큰이 없거나 만료됐거나 이미 사용·폐기됨. 다시 로그인해야 한다 |
 | 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
+| 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
@@ -186,10 +189,14 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | POST | `/api/outbound-orders/**` (등록·취소·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/outbound-orders/**` (수량 수정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/picking-tasks/**` (시작·완료) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
+| POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| DELETE | `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 
-- 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`)·피킹(`OUTBOUND_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
+- 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
 
 ### 요청·응답 예시
 
@@ -291,9 +298,11 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 할당 해제(`POST /api/outbound-orders/{id}/release`, #6). 요청 본문은 없다.
 
 - `ALLOCATED` 상태인 할당을 모두 `RELEASED`로 바꾸고, 할당 수량을 가용 수량으로 되돌린다. 출고 요청은 `REQUESTED`가 된다.
-- 해제할 `ALLOCATED` 할당이 없으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 검수 중(`INSPECTING`)인 요청은 실제로 나가는(피킹 수량이 있는) LOT 중 출고 기준에 미달한 것이 있을 때만 해제할 수 있고, 이때는 `PICKED` 할당을 해제한다(#10). 기준을 모두 만족하면 `409 INVALID_STATE`다.
+- 해제할 할당이 없으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 할당 응답과 같은 구조다. 바깥 `status`는 `REQUESTED`, `allocations[].status`는 `RELEASED`다.
 - 해제 뒤에 다시 `allocate`를 호출해 재할당할 수 있다.
+- 할당과 해제는 감사 로그(`OUTBOUND_ALLOCATED`, `OUTBOUND_ALLOCATION_RELEASED`)를 남긴다. 기존 할당 결과를 돌려주는 재호출은 남기지 않는다.
 
 ### 식품 기능 추가분 (제안)
 
@@ -336,15 +345,31 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/suppliers` | 거래처 등록 |
-| GET | `/api/suppliers` | 거래처 검색 |
-| POST | `/api/products` | 상품 등록(유통기한 정책값 `imminentDays`·`minShippableDays` 선택 입력, #5) |
-| GET | `/api/products` | 상품 검색·목록 |
+| GET | `/api/suppliers` | 거래처 목록 |
+| PATCH | `/api/suppliers/{id}` | 거래처 이름·상태 수정 |
+| POST | `/api/products` | 상품 등록 및 카테고리 지정 |
+| GET | `/api/products` | 상품 목록 |
 | GET | `/api/products/{id}` | 상품 상세 |
-| PATCH | `/api/products/{id}` | 상품 수정·사용 중지(유통기한 정책값 수정 포함) |
+| PATCH | `/api/products/{id}` | 상품 이름·사용 여부·카테고리 수정 |
 | POST | `/api/warehouses` | 물류센터 등록 |
+| GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 20건 |
+| PATCH | `/api/warehouses/{id}` | 창고 이름 수정 (`{"name":"새 창고명"}`) |
 | GET | `/api/warehouses/{id}/locations` | 보관 위치 목록 |
 | POST | `/api/warehouses/{id}/locations` | 보관 위치 등록 |
+| PATCH | `/api/storage-locations/{locationId}?warehouseId={warehouseId}` | 보관 위치 코드·사용 여부 수정 |
+| POST | `/api/product-categories` | 상세 카테고리 등록 |
+| GET | `/api/product-categories?categoryGroup=DAIRY` | 지정 대분류의 상세 카테고리 목록, 이름 오름차순 |
+| PATCH | `/api/product-categories/{id}` | 상세 카테고리 이름 수정 |
+| DELETE | `/api/product-categories/{id}` | 상품이 참조하지 않는 상세 카테고리 삭제 |
 | GET | `/api/storage-locations` | 창고·보관 유형·사용 여부로 보관 위치 검색(#29) |
+
+#### 상품 카테고리 (#4)
+
+- 대분류 코드는 `AGRICULTURE`, `LIVESTOCK`, `SEAFOOD`, `DAIRY`, `PROCESSED_FOOD`, `UNCATEGORIZED`다. 보관 유형은 상품 등록에서 별도로 지정한다.
+- 상세 등록 요청은 `{"categoryGroup":"DAIRY","name":"요거트류"}` 형식이고, 이름 수정 요청은 `{"name":"발효유"}` 형식이다. 등록·목록·수정 응답 항목은 `id`, `categoryGroup`, `name`이다. 같은 조직·대분류 내 이름 중복은 `409`다.
+- 상품 등록·수정에서 `categoryId`를 지정하면 로그인 조직의 상세 카테고리를 연결하고 그 대분류를 사용한다. 함께 보낸 `categoryGroup`이 상세의 대분류와 다르면 `400`이다. 해당 조직에서 상세 ID를 찾지 못하면 `404`다.
+- 두 필드를 모두 생략하면 등록은 `UNCATEGORIZED`를 적용하고 수정은 기존 분류를 유지한다. 대분류만 지정하면 상세 연결을 비운다. 상품 등록·조회·수정 응답에 `categoryGroup`, `categoryId`, `categoryName`을 포함하며, 상세 미지정 시 ID와 이름은 `null`이다.
+- 상세 삭제 요청의 본문은 비워 둔다. 로그인 조직에서 대상을 찾지 못하면 `404`, 상품이 참조 중이면 `409`, 삭제 성공은 본문 없는 `204`다. 삭제 후 같은 조직과 대분류에서 같은 이름을 다시 등록할 수 있다.
 
 ### 입고·검수
 
@@ -401,10 +426,38 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
 | POST | `/api/customers` | 출고처 등록(#8) |
 | GET | `/api/customers` | 출고처 검색·목록(#8) |
-| GET | `/api/picking-tasks` | 피킹 작업 목록 |
-| POST | `/api/picking-tasks/{id}/complete` | 피킹 완료 |
-| POST | `/api/outbound-orders/{id}/inspection` | 출고 검수 |
-| POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감 |
+| GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9) |
+| POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9) |
+| POST | `/api/picking-tasks/{id}/complete` | 피킹 완료(`IN_PROGRESS`만, 라인별 `quantity`, 부족하면 `shortReason` 필수, #9) |
+| POST | `/api/outbound-orders/{id}/inspection` | 출고 검수(`result`, 불합격이면 `reason` 필수, `201`, #9) |
+| POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감(요청 본문 없음, `200`, #10) |
+
+- 피킹 완료 요청: `{"lines":[{"pickingLineId":1,"quantity":8,"shortReason":"파손 2개"}]}`. `quantity`는 0 이상, 할당 수량 이하다. 할당 수량보다 적은데 `shortReason`이 없거나 범위를 벗어나면 `400 VALIDATION_FAILED`, 대기 중이 아닌 작업의 시작이나 진행 중이 아닌 작업의 완료는 `409 INVALID_STATE`다.
+
+- 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다. 예외로, 검수 중(`INSPECTING`)인 요청에 출고 기준에 미달한 LOT가 있으면 해제할 수 있다.
+- 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
+- 피킹 완료와 출고 검수는 감사 로그(`PICKING_COMPLETED`, `OUTBOUND_INSPECTED`)를 남긴다. 피킹 시작은 남기지 않는다.
+- 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
+- 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
+
+출고 확정(`POST /api/outbound-orders/{id}/confirm`, #10) 응답 `data`:
+
+```json
+{
+  "id": 1,
+  "status": "SHIPPED",
+  "shippedAt": "2026-12-11T15:00:00",
+  "lines": [
+    { "inventoryLotId": 1, "inventoryBalanceId": 1, "quantity": 8 }
+  ]
+}
+```
+
+- 요청이 `INSPECTING`이고 최신 검수가 `PASSED`일 때만 확정한다. `lines[].quantity`는 실출고(피킹) 수량이다. LOT 번호와 위치 코드는 재고(#5) 연동 후 추가한다.
+- 확정 직전에 LOT를 다시 검사한다. 기준일은 오늘과 출고 요청일 중 늦은 날이고, 유통기한까지 남은 일수가 `minShippableDays`보다 적은 LOT가 하나라도 있으면 전체를 거부한다. 피킹 수량이 0인 LOT는 나가지 않으므로 판정하지 않는다. 이때는 할당을 해제하고 다시 할당해야 한다. 해제하면 피킹 작업이 삭제되고, 이전 검수 합격은 불합격 이력(`출고 기준 미달로 할당 해제`)을 남겨 무효가 되며, 요청은 `REQUESTED`로 돌아간다.
+- 할당 수량 전체를 할당 재고에서 차감하고, 미출고 잔량은 가용으로 되돌린다. 거래 이력은 `SHIPMENT`(실출고)와 `RELEASE`(잔량)다. 지금은 임시 구현이라 재고와 이력이 바뀌지 않는다.
+- 에러: 다른 담당 역할 `403 FORBIDDEN`, 없는 요청·다른 조직 `404 NOT_FOUND`, 검수 전·불합격·이미 확정·출고 기준 미달 `409 INVALID_STATE`. 실패하면 상태·재고·이력이 함께 롤백된다.
+- 감사 로그 `OUTBOUND_SHIPPED`를 남긴다.
 
 ### 반품·품질
 
@@ -449,7 +502,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 - `POST /api/outbound-orders/{id}/allocate`는 LOT 가용 수량을 잠근 뒤 할당한다.
 - `POST /api/outbound-orders/{id}/release`는 출고 요청을 잠근 뒤 해제하므로 같은 할당을 두 번 되돌리지 않는다.
-- `POST /api/outbound-orders/{id}/confirm`은 중복 확정을 거부한다.
+- `POST /api/outbound-orders/{id}/confirm`은 출고 요청을 잠근 뒤 확정한다. 동시에 들어온 요청은 하나만 성공하고 나머지는 `409 INVALID_STATE`다.
 - 출고·입고·적치·조정이 실패하면 상태와 수량 변경이 함께 롤백되어야 한다.
 - `POST /api/subscriptions`와 `POST /api/payments/{id}/refund`는 같은 `payment_id`를 한 번만 처리한다.
 - `POST /api/payments/webhook`은 `event_id`로 중복 이벤트를 거부한다.

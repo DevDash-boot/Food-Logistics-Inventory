@@ -1,4 +1,4 @@
-package com.foodlogistics.inventory.domain;
+package com.foodlogistics.inventory.domain.supplier;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;

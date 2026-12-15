@@ -3,22 +3,30 @@ package com.foodlogistics.common.config;
 import com.foodlogistics.account.auth.JwtAuthenticationFilter;
 import com.foodlogistics.account.auth.JwtUtil;
 import com.foodlogistics.account.auth.LoginUserService;
+import com.foodlogistics.common.security.CorsErrorProcessor;
 import com.foodlogistics.common.security.SecurityErrorHandler;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
 
 @Configuration
 public class SecurityConfig {
@@ -45,6 +53,22 @@ public class SecurityConfig {
         return new ProviderManager(daoAuthenticationProvider);
     }
 
+    // 다른 출처의 화면이 /api 를 호출할 수 있게 한다(#94). 허용 출처가 비어 있으면 다른 출처는 모두 거절한다.
+    // 빈으로 등록하지 않고 보안 체인에만 넣는다.
+    private CorsFilter corsFilter(List<String> allowedOrigins, ObjectMapper objectMapper) {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(allowedOrigins);
+        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
+        config.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE));
+        config.setExposedHeaders(List.of(HttpHeaders.AUTHORIZATION, "Refresh-Token"));
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", config);
+
+        CorsFilter filter = new CorsFilter(source);
+        filter.setCorsProcessor(new CorsErrorProcessor(objectMapper));
+        return filter;
+    }
 
     // local 프로필에서만 등록되는 Swagger 전용 체인
     @Bean
@@ -58,10 +82,12 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    SecurityFilterChain filterChain(HttpSecurity http , JwtUtil jwtUtil , SecurityErrorHandler securityErrorHandler) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, JwtUtil jwtUtil, SecurityErrorHandler securityErrorHandler,
+                                    @Value("${cors.allowed-origins}") List<String> allowedOrigins,
+                                    ObjectMapper objectMapper) throws Exception {
         // JWT + Authorization 이므로 csrf , 폼로그인 , httpBasic은 비활성화.
         http.csrf(csrf -> csrf.disable())
-                .cors(Customizer.withDefaults())
+                .cors(cors -> cors.disable())
                 .sessionManagement(s ->
                         s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .formLogin(f -> f.disable())
@@ -79,11 +105,27 @@ public class SecurityConfig {
                                         "/favicon.ico")
                                 .permitAll()
 
+//                                카테고리 관리
+                                .requestMatchers(HttpMethod.POST, "/api/product-categories")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/products", "/api/suppliers",
+                                        "/api/warehouses", "/api/warehouses/{id}/locations")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/products/{id}", "/api/suppliers/{id}",
+                                        "/api/storage-locations/{locationId}")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/product-categories/{id}")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.DELETE, "/api/product-categories/{id}")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+
                                 .requestMatchers(HttpMethod.POST , "/api/users")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/outbound-orders/**")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/outbound-orders/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/picking-tasks/**")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/customers")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
@@ -95,8 +137,13 @@ public class SecurityConfig {
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook")
                                 .permitAll()
+
+                                .requestMatchers(HttpMethod.PATCH, "/api/warehouses/{id}")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+
                                 .anyRequest()
                                 .authenticated())
+                .addFilterBefore(corsFilter(allowedOrigins, objectMapper), UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new JwtAuthenticationFilter(jwtUtil) , UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

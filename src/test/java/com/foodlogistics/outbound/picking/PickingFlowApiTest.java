@@ -1,0 +1,378 @@
+package com.foodlogistics.outbound.picking;
+
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.outbound.allocation.AllocationTestConfig;
+import com.foodlogistics.outbound.allocation.FakeAllocationStockPort;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// 할당 → 피킹 → 출고 검수 흐름을 HTTP 수준에서 확인한다. (#9)
+// 동시 시작은 PickingServiceConcurrencyTest가 확인한다.
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(AllocationTestConfig.class)
+@Transactional
+class PickingFlowApiTest {
+
+    private static final String ORDER = "/api/outbound-orders/{id}";
+    private static final String TASK = "/api/picking-tasks/{id}";
+    private static final long PRODUCT = 1L;
+    private static final LocalDateTime REQUESTED_AT = LocalDateTime.now().plusDays(7);
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    OrganizationRepository organizationRepository;
+
+    @Autowired
+    CustomerRepository customerRepository;
+
+    @Autowired
+    OutboundOrderRepository outboundOrderRepository;
+
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    PickingRepository pickingRepository;
+
+    @Autowired
+    FakeAllocationStockPort stock;
+
+    private Organization organization;
+    private Long userId;
+    private Long orderId;
+
+    @BeforeEach
+    void setUp() {
+        stock.reset();
+        organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "피킹 API 조직"));
+        Customer customer = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null));
+        OutboundOrder order = OutboundOrder.create(organization, customer, REQUESTED_AT);
+        order.addLine(PRODUCT, 10);
+        orderId = outboundOrderRepository.save(order).getId();
+        userId = userRepository.save(User.builder()
+                .loginId("picking-api-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("피킹 테스트")
+                .organization(organization)
+                .build()).getId();
+        login(organization.getId(), "ROLE_OUTBOUND_STAFF");
+    }
+
+    // ---------- 작업 생성·해제 ----------
+
+    @Test
+    void 전부_할당되면_LOT별_라인을_가진_대기_작업이_생긴다() throws Exception {
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].pickingStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data.content[0].outboundStatus").value("ALLOCATED"))
+                .andExpect(jsonPath("$.data.content[0].lines.length()").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[0].allocatedQuantity").value(6))
+                .andExpect(jsonPath("$.data.content[0].lines[1].allocatedQuantity").value(4));
+    }
+
+    @Test
+    void 재고가_부족해_부분_할당이면_작업이_생기지_않는다() throws Exception {
+        stock.addLot(1, 1, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(30), 9);
+
+        mockMvc.perform(post(ORDER + "/allocate", orderId)).andExpect(status().isOk());
+
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+    }
+
+    @Test
+    void 시작_전에는_할당을_해제할_수_있고_작업도_삭제된다() throws Exception {
+        allocateTwoLots();
+
+        mockMvc.perform(post(ORDER + "/release", orderId)).andExpect(status().isOk());
+
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+        assertThat(stock.balance(1).getAvailable()).isEqualTo(6);
+        assertThat(stock.balance(1).getAllocated()).isZero();
+    }
+
+    @Test
+    void 시작한_뒤에는_할당_해제가_409이고_재고는_그대로다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        start(task).andExpect(status().isOk());
+
+        expectInvalidState(mockMvc.perform(post(ORDER + "/release", orderId)));
+
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(6);
+        assertThat(stock.balance(2).getAllocated()).isEqualTo(4);
+    }
+
+    // ---------- 정상 흐름 ----------
+
+    @Test
+    void 시작_완료_합격까지_상태가_바뀌고_재고_수량은_그대로다() throws Exception {
+        PickingTask task = allocateTwoLots();
+
+        start(task)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pickingStatus").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.outboundStatus").value("PICKING"))
+                .andExpect(jsonPath("$.data.assigneeId").value(userId));
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pickingStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.outboundStatus").value("INSPECTING"))
+                .andExpect(jsonPath("$.data.lines[0].quantity").value(6));
+        expectAllocationStatus("PICKED");
+
+        inspect("PASSED", null)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.outboundOrderId").value(orderId))
+                .andExpect(jsonPath("$.data.result").value("PASSED"))
+                .andExpect(jsonPath("$.data.outboundStatus").value("INSPECTING"));
+
+        // 재고 차감은 출고 확정(#10)에서 한다
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(6);
+        assertThat(stock.balance(2).getAllocated()).isEqualTo(4);
+    }
+
+    @Test
+    void 부족_수량은_사유를_함께_기록한다() throws Exception {
+        PickingTask task = startedTask();
+
+        complete(task, line(task, 0, 5, "파손 1개"), line(task, 1, 0, "위치에 없음"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines[0].quantity").value(5))
+                .andExpect(jsonPath("$.data.lines[0].shortReason").value("파손 1개"))
+                .andExpect(jsonPath("$.data.lines[1].quantity").value(0));
+    }
+
+    @Test
+    void 검수_불합격이면_재피킹_상태로_돌아가고_다시_합격할_수_있다() throws Exception {
+        PickingTask task = completedTask();
+
+        inspect("FAILED", "수량 불일치")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.reason").value("수량 불일치"))
+                .andExpect(jsonPath("$.data.outboundStatus").value("PICKING"));
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(jsonPath("$.data.content[0].pickingStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data.content[0].assigneeId").doesNotExist())
+                .andExpect(jsonPath("$.data.content[0].lines[0].quantity").doesNotExist());
+        expectAllocationStatus("ALLOCATED");
+        // 재피킹 대기 중에도 할당은 해제할 수 없다
+        expectInvalidState(mockMvc.perform(post(ORDER + "/release", orderId)));
+
+        start(task).andExpect(status().isOk());
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        inspect("PASSED", null).andExpect(status().isCreated());
+    }
+
+    // ---------- 순서 위반 ----------
+
+    @Test
+    void 시작_전_완료와_피킹_전_검수는_409다() throws Exception {
+        PickingTask task = allocateTwoLots();
+
+        expectInvalidState(complete(task, line(task, 0, 6, null), line(task, 1, 4, null)));
+        expectInvalidState(inspect("PASSED", null));
+    }
+
+    @Test
+    void 중복_시작과_중복_완료는_409다() throws Exception {
+        PickingTask task = startedTask();
+        expectInvalidState(start(task));
+
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        expectInvalidState(complete(task, line(task, 0, 6, null), line(task, 1, 4, null)));
+    }
+
+    @Test
+    void 합격한_출고_요청은_다시_검수할_수_없다() throws Exception {
+        completedTask();
+        inspect("PASSED", null).andExpect(status().isCreated());
+
+        expectInvalidState(inspect("PASSED", null));
+        expectInvalidState(inspect("FAILED", "다시 검수"));
+    }
+
+    // ---------- 입력 검증 ----------
+
+    @Test
+    void 할당_수량보다_많거나_음수면_400이다() throws Exception {
+        PickingTask task = startedTask();
+
+        expectValidationFailed(complete(task, line(task, 0, 7, null), line(task, 1, 4, null)));
+        expectValidationFailed(complete(task, line(task, 0, -1, "음수"), line(task, 1, 4, null)));
+    }
+
+    @Test
+    void 부족한데_사유가_없거나_공백이면_400이다() throws Exception {
+        PickingTask task = startedTask();
+
+        expectValidationFailed(complete(task, line(task, 0, 5, null), line(task, 1, 4, null)));
+        expectValidationFailed(complete(task, line(task, 0, 5, "  "), line(task, 1, 4, null)));
+    }
+
+    @Test
+    void 라인이_빠지거나_중복되거나_남의_라인이면_400이다() throws Exception {
+        PickingTask task = startedTask();
+
+        expectValidationFailed(complete(task, line(task, 0, 6, null)));
+        expectValidationFailed(complete(task, line(task, 0, 6, null), line(task, 0, 6, null)));
+        expectValidationFailed(complete(task, line(task, 0, 6, null), lineJson(999999L, 4, null)));
+        expectValidationFailed(complete(task));
+    }
+
+    @Test
+    void 불합격_사유가_없거나_결과가_없으면_400이다() throws Exception {
+        completedTask();
+
+        expectValidationFailed(inspect("FAILED", null));
+        expectValidationFailed(inspect("FAILED", " "));
+        expectValidationFailed(mockMvc.perform(post(ORDER + "/inspection", orderId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}")));
+    }
+
+    // ---------- 권한·조직 ----------
+
+    @Test
+    void 다른_담당_역할은_조회만_되고_변경은_403이다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        login(organization.getId(), "ROLE_INBOUND_STAFF");
+
+        mockMvc.perform(get("/api/picking-tasks")).andExpect(status().isOk());
+        expectForbidden(start(task));
+        expectForbidden(complete(task, line(task, 0, 6, null), line(task, 1, 4, null)));
+        expectForbidden(inspect("PASSED", null));
+    }
+
+    @Test
+    void 다른_조직에는_작업이_보이지_않고_변경은_404다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        login(organization.getId() + 1000, "ROLE_OUTBOUND_STAFF");
+
+        mockMvc.perform(get("/api/picking-tasks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        expectNotFound(start(task));
+        expectNotFound(complete(task, line(task, 0, 6, null), line(task, 1, 4, null)));
+        expectNotFound(inspect("PASSED", null));
+    }
+
+    // ---------- 준비 ----------
+
+    private void login(Long organizationId, String role) {
+        JwtPrincipal principal = new JwtPrincipal(userId, organizationId, "picking-tester",
+                List.of(new SimpleGrantedAuthority(role)));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+    }
+
+    // 6개(먼저 만료)와 4개 LOT으로 나눠 전부 할당하고 생성된 작업을 돌려준다
+    private PickingTask allocateTwoLots() throws Exception {
+        stock.addLot(1, 1, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(30), 6);
+        stock.addLot(2, 2, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(60), 4);
+        mockMvc.perform(post(ORDER + "/allocate", orderId)).andExpect(status().isOk());
+        return pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
+    }
+
+    private PickingTask startedTask() throws Exception {
+        PickingTask task = allocateTwoLots();
+        start(task).andExpect(status().isOk());
+        return task;
+    }
+
+    private PickingTask completedTask() throws Exception {
+        PickingTask task = startedTask();
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        return task;
+    }
+
+    // ---------- 요청 ----------
+
+    private ResultActions start(PickingTask task) throws Exception {
+        return mockMvc.perform(post(TASK + "/start", task.getId()));
+    }
+
+    private ResultActions complete(PickingTask task, String... lines) throws Exception {
+        return mockMvc.perform(post(TASK + "/complete", task.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lines\":[" + String.join(",", lines) + "]}"));
+    }
+
+    private ResultActions inspect(String result, String reason) throws Exception {
+        return mockMvc.perform(post(ORDER + "/inspection", orderId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"result\":\"" + result + "\",\"reason\":" + quote(reason) + "}"));
+    }
+
+    private String line(PickingTask task, int index, int quantity, String shortReason) {
+        return lineJson(new ArrayList<>(task.getLines()).get(index).getId(), quantity, shortReason);
+    }
+
+    private String lineJson(Long lineId, int quantity, String shortReason) {
+        return "{\"pickingLineId\":" + lineId + ",\"quantity\":" + quantity
+                + ",\"shortReason\":" + quote(shortReason) + "}";
+    }
+
+    private String quote(String value) {
+        return value == null ? "null" : "\"" + value + "\"";
+    }
+
+    // ---------- 확인 ----------
+
+    private void expectAllocationStatus(String allocationStatus) throws Exception {
+        mockMvc.perform(get(ORDER + "/allocations", orderId))
+                .andExpect(jsonPath("$.data[0].status").value(allocationStatus))
+                .andExpect(jsonPath("$.data[1].status").value(allocationStatus));
+    }
+
+    private void expectInvalidState(ResultActions actions) throws Exception {
+        actions.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATE"));
+    }
+
+    private void expectValidationFailed(ResultActions actions) throws Exception {
+        actions.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    private void expectForbidden(ResultActions actions) throws Exception {
+        actions.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    private void expectNotFound(ResultActions actions) throws Exception {
+        actions.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+}
