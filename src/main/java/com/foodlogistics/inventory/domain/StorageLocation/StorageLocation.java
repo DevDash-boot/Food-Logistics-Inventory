@@ -31,7 +31,7 @@ public class StorageLocation {
     @JoinColumn(name = "warehouse_id", nullable = false)
     private Warehouse warehouse;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 255)
     private String code;
 
     @Enumerated(EnumType.STRING)

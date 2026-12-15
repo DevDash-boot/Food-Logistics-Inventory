@@ -29,7 +29,7 @@ public class ProductCategory {
     @Column(name = "category_group", nullable = false)
     private ProductCategoryGroup categoryGroup;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 255)
     private String name;
 
     @Builder

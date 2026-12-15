@@ -32,10 +32,10 @@ public class Product {
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 255)
     private String sku; // 	재고의 종류. 상품코드
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 255)
     private String name; // 상품 표시명
 
     @Enumerated(EnumType.STRING)

@@ -6,6 +6,7 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.category.dto.ProductCategoryRequest;
 import com.foodlogistics.inventory.domain.category.dto.ProductCategoryResponse;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +18,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class ProductCategoryService {
 
+    private final ProductRepository productRepository;
     private final ProductCategoryRepository productCategoryRepository;
     private final OrganizationRepository organizationRepository;
 
@@ -70,5 +72,18 @@ public class ProductCategoryService {
 
         category.changeName(name);
         return category;
+    }
+
+    @Transactional
+    public void deleteCategory(Long categoryId, Long organizationId) {
+        ProductCategory category = productCategoryRepository
+                .findByIdAndOrganizationId(categoryId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if (productRepository.existsByCategoryId(categoryId)) {
+            throw new ApiException(ErrorCode.CONFLICT, "상품이 연결된 상세 카테고리는 삭제할 수 없습니다.");
+        }
+
+        productCategoryRepository.delete(category);
     }
 }

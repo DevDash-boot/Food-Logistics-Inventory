@@ -159,7 +159,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(
-                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, false));
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, false, null, null));
 
         assertEquals("요거트", product.getName());
         assertFalse(product.isActive());
@@ -169,17 +169,24 @@ class ProductServiceTest {
 
     @Test
     void 상품명만_요청하면_공백을_제거하고_사용_상태를_유지한다() {
-        Product product = Product.builder().name("요거트").active(true).build();
+        ProductCategory category = ProductCategory.builder()
+                .categoryGroup(ProductCategoryGroup.DAIRY).name("요거트류").build();
+        Product product = Product.builder().name("요거트").active(true)
+                .categoryGroup(ProductCategoryGroup.DAIRY).category(category).build();
         when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(
-                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(" 새 요거트 ", null));
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(" 새 요거트 ", null, null, null));
 
         assertEquals("새 요거트", product.getName());
         assertTrue(product.isActive());
         assertEquals("새 요거트", response.name());
         assertTrue(response.active());
+        assertSame(category, product.getCategory());
+        assertEquals(ProductCategoryGroup.DAIRY, response.categoryGroup());
+        assertEquals("요거트류", response.categoryName());
+        verifyNoInteractions(categoryRepository);
     }
 
     @Test
@@ -189,8 +196,48 @@ class ProductServiceTest {
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> productService.updateProduct(
-                        42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, false)));
+                        42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, false, null, null)));
 
         assertEquals(ErrorCode.NOT_FOUND, exception.getErrorCode());
+    }
+
+    @Test
+    void 상세_카테고리만_지정하면_대분류도_함께_변경한다() {
+        Product product = Product.builder().categoryGroup(ProductCategoryGroup.DAIRY).build();
+        ProductCategory category = mock(ProductCategory.class);
+        when(category.getCategoryGroup()).thenReturn(ProductCategoryGroup.SEAFOOD);
+        when(category.getId()).thenReturn(12L);
+        when(category.getName()).thenReturn("생선");
+        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+                .thenReturn(Optional.of(product));
+        when(categoryRepository.findByIdAndOrganizationId(12L, ORGANIZATION_ID))
+                .thenReturn(Optional.of(category));
+
+        var response = productService.updateProduct(
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, null, null, 12L));
+
+        assertSame(category, product.getCategory());
+        assertEquals(ProductCategoryGroup.SEAFOOD, response.categoryGroup());
+        assertEquals(12L, response.categoryId());
+        assertEquals("생선", response.categoryName());
+    }
+
+    @Test
+    void 대분류만_수정하면_기존_상세_카테고리를_해제한다() {
+        ProductCategory category = ProductCategory.builder()
+                .categoryGroup(ProductCategoryGroup.DAIRY).name("요거트류").build();
+        Product product = Product.builder()
+                .categoryGroup(ProductCategoryGroup.DAIRY).category(category).build();
+        when(productRepository.findByIdAndOrganizationId(42L, ORGANIZATION_ID))
+                .thenReturn(Optional.of(product));
+
+        var response = productService.updateProduct(42L, ORGANIZATION_ID,
+                new ProductRequest.UpdateProduct(null, null, ProductCategoryGroup.DAIRY, null));
+
+        assertNull(product.getCategory());
+        assertEquals(ProductCategoryGroup.DAIRY, response.categoryGroup());
+        assertNull(response.categoryId());
+        assertNull(response.categoryName());
+        verifyNoInteractions(categoryRepository);
     }
 }

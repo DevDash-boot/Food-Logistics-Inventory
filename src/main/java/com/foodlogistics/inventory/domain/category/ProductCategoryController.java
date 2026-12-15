@@ -48,4 +48,13 @@ public class ProductCategoryController {
 
         return ApiResponse.ok(ProductCategoryResponse.ListItem.from(category));
     }
+
+    @DeleteMapping("/api/product-categories/{id}")
+    public ResponseEntity<Void> deleteCategory(
+            @PathVariable("id") Long id,
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal
+    ) {
+        productCategoryService.deleteCategory(id, jwtPrincipal.organizationId());
+        return ResponseEntity.noContent().build();
+    }
 }

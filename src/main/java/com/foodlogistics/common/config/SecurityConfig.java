@@ -108,7 +108,15 @@ public class SecurityConfig {
 //                                카테고리 관리
                                 .requestMatchers(HttpMethod.POST, "/api/product-categories")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/products", "/api/suppliers",
+                                        "/api/warehouses", "/api/warehouses/{id}/locations")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/products/{id}", "/api/suppliers/{id}",
+                                        "/api/storage-locations/{locationId}")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/product-categories/{id}")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.DELETE, "/api/product-categories/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
 
                                 .requestMatchers(HttpMethod.POST , "/api/users")

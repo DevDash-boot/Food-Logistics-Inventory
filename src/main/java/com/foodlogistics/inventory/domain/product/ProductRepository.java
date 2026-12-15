@@ -14,4 +14,6 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Page<Product> findByOrganizationId(Long organizationId, Pageable pageable);
 
     Optional<Product> findByIdAndOrganizationId(Long id, Long organizationId);
+
+    boolean existsByCategoryId(Long categoryId);
 }
