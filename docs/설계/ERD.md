@@ -18,6 +18,10 @@
 erDiagram
   User ||--o{ AuditLog : records
   User ||--o{ RefreshToken : holds
+  Organization ||--o{ BoardPost : has
+  User ||--o{ BoardPost : writes
+  User ||--o{ BoardComment : writes
+  BoardPost ||--o{ BoardComment : has
   Organization ||--o{ User : employs
   Organization ||--o{ Subscription : subscribes
   Organization ||--o{ BillingKey : registers
@@ -142,6 +146,26 @@ erDiagram
     bigint id PK
     bigint user_id FK
     bigint role_id FK
+  }
+  BoardPost {
+    bigint id PK
+    bigint organization_id FK
+    bigint writer_id FK
+    string post_type
+    string category
+    string status
+    boolean pinned
+    string title
+    text content
+    datetime created_at
+    datetime updated_at
+  }
+  BoardComment {
+    bigint id PK
+    bigint post_id FK
+    bigint writer_id FK
+    string content
+    datetime created_at
   }
   RefreshToken {
     bigint id PK
@@ -934,7 +958,7 @@ erDiagram
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
 | PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |
 | 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
-| BoardPost, BoardComment | 설계만 있음 | #124 |
+| BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 인덱스는 실습 후 추가) | #124 |
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
 | 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
