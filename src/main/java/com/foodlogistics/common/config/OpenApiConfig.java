@@ -107,4 +107,12 @@ public class OpenApiConfig {
                 .packagesToScan("com.foodlogistics.subscription")
                 .build();
     }
+
+    @Bean
+    GroupedOpenApi boardApi() {
+        return GroupedOpenApi.builder()
+                .group("7-게시판")
+                .packagesToScan("com.foodlogistics.board")
+                .build();
+    }
 }
