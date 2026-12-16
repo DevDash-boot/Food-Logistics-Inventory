@@ -1,4 +1,41 @@
 {{> layout/header}}
 <h1>구독·결제</h1>
 <p>WMS 구독 요금 결제 화면 (D 담당)</p>
+<button
+    type="button"
+    id="issue-billing-key"
+    data-store-id="{{portOneStoreId}}"
+    data-channel-key="{{portOneChannelKey}}">
+    테스트 빌링키 발급
+</button>
+
+<pre id="billing-key-result"></pre>
+
+<script src="https://cdn.portone.io/v2/browser-sdk.js"></script>
+<script>
+    document.getElementById("issue-billing-key").addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        const resultElement = document.getElementById("billing-key-result");
+
+        try {
+            const result = await window.PortOne.requestIssueBillingKey({
+                storeId: button.dataset.storeId,
+                channelKey: button.dataset.channelKey,
+                billingKeyMethod: "EASY_PAY",
+                issueId: `wms-test-${crypto.randomUUID()}`,
+                issueName: "WMS 구독 테스트"
+            });
+
+            if (!result || result.code) {
+                resultElement.textContent =
+                    result?.message ?? "빌링키 발급이 취소되었거나 실패했습니다.";
+                return;
+            }
+
+            resultElement.textContent = result.billingKey;
+        } catch (error) {
+            resultElement.textContent = String(error);
+        }
+    });
+</script>
 {{> layout/footer}}
