@@ -34,14 +34,13 @@ public class InboundOrderReq {
             @NotNull(message = "합격 수량은 필수입력입니다") @PositiveOrZero Integer passQuantity ,
             @NotNull(message = "불합격 수량은 필수입력입니다") @PositiveOrZero Integer failQuantity) {}
 
-    public record UpdateOrderReq(
+ public record UpdateOrderReq(
             Long supplierId ,
             @FutureOrPresent(message = "변경할 입고예정일은 금일 이후여야 합니다") LocalDate expectedDate ,
-            @NotEmpty List<@NotNull @Valid UpdateLineReq> inbound) {}
+            List<@NotNull @Valid UpdateLineReq> inbound) {}
 
     public record UpdateLineReq(
             Long inboundLineId ,
-            @NotNull(message = "변경할 상품은 필수입력입니다") Long productId ,
-            @NotNull(message = "변경할 입고예정 수량은 필수입력입니다")
+            Long productId ,
             @Positive(message = "수량은 1이상이어야합니다") Integer expectedQuantity) {}
 }
