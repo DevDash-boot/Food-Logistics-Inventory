@@ -76,8 +76,13 @@ ollama pull bge-m3
 ### 1.2 의존성 (`build.gradle`)
 
 ```groovy
+dependencyManagement {
+    imports {
+        mavenBom 'org.springframework.ai:spring-ai-bom:2.1.0'
+    }
+}
+
 dependencies {
-    implementation platform('org.springframework.ai:spring-ai-bom:2.1.0')  // 버전은 여기서 한 번만
 
     implementation 'org.springframework.ai:spring-ai-starter-model-ollama' // 채팅 + 임베딩
     implementation 'org.springframework.ai:spring-ai-vector-store'         // SimpleVectorStore
