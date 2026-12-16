@@ -9,7 +9,7 @@ import java.util.List;
 
 public class InboundOrderRes {
 
-    // 입고 등록시 (사용할 실제 응답)
+    // 입고 등록시
     public record InboundRes(
             Long inboundOrderId ,
             Long supplierId ,
@@ -37,27 +37,7 @@ public class InboundOrderRes {
         }
     }
 
-    // 입고 목록조회(사용할 실제 응답)
-    public record InboundListRes(
-            Long inboundOrderId ,
-            String supplierName ,
-            InboundStatus status ,
-            LocalDate expectedDate ,
-            LocalDate createdAt ,
-            Long lineCount) {}
-
-    // 입고 상세항목 조회 (사용할 실제 응답)
-    public record InboundLineListRes(
-            Long inboundOrderId ,
-            Long supplierId ,
-            String supplierName ,
-            LocalDate expectedDate ,
-            LocalDate createdAt ,
-            InboundStatus status ,
-            List<InboundLineRes> lines ,
-            List<InspectionDetailRes> inspections) {}
-
-    // 검수 시 (사용할 실제 응답)
+    // 검수 시
     public record ReceivingInspectionRes(
             Long inboundOrderId ,
             InboundStatus status ,
@@ -121,4 +101,49 @@ public class InboundOrderRes {
              , lot.getExpirationDate());
         }
     }
+
+    // 입고 등록서 목록조회
+    public record InboundListRes(
+            Long inboundOrderId ,
+            String supplierName ,
+            InboundStatus status ,
+            LocalDate expectedDate ,
+            LocalDateTime createdAt ,
+            Long lineCount) {}
+
+    // 입고 상세항목 조회
+    public record InboundDetailRes(
+            Long inboundOrderId ,
+            Long supplierId ,
+            String supplierName ,
+            LocalDate expectedDate ,
+            LocalDateTime createdAt ,
+            InboundStatus status ,
+            List<InboundLineDetailRes> lineDetailRes) {
+        public static InboundDetailRes of(InboundOrder order , List<InboundLineDetailRes> res){
+            return new InboundDetailRes(order.getId() , order.getSupplier().getId() ,
+                    order.getSupplier().getName() , order.getExpectedDate() , order.getCreatedAt() ,
+                    order.getStatus() , res);
+        }
+    }
+
+    // 입고 상세조회시 필요한 항목
+    public record InboundLineDetailRes(
+            Long inboundLineId ,
+            Long productId ,
+            String productName ,
+            int expectedQuantity ,
+            Integer receivedQuantity ,
+            Long inspectionId ,
+            Long inspectorId ,
+            String inspectorName ,
+            Integer passQuantity ,
+            Integer failQuantity ,
+            InboundInspectionResult result ,
+            BigDecimal temperature ,
+            LocalDateTime manufactureDate ,
+            LocalDateTime expirationDate ,
+            String reason ,
+            Long lotId ,
+            String lotNumber) {}
 }

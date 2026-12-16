@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Getter
 @Entity
@@ -39,7 +40,7 @@ public class InboundOrder {
 
     @CreationTimestamp
     @Column(nullable = false)
-    private LocalDate createdAt;
+    private LocalDateTime createdAt;
 
     @Builder
     public InboundOrder(Organization organization , Supplier supplier , LocalDate expectedDate){
@@ -50,27 +51,46 @@ public class InboundOrder {
     }
 
     public void startInspection(){
-        if(this.status != InboundStatus.REQUESTED) throw new ApiException(ErrorCode.INVALID_STATE);
+        if (status != InboundStatus.REQUESTED) {
+            String message = switch (status) {
+                case INSPECTING -> "이미 검수 중인 입고 건입니다.";
+                case CANCELLED -> "취소된 입고 건은 검수할 수 없습니다.";
+                default -> "이미 검수가 완료된 입고 건입니다. 입고 상세에서 검수 결과를 확인해 주세요.";
+            };
+            throw new ApiException(ErrorCode.INVALID_STATE, message);
+        }
         this.status = InboundStatus.INSPECTING;
     }
 
     public void setPassed(){
-        if(this.status != InboundStatus.INSPECTING) throw new ApiException(ErrorCode.INVALID_STATE);
-        this.status = InboundStatus.PASSED;
+        finishInspection(InboundStatus.PASSED);
     }
 
     public void setPartialPassed(){
-        if(this.status != InboundStatus.INSPECTING) throw new ApiException(ErrorCode.INVALID_STATE);
-        this.status = InboundStatus.PARTIAL_PASSED;
+        finishInspection(InboundStatus.PARTIAL_PASSED);
     }
 
     public void setFailed(){
-        if(this.status != InboundStatus.INSPECTING) throw new ApiException(ErrorCode.INVALID_STATE);
-        this.status = InboundStatus.FAILED;
+        finishInspection(InboundStatus.FAILED);
+    }
+
+    private void finishInspection(InboundStatus result) {
+        if (status != InboundStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE ,
+                    "검수 중인 입고 건에만 검수 결과를 등록할 수 있습니다. 현재 상태는 '%s'입니다.".formatted(status.getMsg()));
+        }
+        status = result;
     }
 
     public void setConfirm() {
-        if(this.status != InboundStatus.PASSED && this.status != InboundStatus.PARTIAL_PASSED) throw new ApiException(ErrorCode.INVALID_STATE);
-        this.status = InboundStatus.PUTAWAY_PENDING;
+        switch (status) {
+            case PASSED, PARTIAL_PASSED -> status = InboundStatus.PUTAWAY_PENDING;
+            case REQUESTED -> throw new ApiException(ErrorCode.INVALID_STATE, "입고 검수를 먼저 진행해 주세요.");
+            case INSPECTING -> throw new ApiException(ErrorCode.INVALID_STATE, "검수 중입니다. 검수를 마친 뒤 입고를 확정해 주세요.");
+            case FAILED -> throw new ApiException(ErrorCode.INVALID_STATE, "전량 불합격으로 입고를 확정할 수 없습니다.");
+            case PUTAWAY_PENDING -> throw new ApiException(ErrorCode.INVALID_STATE, "이미 입고 확정된 건으로 적치 대기 중입니다.");
+            case COMPLETED -> throw new ApiException(ErrorCode.INVALID_STATE, "이미 적치가 완료되어 입고를 다시 확정할 수 없습니다.");
+            case CANCELLED -> throw new ApiException(ErrorCode.INVALID_STATE, "취소된 입고 건은 확정할 수 없습니다.");
+        }
     }
 }
