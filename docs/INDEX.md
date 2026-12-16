@@ -380,6 +380,19 @@ docs:
   - local 프로필
   - Swagger UI
 
+- path: docs/가이드/Swagger-사용법.md
+  title: Swagger 사용법·로그인부터 파트별 API 호출 순서
+  summary: local 프로필에서 Swagger UI를 열고 조직 가입·로그인·Authorize에 토큰을 넣는 방법, 권한별 호출 범위, 재고·입고·출고·반품·구독·게시판 파트별 호출 순서와 예시 요청 본문, Swagger에 안 보이는 API, 자주 막히는 응답을 정리한다
+  keywords:
+  - Swagger
+  - Swagger UI
+  - API 호출
+  - 로그인
+  - Authorize
+  - 토큰
+  - 예시 요청
+  - 수동 테스트
+
 - path: docs/가이드/Flyway-마이그레이션.md
   title: Flyway 마이그레이션 사용 방법·DB 스키마 변경 절차
   summary: 프로필별 Flyway와 ddl-auto 동작, 마이그레이션 파일 위치와 이름 규칙, 파일을 추가해야 하는 변경, 작업 순서, 적용한 파일 수정 금지, 기존 DB baseline 처리, 자주 막히는 상황을 정리한다
@@ -416,7 +429,7 @@ docs:
 
 - path: docs/가이드/Spring_AI.md
   title: Spring AI 기본 정리·개념과 코드 예시
-  summary: AI 도우미 구현에 필요한 Spring AI 개념, Ollama 준비, 의존성·설정, ChatClient, Structured Output, VectorStore·RAG, Tool Calling, Session Memory의 예시와 안전 수칙을 정리한다
+  summary: AI 도우미 구현에 필요한 Spring AI 개념, Ollama 준비, 의존성·설정, ChatClient, Structured Output, Advisors, VectorStore, 모듈형 RAG와 평가, Tool Calling·MCP, Session Memory, Observability, Multimodality의 예시와 안전 수칙을 정리한다
   keywords:
   - Spring AI
   - Ollama
@@ -424,6 +437,10 @@ docs:
   - Structured Output
   - Tool Calling
   - Advisor
+  - RAG
+  - MCP
+  - Session Memory
+  - Observability
   - build.gradle
 
 - path: docs/기능/AI-RAG-문서질의.md
