@@ -26,7 +26,7 @@ docs:
 
 - path: docs/설계/기능-목록.md
   title: 기능 목록·기능별 상태 흐름과 핵심 규칙, 주요 엔터티
-  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 게시판, 권한·감사, 공통 API, 인프라, RAG, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
+  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 게시판, 권한·감사, 공통 API, 인프라, AI 도우미, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
   keywords:
   - 기능 목록
   - 상태 흐름
@@ -390,10 +390,25 @@ docs:
   - authorized_keys
   - 계정 ID
 
-- path: docs/기능/AI-RAG-문서질의.md
-  title: 선택 기능 RAG·Spring AI 기반 WMS 문서 질의
-  summary: 핵심 기능 완료 후 진행하는 문서 질의 RAG의 포함·제외 범위, 권장 구조, 엔터티·DTO, API, 답변 원칙, 모델·환경 정책, 테스트와 완료·보류 조건을 정리한다
+- path: docs/가이드/Spring_AI.md
+  title: Spring AI 기본 정리·개념과 코드 예시
+  summary: AI 도우미 구현에 필요한 Spring AI 개념, Ollama 준비, 의존성·설정, ChatClient, Structured Output, VectorStore·RAG, Tool Calling, Session Memory의 예시와 안전 수칙을 정리한다
   keywords:
+  - Spring AI
+  - Ollama
+  - ChatClient
+  - Structured Output
+  - Tool Calling
+  - Advisor
+  - build.gradle
+
+- path: docs/기능/AI-RAG-문서질의.md
+  title: 선택 기능 Spring AI 기반 WMS AI 도우미
+  summary: 입력 도우미(변경안 확인·적용·되돌리기), 읽기 전용 조회, 문서 질의 RAG의 포함·제외 범위, 구조, 구현 순서, 엔터티·DTO, API, 작업 원칙, 테스트와 완료·진행 조건을 정리한다
+  keywords:
+  - AI 도우미
+  - 입력 도우미
+  - Tool Calling
   - RAG
   - Spring AI
   - 문서 질의
