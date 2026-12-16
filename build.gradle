@@ -62,9 +62,13 @@ dependencies {
     // JWT
     implementation 'com.auth0:java-jwt:4.6.2'
 
-    // 1단계: 입력 도우미
-    implementation 'org.springframework.ai:spring-ai-starter-model-ollama'
-    implementation 'org.springframework.ai:spring-ai-session-advisor'
+    // Spring AI
+    implementation 'org.springframework.ai:spring-ai-starter-model-ollama' // 채팅 + 임베딩
+    implementation 'org.springframework.ai:spring-ai-vector-store'         // SimpleVectorStore
+    implementation 'org.springframework.ai:spring-ai-rag'                  // RAG Advisor
+    implementation 'org.springframework.ai:spring-ai-markdown-document-reader'
+    implementation 'org.springframework.ai:spring-ai-session'              // 대화 저장
+    implementation 'org.springframework.ai:spring-ai-session-advisor'      // ChatClient 연동
 }
 
 tasks.named('test') {

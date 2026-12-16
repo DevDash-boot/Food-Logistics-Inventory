@@ -1,4 +1,13 @@
 spring:
+  ai:
+    ollama:
+      base-url: http://localhost:11434
+      chat:
+        model: qwen3.5:4b
+        temperature: 0.2   # 낮을수록 일관된 답. 업무 도우미는 낮게
+        num-ctx: 8192      # 한 번에 읽는 토큰 수
+      embedding:
+        model: bge-m3
   # 콘솔창 색상 설정.
   output:
     ansi:
