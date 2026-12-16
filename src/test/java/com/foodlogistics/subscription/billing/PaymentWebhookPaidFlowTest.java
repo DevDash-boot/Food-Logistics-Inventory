@@ -59,6 +59,76 @@ class PaymentWebhookPaidFlowTest {
     @MockitoBean
     private PortOnePaymentGateway portOnePaymentGateway;
 
+    @Autowired
+    private PaymentCompletionService paymentCompletionService;
+
+    @Autowired
+    private PaymentWebhookEventRepository webhookEventRepository;
+
+    @Test
+    void mismatchedPaidWebhookIsRecordedWithoutChangingPaymentState() {
+        String suffix = UUID.randomUUID().toString();
+        BigDecimal amount = new BigDecimal("200000");
+        LocalDateTime paidAt = LocalDateTime.now();
+
+        Organization organization = organizationRepository.save(
+                new Organization("webhook-mismatch-test-" + suffix)
+        );
+        User createdBy = createTestUser(organization, suffix);
+
+        SubscriptionPlan plan = subscriptionPlanRepository.save(
+                SubscriptionPlan.create(
+                        "WHM-" + suffix,
+                        "웹훅 금액 불일치 테스트 플랜",
+                        amount,
+                        "KRW"
+                )
+        );
+        BillingKey billingKey = billingKeyRepository.save(
+                BillingKey.create(organization, "billing-mismatch-" + suffix, "카드")
+        );
+        Subscription subscription = subscriptionRepository.save(
+                Subscription.create(organization, plan, billingKey)
+        );
+
+        String paymentId = "webhook-mismatch-payment-" + suffix;
+        paymentRepository.save(Payment.create(subscription, createdBy, paymentId, amount));
+
+        given(portOnePaymentGateway.getPayment(paymentId))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        paymentId,
+                        "PAID",
+                        amount.add(BigDecimal.ONE),
+                        paidAt
+                ));
+
+        String eventId = "event-mismatch-" + suffix;
+        PortOneWebhookPayload payload = new PortOneWebhookPayload(
+                "Transaction.Paid",
+                OffsetDateTime.now(),
+                new PortOneWebhookPayload.Data(
+                        "store-test",
+                        paymentId,
+                        "transaction-mismatch",
+                        null
+                )
+        );
+
+        paymentWebhookService.process(eventId, payload);
+
+        Payment savedPayment = paymentRepository.findByPaymentId(paymentId).orElseThrow();
+
+        assertThat(savedPayment.getStatus()).isEqualTo(PaymentStatus.READY);
+        assertThat(savedPayment.getSubscription().getStatus()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(webhookEventRepository.existsByEventId(eventId)).isTrue();
+
+        var logs = auditLogRepository
+                .searchByOrganization(organization.getId(), PageRequest.of(0, 20))
+                .getContent();
+
+        assertThat(logs).isEmpty();
+    }
+
     @Test
     void paidWebhookActivatesSubscriptionAndRecordsAuditLogsOnce() {
         String suffix = UUID.randomUUID().toString();
@@ -112,6 +182,18 @@ class PaymentWebhookPaidFlowTest {
         String eventId = "event-" + suffix;
         paymentWebhookService.process(eventId, payload);
         paymentWebhookService.process(eventId, payload);
+
+        Subscription completedAgain = paymentCompletionService.completePaidPayment(
+                paymentId,
+                new PortOnePaymentGateway.PaymentDetails(
+                        paymentId,
+                        "PAID",
+                        amount,
+                        paidAt
+                )
+        );
+
+        assertThat(completedAgain.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
 
         Payment savedPayment = paymentRepository.findByPaymentId(paymentId)
                 .orElseThrow();
