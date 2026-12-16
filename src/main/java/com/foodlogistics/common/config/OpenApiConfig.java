@@ -115,4 +115,12 @@ public class OpenApiConfig {
                 .packagesToScan("com.foodlogistics.board")
                 .build();
     }
+
+    @Bean
+    GroupedOpenApi assistantApi() {
+        return GroupedOpenApi.builder()
+                .group("8-AI")
+                .packagesToScan("com.foodlogistics.assistant")
+                .build();
+    }
 }

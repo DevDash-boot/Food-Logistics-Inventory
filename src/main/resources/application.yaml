@@ -47,3 +47,8 @@ portone:
 # 다른 출처에서 /api 를 호출할 수 있는 화면 주소(쉼표 구분). 비어 있으면 다른 출처는 모두 거절한다.
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+
+# AI 도우미(#30). 기본은 끄고, 로컬에서 테스트할 때만 true로 켠다. (환경 변수: WMS_ASSISTANT_ENABLED=true)
+wms:
+  assistant:
+    enabled: false
