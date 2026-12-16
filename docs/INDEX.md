@@ -26,7 +26,7 @@ docs:
 
 - path: docs/설계/기능-목록.md
   title: 기능 목록·기능별 상태 흐름과 핵심 규칙, 주요 엔터티
-  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 권한·감사, 공통 API, 인프라, RAG, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
+  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 게시판, 권한·감사, 공통 API, 인프라, RAG, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
   keywords:
   - 기능 목록
   - 상태 흐름
@@ -55,7 +55,7 @@ docs:
 
 - path: docs/설계/도메인-모델.md
   title: 도메인 모델·파트별 기준 엔터티와 핵심 재고 정책
-  summary: 입고·재고·출고·반품·공통 영역별 엔터티 이름 목록과 FEFO, 만료 상품 출고 금지, 할당·가용 수량 분리, 거래 이력 추적 정책을 짧게 정리한다
+  summary: 입고·재고·출고·게시판·반품·공통 영역별 엔터티 이름 목록과 FEFO, 만료 상품 출고 금지, 할당·가용 수량 분리, 거래 이력 추적 정책을 짧게 정리한다
   keywords:
   - 도메인 모델
   - 엔터티 목록
@@ -69,7 +69,7 @@ docs:
 
 - path: docs/설계/ERD.md
   title: ERD·엔터티 관계도와 컬럼, 상태값 기준
-  summary: 재고 설계 원칙(상품·LOT·위치 단위 추적, 가용·할당·격리 수량 분리, 조직 단위 데이터 분리), 전체 Mermaid ERD와 파트별(계정·입고·재고·출고·반품·구독) ERD, 테이블·코드 매핑, 입고·적치·출고·반품 등의 상태값 기준을 정리한다
+  summary: 재고 설계 원칙(상품·LOT·위치 단위 추적, 가용·할당·격리 수량 분리, 조직 단위 데이터 분리), 전체 Mermaid ERD와 파트별(계정·입고·재고·출고·반품·구독·게시판) ERD, 테이블·코드 매핑, 입고·적치·출고·반품 등의 상태값 기준을 정리한다
   keywords:
   - ERD
   - 테이블
@@ -136,7 +136,7 @@ docs:
 
 - path: docs/설계/코드-컨벤션.md
   title: 코드 컨벤션·패키지 구조, 계층별 책임, 클래스 이름 규칙
-  summary: com.foodlogistics 아래 영역별 패키지 트리(account·inbound·inventory·outbound·returnquality·subscription·common), 계층별 책임, Controller·Service·Repository·Req·Res 이름 규칙, 테이블 이름과 응답·예외·JPA·트랜잭션·테스트 기준을 정리한다
+  summary: com.foodlogistics 아래 영역별 패키지 트리(account·inbound·inventory·outbound·returnquality·subscription·board·common), 계층별 책임, Controller·Service·Repository·Req·Res 이름 규칙, 테이블 이름과 응답·예외·JPA·트랜잭션·테스트 기준을 정리한다
   keywords:
   - 코드 컨벤션
   - 패키지 구조
@@ -152,7 +152,7 @@ docs:
 
 - path: docs/설계/클래스-다이어그램.md
   title: 클래스 다이어그램·영역별 클래스 책임과 호출 관계
-  summary: 계정, 입고, 재고, 출고, 반품·품질, 구독·결제, 공통 영역의 Controller·Service·Repository·Entity 관계를 Mermaid classDiagram으로 보이고, 영역별 구현 시 핵심 확인점과 패키지 배치 기준을 정리한다
+  summary: 계정, 입고, 재고, 출고, 반품·품질, 구독·결제, 게시판, 공통 영역의 Controller·Service·Repository·Entity 관계를 Mermaid classDiagram으로 보이고, 영역별 구현 시 핵심 확인점과 패키지 배치 기준을 정리한다
   keywords:
   - 클래스 다이어그램
   - classDiagram
@@ -199,9 +199,22 @@ docs:
   - 웹훅
   - 플랜
 
+- path: docs/기능/게시판.md
+  title: 게시판·공지사항과 인수인계 설계, 인덱스 실습
+  summary: 공지사항·인수인계 게시판의 포함·제외 범위, 접근 방식 비교, 엔터티와 API, 권한 규칙, 30만 건 인덱스 실습 방법과 측정 표, 일정, 테스트와 완료 조건을 정리한다
+  keywords:
+  - 게시판
+  - 공지사항
+  - 인수인계
+  - 댓글
+  - 인덱스
+  - EXPLAIN ANALYZE
+  - 더미 데이터
+  - 실행 계획
+
 - path: docs/프로젝트/작업-분배.md
   title: 작업 분배·A/B/C/D 담당 이슈와 코드 경계, 충돌 최소화 규칙
-  summary: 파트별 주담당·협업 이슈 번호, 작업량 균형 기준, 패키지 경계(inbound·inventory·outbound·returnquality·common), 브랜치 규칙, PR 충돌 최소화와 PR 담당 기준, 인수인계 방법을 정리한다
+  summary: 파트별 주담당·협업 이슈 번호, 작업량 균형 기준, 패키지 경계(inbound·inventory·outbound·returnquality·board·common), 브랜치 규칙, PR 충돌 최소화와 PR 담당 기준, 인수인계 방법을 정리한다
   keywords:
   - 작업 분배
   - 역할
@@ -254,6 +267,14 @@ docs:
   - MockMvc
   - gradlew test
   - H2
+
+- path: docs/테스트/자동/board.md
+  title: 자동 테스트 board — 공지사항·인수인계·댓글
+  summary: 게시판 API 테스트의 실행 명령과 영역별 시나리오(공지, 입력값 경계, 인수인계, 댓글, 권한, 감사 로그, 조직 범위·글 유형·인증), 아직 확인하지 못하는 것
+  keywords:
+  - 자동 테스트
+  - board
+  - 게시판
 
 - path: docs/테스트/자동/common.md
   title: 자동 테스트 common — 공통 응답·예외·페이징
@@ -403,7 +424,7 @@ docs:
 
 - path: docs/테스트/수동/C-출고-공통.md
   title: 파트 C 수동 테스트 — 출고·공통
-  summary: FEFO 할당, 출고 요청·피킹·확정, 공통 응답·페이징, Swagger, 권한, 배포 확인 결과를 기록하는 표
+  summary: FEFO 할당, 출고 요청·피킹·확정, 공통 응답·페이징, Swagger, 권한, 배포, 게시판 확인 결과를 기록하는 표
   keywords:
   - 수동 테스트
   - 출고

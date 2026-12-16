@@ -8,7 +8,7 @@
 - 성공 응답은 HTTP 상태 코드와 자원 정보를 반환한다.
 - 검증 실패는 `400`, 권한 부족은 `403`, 대상 없음은 `404`, 상태·재고 충돌은 `409`를 사용한다.
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
-- 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
+- 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`, `7-게시판`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
 - Swagger UI의 **Authorize**에 JWT를 넣고 호출한다(`Bearer ` 접두어 제외). 가입(`POST /api/organizations`)·로그인(`POST /api/auth/login`)·`/api/health`는 문서에서 인증 제외로 표시하고, 에러 형식은 각 API의 `default` 응답으로 보인다.
 - 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면은 React SPA로 전환하기로 했고, 옮기기 전까지 mustache 화면이 이 방식으로 남는다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
 - `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용하며, 적용 현황은 아래 "역할별 권한"을 따른다.
@@ -192,10 +192,13 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | POST | `/api/picking-tasks/**` (시작·완료) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
+| POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
+| POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
 | POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | DELETE | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 
+- 인수인계는 업무 담당과 관계없이 주고받으므로 "변경은 담당 역할만" 원칙의 예외다. 작성자 검사는 Service에서 한다.
 - 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
 
 ### 요청·응답 예시
@@ -502,6 +505,60 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 - 구독이 유효하지 않으면 업무 변경 API는 `403`과 에러 코드 `SUBSCRIPTION_REQUIRED`를 반환한다.
 - 환불 불가·금액 초과·이미 환불된 결제는 `409`를 반환한다.
 - 결제 금액 불일치와 서명 검증 실패는 `400`을 반환한다.
+
+### 게시판 (#124)
+
+API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규칙은 [게시판](../기능/게시판.md)을 따른다.
+
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/api/notices` | 공지 목록 |
+| GET | `/api/notices/pinned` | 상단 고정 공지 |
+| GET | `/api/notices/{id}` | 공지 상세 |
+| POST | `/api/notices` | 공지 작성(`ORG_ADMIN`) |
+| PATCH | `/api/notices/{id}` | 공지 수정·고정(`ORG_ADMIN`) |
+| DELETE | `/api/notices/{id}` | 공지 삭제(`ORG_ADMIN`) |
+| GET | `/api/handovers` | 인수인계 목록 |
+| GET | `/api/handovers/{id}` | 인수인계 상세와 댓글 |
+| POST | `/api/handovers` | 인수인계 작성 |
+| PATCH | `/api/handovers/{id}` | 수정(작성자, `ORG_ADMIN`) |
+| PATCH | `/api/handovers/{id}/status` | 처리 상태 변경 |
+| DELETE | `/api/handovers/{id}` | 삭제(작성자, `ORG_ADMIN`) |
+| POST | `/api/handovers/{id}/comments` | 댓글 작성 |
+| DELETE | `/api/handovers/{id}/comments/{commentId}` | 댓글 삭제(작성자, `ORG_ADMIN`) |
+
+#### 요청
+
+| 요청 | 항목 |
+|---|---|
+| 공지 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `pinned`(작성은 생략하면 `false`, 수정은 필수) |
+| 인수인계 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `category`(필수) |
+| 처리 상태 변경 | `status`(`OPEN`, `DONE`) |
+| 댓글 작성 | `content`(필수, 1000자 이하) |
+| 공지 목록 조건 | `keyword`, `page`, `size` |
+| 인수인계 목록 조건 | `category`, `status`, `writerId`, `keyword`, `page`, `size` |
+
+- 조직 ID와 작성자 ID는 요청에서 받지 않고 로그인 정보에서 정한다.
+- 감사 로그를 남긴다: 처리 상태 변경(`HANDOVER_STATUS_CHANGED`, 값이 바뀔 때만), 삭제(`NOTICE_DELETED`, `HANDOVER_DELETED`, `BOARD_COMMENT_DELETED`). 작성과 수정은 남기지 않는다.
+- 목록은 최신순(`createdAt` 내림차순)이며 `sort`는 `createdAt`, `id`만 허용하고 페이징 형식은 `PageResponse`를 따른다.
+
+#### 응답 `data`
+
+| 대상 | 항목 |
+|---|---|
+| 목록 한 건 | `id`, `title`, `writerId`, `createdAt`, `pinned`, `category`, `status`(공지는 `category`·`status`가 `null`, 인수인계는 `pinned`가 `false`) |
+| 상세 | 목록 항목, `content`, `updatedAt`, `comments`(최신순, 공지는 빈 목록). 인수인계 상세·수정·상태 변경 응답에 댓글을 담는다 |
+| 댓글 | `id`, `writerId`, `content`, `createdAt` |
+
+#### 상태 코드
+
+| 상황 | 응답 |
+|---|---|
+| 작성 성공(글·댓글) | `201` |
+| 조회·수정·삭제 성공 | `200` |
+| 빈 값, 길이 초과 | `400 VALIDATION_FAILED` |
+| 권한 없는 작성·수정·삭제 | `403 FORBIDDEN` |
+| 없는 글·댓글, 다른 조직, 유형이 다른 주소로 조회 | `404 NOT_FOUND` |
 
 ### 운영·감사
 
