@@ -29,6 +29,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -95,6 +96,56 @@ class InboundOrderQueryTest {
         var today = LocalDate.now().atStartOfDay();
         return new InboundOrderReq.InspectionReq(lineId, 100, today.minusDays(1), today.plusDays(30),
                 reason, new BigDecimal(temperature), pass, 100 - pass);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"INACTIVE,활성화", "DELETED,삭제"})
+    void 등록할_수_없는_상품의_코드와_원인을_안내한다(InventoryStatus state, String cause) throws Exception {
+        var item = product("FOOD002", StorageType.FROZEN);
+        item.changeStatus(state);
+        mvc.perform(post(BASE).with(as(staff)).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"supplierId":%d,"expectedDate":"%s","inboundLines":[
+                        {"productId":%d,"expectedQuantity":10},{"productId":%d,"expectedQuantity":5}]}
+                        """.formatted(supplier.getId(), LocalDate.now().plusDays(1), chilled.getId(), item.getId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message").value(containsString("FOOD002")))
+                .andExpect(jsonPath("$.message").value(containsString(cause)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REQUESTED,검수를 먼저", "FAILED,전량 불합격", "PUTAWAY_PENDING,이미 입고 확정"})
+    void 확정할_수_없는_이유를_상태별로_안내한다(InboundStatus state, String cause) throws Exception {
+        var order = order(supplier, chilled);
+        Long id = order.inboundOrderId();
+        if (state != InboundStatus.REQUESTED) {
+            int pass = state == InboundStatus.FAILED ? 0 : 100;
+            var line = inspection(order.lines().getFirst().inboundLineId(), pass, "5", "파손");
+            service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), id);
+            if (state == InboundStatus.PUTAWAY_PENDING) {
+                service.confirm(staff, id);
+            }
+        }
+        mvc.perform(post(BASE + "/{id}/confirm", id).with(as(staff)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message").value(containsString(cause)));
+    }
+
+    @Test
+    void 중복_검수는_검수_완료를_안내한다() throws Exception {
+        var order = order(supplier, chilled);
+        var id = order.lines().getFirst().inboundLineId();
+        var line = inspection(id, 100, "5", null);
+        service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
+        mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(as(staff))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"inspectionLines":[{"inboundLineId":%d,"receivedQuantity":100,"passQuantity":100,
+                        "failQuantity":0,"temperature":5,"manufactureDate":"%s","expirationDate":"%s"}]}
+                        """.formatted(id, line.manufactureDate(), line.expirationDate())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message").value(containsString("이미 검수가 완료")));
     }
 
     @Test

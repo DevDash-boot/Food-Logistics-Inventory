@@ -49,7 +49,12 @@ public class InboundOrderService {
         Supplier supplier = supplierRepository.findByIdAndOrganizationId(orderReq.supplierId() , orgId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
-        if(supplier.getStatus() != InventoryStatus.ACTIVE) throw new ApiException(ErrorCode. INVALID_STATE , "이 거래처는 거래중단 상태입니다");
+        if (supplier.getStatus() != InventoryStatus.ACTIVE) {
+            String message = supplier.getStatus() == InventoryStatus.DELETED
+                    ? "삭제된 거래처입니다. 다른 거래처를 선택해 주세요."
+                    : "거래가 중단된 거래처입니다. 거래처를 활성화한 뒤 다시 요청해 주세요.";
+            throw new ApiException(ErrorCode.INVALID_STATE , message);
+        }
 
         List<Long> productIds = orderReq.inboundLines().stream()
                 .map(InboundOrderReq.LineReq::productId).distinct().toList();
@@ -58,7 +63,13 @@ public class InboundOrderService {
 
         if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND, "등록되어있지 않은 상품이 존재합니다");
 
-        if(products.stream().anyMatch(p -> p.getStatus() != InventoryStatus.ACTIVE)) throw new ApiException(ErrorCode.INVALID_STATE);
+        for (Product product : products) {
+            if (product.getStatus() == InventoryStatus.ACTIVE) continue;
+            String message = product.getStatus() == InventoryStatus.DELETED
+                    ? "상품 코드 %s는 삭제된 상품입니다. 다른 상품을 선택해 주세요."
+                    : "상품 코드 %s는 비활성 상태입니다. 상품을 활성화한 뒤 다시 요청해 주세요.";
+            throw new ApiException(ErrorCode.INVALID_STATE , message.formatted(product.getSku()));
+        }
 
         // 상품들을 map으로 변환. --> for문으로 id로 상품 하나씩 꺼낼필요없이 바로 쓰려고
         Map<Long , Product> productMap = products.stream()
@@ -168,7 +179,9 @@ public class InboundOrderService {
 
         List<ReceivingInspection> inspections = receivingInspectionRepository.findAllPassedInspections(inboundOrderId);
 
-        if(inspections.isEmpty()) throw new ApiException(ErrorCode.INVALID_STATE , "합격상품이 없는 검수항목입니다");
+        if (inspections.isEmpty()) {
+            throw new ApiException(ErrorCode.INVALID_STATE , "합격 수량이 있는 검수 기록이 없어 입고를 확정할 수 없습니다.");
+        }
 
         List<InventoryLot> lots = inspections.stream()
                 .map(i -> {

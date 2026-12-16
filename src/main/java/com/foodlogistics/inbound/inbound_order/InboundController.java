@@ -6,6 +6,7 @@ import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.common.web.AllowedSort;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -48,7 +49,7 @@ public class InboundController {
     public ResponseEntity<ApiResponse<PageResponse<InboundOrderRes.InboundListRes>>> inboundList(
             @AuthenticationPrincipal JwtPrincipal jwtPrincipal ,
             @RequestParam(required = false) InboundStatus status , @RequestParam(required = false) Long supplierId ,
-            @AllowedSort({"id" , "expectedDate" , "createdAt"}) Pageable pageable){
+            @ParameterObject @AllowedSort({"id" , "expectedDate" , "createdAt"}) Pageable pageable){
             return ApiResponse.ok(inboundOrderService.inboundList(jwtPrincipal , status , supplierId , pageable));
     }
 
