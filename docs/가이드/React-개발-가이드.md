@@ -2,7 +2,7 @@
 
 `frontend/`의 React 화면을 실행하고 고치는 방법, 작업할 때 지킬 점을 정리한다. SPA의 개념과 전환 배경은 [화면 SPA 전환 가이드](화면-SPA-전환-가이드.md), DB와 백엔드 실행은 [로컬 개발 환경](로컬-개발-환경.md)을 본다.
 
-> 지금 React 화면은 **골격만 있다.** 첫 화면과 없는 주소 화면뿐이고 업무 화면, API 호출, 로그인, 토큰 처리는 아직 없다. 업무 화면은 옮기기 전까지 mustache를 쓴다.
+> 지금 React 화면은 **로그인과 공통 틀까지** 있다. 로그인 화면, 로그인 후 첫 화면, 접근 권한 없음·없는 주소 화면, API 호출 코드, 로그인 상태 유지, 로그인하지 않았을 때의 이동이 있고 업무 화면은 아직 없다. 업무 화면은 옮기기 전까지 mustache를 쓴다.
 
 ## 1. 구성
 
@@ -19,12 +19,64 @@ frontend/
   vite.config.js
   public/            그대로 복사되는 파일(favicon)
   src/
-    main.jsx         시작점. BrowserRouter로 앱을 감싼다
-    App.jsx          주소와 화면 연결
-    index.css        공통 스타일
-    layouts/         공통 틀(상단 제목)
-    pages/           화면
+    main.jsx         시작점. BrowserRouter와 AuthProvider로 앱을 감싼다
+    App.jsx          주소와 화면 연결. 로그인해야 볼 화면은 RequireAuth 안에 둔다
+    index.css        공통 스타일(색·간격 변수)
+    api/             API 호출(client.js), 로그인(auth.js), 토큰 보관(session.js)
+    auth/            로그인 상태(AuthProvider, useAuth), 로그인 필요 화면 보호(RequireAuth)
+    components/      공통 컴포넌트(ErrorBoundary)
+    layouts/         공통 틀(상단 제목, 로그인한 사용자와 로그아웃)
+    pages/           화면(로그인, 첫 화면, 접근 권한 없음, 없는 주소)
 ```
+
+### 폴더와 파일별 역할
+
+| 폴더·파일 | 역할 | 수정 |
+|---|---|---|
+| `main.jsx` | 시작점. 라우터와 로그인 상태(`AuthProvider`)로 앱을 감싼다 | 공통(팀에 알림) |
+| `App.jsx` | 주소와 화면을 잇는 표. 새 화면의 라우트를 여기에 한 줄 추가한다 | 공통(팀에 알림) |
+| `index.css` | 공통 스타일과 색·간격 변수 | 공통(팀에 알림) |
+| `layouts/Layout.jsx` | 모든 화면에 보이는 틀(헤더, 사용자 이름, 로그아웃) | 공통(팀에 알림) |
+| `api/client.js` | 모든 API 호출의 통로. 토큰 붙이기, 응답·오류 처리, 401 처리 | 공통(C) |
+| `api/auth.js` | 로그인 요청과 내 정보 조회 | 공통(C) |
+| `api/session.js` | 토큰과 사용자를 `sessionStorage`에 저장·삭제 | 공통(C) |
+| `auth/AuthProvider.jsx`, `authContext.js` | 로그인한 사용자를 앱 전체에 공유 | 공통(C) |
+| `auth/useAuth.js` | 화면에서 로그인 정보를 꺼내는 훅 | 공통(C) |
+| `auth/RequireAuth.jsx` | 로그인하지 않았으면 로그인 화면으로 보낸다 | 공통(C) |
+| `auth/roleLabels.js` | 권한 코드(`ORG_ADMIN` 등)를 화면용 이름으로 바꾼다 | 공통(C) |
+| `components/ErrorBoundary.jsx` | 화면을 그리다 난 오류를 잡아 안내를 보여 준다 | 공통(C) |
+| `pages/LoginPage.jsx` 등 | 로그인, 첫 화면, 접근 권한 없음, 없는 주소 화면 | 공통(C) |
+
+### 파트별로 작업하는 곳
+
+공통 파일은 건드리지 않고 아래 자기 위치에 파일을 추가한다. 하위 폴더 이름은 mustache `templates/`의 영역 이름과 맞춘다.
+
+| 파트 | 화면 (`pages/`) | API 호출 (`api/`) | 라우트 (`App.jsx`) |
+|---|---|---|---|
+| A 입고·사용자 | `pages/inbound/`, `pages/account/` | `api/inbound.js`, `api/users.js` | 입고·사용자 관리 주소 추가 |
+| B 재고·창고 | `pages/inventory/` | `api/inventory.js` | 재고·창고 주소 추가 |
+| C 출고·게시판 | `pages/outbound/`, `pages/board/` | `api/outbound.js`, `api/board.js` | 출고·게시판 주소 추가 |
+| D 반품·품질·구독 | `pages/returnquality/`, `pages/subscription/` | `api/returns.js`, `api/subscription.js` | 반품·구독 주소 추가 |
+
+- 여러 파트가 쓸 부품(버튼, 표, 페이지 이동 등)은 `components/`에 두되, 만들기 전에 팀에 알린다. 한 파트에서만 쓰는 부품은 자기 `pages/<영역>/` 안에 둔다.
+- API 호출 함수는 `api/client.js`의 `get`·`post`를 써서 파트별 파일에 모은다. 예: `api/board.js`에 `fetchNotices()`.
+- `App.jsx`는 모두가 고치는 파일이라 PR마다 충돌하기 쉽다. 라우트는 자기 영역끼리 모아서 한 덩어리로 추가한다.
+
+### 로그인 버튼을 누르면 일어나는 일
+
+```text
+LoginPage → useAuth().signIn → api/auth.js(login) → api/client.js → 서버
+                                    └ 토큰 저장(api/session.js) → AuthProvider가 user 갱신 → 첫 화면으로 이동
+```
+
+### 로그인과 API 호출 쓰는 법
+
+- API는 `api/client.js`의 `get`, `post`, `patch`, `del`로 호출한다. 토큰이 자동으로 붙고, 성공하면 `data`를 돌려주며, 실패하면 `ApiError`(`status`, `code`, `message`, `errors`)를 던진다. 화면에서 `fetch`를 직접 쓰지 않는다.
+- 로그인 사용자는 `useAuth()`로 꺼낸다(`user`, `isLoggedIn`, `signIn`, `logout`). `user`는 `{ id, loginId, name, organizationId, organizationName, roleCodes }`다.
+- 로그인한 사람만 볼 화면은 `App.jsx`의 `<RequireAuth>` 안에 라우트를 추가한다. 로그인하지 않았거나 토큰이 만료(401)되면 로그인 화면으로 보내고, 로그인하면 원래 가려던 주소로 돌아온다.
+- 토큰은 브라우저 `sessionStorage`에 보관한다. 새로 고침해도 유지되고 탭을 닫으면 사라진다.
+- 개발 중 API 주소는 기본이 `http://localhost:8080`이다. 바꾸려면 `VITE_API_BASE_URL`을 준다. 배포 빌드는 값이 없으면 같은 출처를 쓴다.
+- 권한이 없는 화면은 `/forbidden`으로 보낸다. 화면의 권한 검사는 편의 기능이고 실제 검사는 서버가 한다.
 
 ## 2. 실행 방법
 
@@ -151,7 +203,8 @@ React 화면은 백엔드와 따로 GitHub Pages에 배포한다. 배포한 화�
 |---|---|---|
 | API 서버에 HTTPS 적용 | API 연결 전 | Pages는 HTTPS라 지금의 HTTP API를 호출할 수 없다 |
 | 운영 CORS 설정 | API 연결 전 | `CORS_ALLOWED_ORIGINS`에 `https://devdash-boot.github.io`(경로 없이)를 넣는다 |
-| API 호출·로그인 연결 | 파트별 화면 작업 시 | 4절의 주의사항을 따른다 |
+| 파트별 화면에서 API 연결 | 파트별 화면 작업 시 | 로그인과 API 호출 코드는 이미 있다. 4절의 주의사항을 따른다 |
+| 토큰 재발급 | refresh API 구현 후 | 지금은 만료되면 다시 로그인한다 |
 | mustache 화면 제거 | 모든 화면을 옮긴 뒤 | #96. 그 전에는 지우지 않는다 |
 
 ## 참고
