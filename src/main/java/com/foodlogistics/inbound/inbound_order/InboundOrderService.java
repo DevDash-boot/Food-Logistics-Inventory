@@ -5,14 +5,19 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.inventory.domain.InventoryLot;
 import com.foodlogistics.inventory.domain.InventoryLotRepository;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
 import com.foodlogistics.inventory.domain.supplier.SupplierRepository;
-import com.foodlogistics.inventory.domain.InventoryStatus;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +41,6 @@ public class InboundOrderService {
     private final ReceivingInspectionRepository receivingInspectionRepository;
     private final InventoryLotRepository inventoryLotRepository;
 
-    // TODO 동일 입고를 중복등록 방지 , 미등록 상품 구현예정.
     /// 입고요청 등록.
     @Transactional
     public InboundOrderRes.InboundRes createOrder(JwtPrincipal jwtPrincipal , InboundOrderReq.OrderReq orderReq){
@@ -45,7 +49,12 @@ public class InboundOrderService {
         Supplier supplier = supplierRepository.findByIdAndOrganizationId(orderReq.supplierId() , orgId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
-        if(supplier.getStatus() != InventoryStatus.ACTIVE) throw new ApiException(ErrorCode. INVALID_STATE , "이 거래처는 거래중단 상태입니다");
+        if (supplier.getStatus() != InventoryStatus.ACTIVE) {
+            String message = supplier.getStatus() == InventoryStatus.DELETED
+                    ? "삭제된 거래처입니다. 다른 거래처를 선택해 주세요."
+                    : "거래가 중단된 거래처입니다. 거래처를 활성화한 뒤 다시 요청해 주세요.";
+            throw new ApiException(ErrorCode.INVALID_STATE , message);
+        }
 
         List<Long> productIds = orderReq.inboundLines().stream()
                 .map(InboundOrderReq.LineReq::productId).distinct().toList();
@@ -54,7 +63,13 @@ public class InboundOrderService {
 
         if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND, "등록되어있지 않은 상품이 존재합니다");
 
-        if(products.stream().anyMatch(p -> p.getStatus() != InventoryStatus.ACTIVE)) throw new ApiException(ErrorCode.INVALID_STATE);
+        for (Product product : products) {
+            if (product.getStatus() == InventoryStatus.ACTIVE) continue;
+            String message = product.getStatus() == InventoryStatus.DELETED
+                    ? "상품 코드 %s는 삭제된 상품입니다. 다른 상품을 선택해 주세요."
+                    : "상품 코드 %s는 비활성 상태입니다. 상품을 활성화한 뒤 다시 요청해 주세요.";
+            throw new ApiException(ErrorCode.INVALID_STATE , message.formatted(product.getSku()));
+        }
 
         // 상품들을 map으로 변환. --> for문으로 id로 상품 하나씩 꺼낼필요없이 바로 쓰려고
         Map<Long , Product> productMap = products.stream()
@@ -82,10 +97,10 @@ public class InboundOrderService {
     }
 
 
-    // TODO 부분확정/거절 시 나머지 상품들 처리방식 결정 후 추가구현.
     /// 검수 + 확정/거절/부분 확정.
     @Transactional
-    public InboundOrderRes.ReceivingInspectionRes inspection(JwtPrincipal jwtPrincipal , InboundOrderReq.OrderInspectionReq req , Long inboundOrderId){
+    public InboundOrderRes.ReceivingInspectionRes inspection(JwtPrincipal jwtPrincipal ,
+                                                             InboundOrderReq.OrderInspectionReq req , Long inboundOrderId){
         User inspector = userRepository.findById(jwtPrincipal.userId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
 
@@ -95,7 +110,7 @@ public class InboundOrderService {
         // "검수 중" 상태로
         inboundOrder.startInspection();
 
-        List<InboundLine> inboundLines = inboundLineRepository.LockFindByIdWithProducts(inboundOrderId);
+        List<InboundLine> inboundLines = inboundLineRepository.findWithLockByIdWithProducts(inboundOrderId);
 
         Map<Long, InboundLine> inboundLineMap = inboundLines.stream()
                 .collect(Collectors.toMap(InboundLine::getId , Function.identity()));
@@ -117,8 +132,20 @@ public class InboundOrderService {
                             validate(result , line , lineReq);
                             line.recordReceivedQuantity(lineReq.receivedQuantity());
 
+                            String reason = lineReq.reason();
+
+                            // 온도 불량인데 직원이 적은 사유가 있다면 그 사유가 , 적은게 없다면 "온도불량"으로 등록.
+                            if(!checkTemperature(line.getProduct().getStorageType() , lineReq.temperature()) &&
+                                    (reason == null || reason.isBlank())) reason = "온도불량";
+
                             return ReceivingInspection.builder()
-                                    .req(lineReq)
+                                    .expirationDate(lineReq.expirationDate())
+                                    .reason(reason)
+                                    .manufactureDate(lineReq.manufactureDate())
+                                    .receivedQuantity(lineReq.receivedQuantity())
+                                    .passQuantity(lineReq.passQuantity())
+                                    .failQuantity(lineReq.failQuantity())
+                                    .temperature(lineReq.temperature())
                                     .inspector(inspector)
                                     .line(line)
                                     .result(result)
@@ -152,7 +179,9 @@ public class InboundOrderService {
 
         List<ReceivingInspection> inspections = receivingInspectionRepository.findAllPassedInspections(inboundOrderId);
 
-        if(inspections.isEmpty()) throw new ApiException(ErrorCode.INVALID_STATE , "합격상품이 없는 검수항목입니다");
+        if (inspections.isEmpty()) {
+            throw new ApiException(ErrorCode.INVALID_STATE , "합격 수량이 있는 검수 기록이 없어 입고를 확정할 수 없습니다.");
+        }
 
         List<InventoryLot> lots = inspections.stream()
                 .map(i -> {
@@ -173,6 +202,30 @@ public class InboundOrderService {
     }
 
 
+    /// 입고등록 입고목록서 조회
+    public PageResponse<InboundOrderRes.InboundListRes> inboundList(JwtPrincipal jwtPrincipal , InboundStatus status ,
+                                                                    Long supplierId , Pageable pageable) {
+        if(pageable.getSort().isUnsorted()) { // 기본 정렬조건
+            pageable = PageRequest.of(pageable.getPageNumber() , pageable.getPageSize() ,
+                    Sort.by(Sort.Direction.DESC , "id"));
+        }
+        Page<InboundOrderRes.InboundListRes> orders =
+                inboundRepository.findInboundOrders(jwtPrincipal.organizationId(), supplierId , status , pageable);
+
+        return PageResponse.from(orders);
+    }
+
+
+    /// 입고등록서 상세 조회.
+    public InboundOrderRes.InboundDetailRes inboundDetailList(JwtPrincipal jwtPrincipal, Long orderId) {
+        InboundOrder order = inboundRepository.findAllInboundLinesByIdAndOrgId(orderId, jwtPrincipal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        List<InboundOrderRes.InboundLineDetailRes> lines = inboundLineRepository.findLineDetails(orderId);
+
+        return InboundOrderRes.InboundDetailRes.of(order, lines);
+    }
+
 
     /// ================================================== 편의 메서드 =============================================
 
@@ -181,23 +234,28 @@ public class InboundOrderService {
         StorageType type = line.getProduct().getStorageType();
 
         if(req.passQuantity() + req.failQuantity() != req.receivedQuantity()) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "합격 / 불합격 수량이 입고된 수량과 일치하지 않습니다");
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "합격 / 불합격 수량이 입고된 수량과 일치하지 않습니다");
         }
 
         if(req.expirationDate().isBefore(req.manufactureDate())) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "소비기한이 제조일보다 빠를 수 없습니다");
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "소비기한이 제조일보다 빠를 수 없습니다");
         }
 
         if(req.manufactureDate().isAfter(LocalDateTime.now())) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "현재날짜가 제조일보다 빠를 수 없습니다");
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "현재날짜가 제조일보다 빠를 수 없습니다");
+        }
+
+        if(req.expirationDate().isBefore(LocalDateTime.now())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "소비기한이 현재날짜보다 빠를 수 없습니다");
         }
 
         if((type == StorageType.CHILLED || type == StorageType.FROZEN) && req.temperature() == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED , "냉장/냉동 식품은 측정온도 필수입력입니다");
         }
 
-        if(!checkTemperature(type , req.temperature()) && req.passQuantity() > 0) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED , "허용 온도를 벗어난 식품은 불합격 처리됩니다");
+        if(!checkTemperature(type , req.temperature())) {
+            if(req.passQuantity() > 0) throw new ApiException(ErrorCode.VALIDATION_FAILED , "허용 온도를 벗어난 식품은 합격 불가합니다");
+            return;
         }
 
         if((result != InboundInspectionResult.PASSED) && (req.reason() == null || req.reason().isBlank())) {
