@@ -61,7 +61,8 @@ public class InboundOrderService {
 
         List<Product> products = inboundRepository.findProductsByProductIds(productIds, orgId);
 
-        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND, "등록되어있지 않은 상품이 존재합니다");
+        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND ,
+                "등록되어있지 않은 상품이 존재합니다. 신규 상품 먼저 등록해주세요");
 
         for (Product product : products) {
             if (product.getStatus() == InventoryStatus.ACTIVE) continue;
@@ -95,6 +96,14 @@ public class InboundOrderService {
 
         return InboundOrderRes.InboundRes.of(inboundOrder , inboundLines);
     }
+
+
+    /// 입고 요청 수정. (검수 전)
+
+
+
+
+    /// 입고 요청 취소. (검수 전)
 
 
     /// 검수 + 확정/거절/부분 확정.
