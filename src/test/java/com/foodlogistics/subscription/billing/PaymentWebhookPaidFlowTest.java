@@ -16,12 +16,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -201,8 +207,194 @@ class PaymentWebhookPaidFlowTest {
         assertThat(savedPayment.getStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(savedPayment.getSubscription().getStatus())
                 .isEqualTo(SubscriptionStatus.ACTIVE);
-        assertThat(savedPayment.getSubscription().getCurrentPeriodStart())
-                .isEqualTo(paidAt);
+        assertThat(savedPayment.getSubscription().getCurrentPeriodStart()
+                .truncatedTo(ChronoUnit.MILLIS))
+                .isEqualTo(paidAt.truncatedTo(ChronoUnit.MILLIS));
+
+        var logs = auditLogRepository
+                .searchByOrganization(organization.getId(), PageRequest.of(0, 20))
+                .getContent();
+
+        assertThat(logs)
+                .extracting(AuditLog::getAction)
+                .containsExactlyInAnyOrder("PAYMENT_PAID", "SUBSCRIPTION_ACTIVATED");
+    }
+
+    @Test
+    void paidWebhookForPaidPaymentDoesNotChangePastDueSubscription() {
+        String suffix = UUID.randomUUID().toString();
+        BigDecimal amount = new BigDecimal("200000");
+        LocalDateTime paidAt = LocalDateTime.now();
+
+        Organization organization = organizationRepository.save(
+                new Organization("webhook-past-due-test-" + suffix)
+        );
+        User createdBy = createTestUser(organization, suffix);
+        SubscriptionPlan plan = subscriptionPlanRepository.save(
+                SubscriptionPlan.create("WHPD-" + suffix, "연체 구독 웹훅 테스트", amount, "KRW")
+        );
+        BillingKey billingKey = billingKeyRepository.save(
+                BillingKey.create(organization, "billing-past-due-" + suffix, "카드")
+        );
+        Subscription subscription = subscriptionRepository.save(
+                Subscription.create(organization, plan, billingKey)
+        );
+
+        String paymentId = "webhook-past-due-payment-" + suffix;
+        Payment payment = paymentRepository.save(
+                Payment.create(subscription, createdBy, paymentId, amount)
+        );
+
+        payment.markPaid(amount, paidAt);
+        paymentRepository.saveAndFlush(payment);
+
+        ReflectionTestUtils.setField(subscription, "status", SubscriptionStatus.PAST_DUE);
+        subscriptionRepository.saveAndFlush(subscription);
+
+        given(portOnePaymentGateway.getPayment(paymentId))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        paymentId, "PAID", amount, paidAt
+                ));
+
+        String eventId = "event-past-due-" + suffix;
+        PortOneWebhookPayload payload = new PortOneWebhookPayload(
+                "Transaction.Paid",
+                OffsetDateTime.now(),
+                new PortOneWebhookPayload.Data(
+                        "store-test", paymentId, "transaction-past-due", null
+                )
+        );
+
+        paymentWebhookService.process(eventId, payload);
+
+        assertThat(paymentRepository.findByPaymentId(paymentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.PAID);
+        assertThat(subscriptionRepository.findById(subscription.getId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(webhookEventRepository.existsByEventId(eventId)).isTrue();
+
+        var logs = auditLogRepository
+                .searchByOrganization(organization.getId(), PageRequest.of(0, 20))
+                .getContent();
+
+        assertThat(logs).isEmpty();
+    }
+
+    @Test
+    void paidWebhookForFailedDatabasePaymentIsRecordedWithoutRetryLoop() {
+        String suffix = UUID.randomUUID().toString();
+        BigDecimal amount = new BigDecimal("200000");
+        LocalDateTime paidAt = LocalDateTime.now();
+
+        Organization organization = organizationRepository.save(
+                new Organization("webhook-state-mismatch-test-" + suffix)
+        );
+        User createdBy = createTestUser(organization, suffix);
+        SubscriptionPlan plan = subscriptionPlanRepository.save(
+                SubscriptionPlan.create("WHSM-" + suffix, "웹훅 상태 불일치 테스트", amount, "KRW")
+        );
+        BillingKey billingKey = billingKeyRepository.save(
+                BillingKey.create(organization, "billing-state-mismatch-" + suffix, "카드")
+        );
+        Subscription subscription = subscriptionRepository.save(
+                Subscription.create(organization, plan, billingKey)
+        );
+
+        String paymentId = "webhook-state-mismatch-payment-" + suffix;
+        Payment payment = paymentRepository.save(
+                Payment.create(subscription, createdBy, paymentId, amount)
+        );
+        payment.markFailed("기존 결제 실패 기록");
+
+        given(portOnePaymentGateway.getPayment(paymentId))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(paymentId, "PAID", amount, paidAt));
+
+        String eventId = "event-state-mismatch-" + suffix;
+        PortOneWebhookPayload payload = new PortOneWebhookPayload(
+                "Transaction.Paid",
+                OffsetDateTime.now(),
+                new PortOneWebhookPayload.Data("store-test", paymentId, "transaction-state-mismatch", null)
+        );
+
+        paymentWebhookService.process(eventId, payload);
+
+        assertThat(paymentRepository.findByPaymentId(paymentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.FAILED);
+        assertThat(subscriptionRepository.findById(subscription.getId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(webhookEventRepository.existsByEventId(eventId)).isTrue();
+        assertThat(auditLogRepository
+                .searchByOrganization(organization.getId(), PageRequest.of(0, 20))
+                .getContent()).isEmpty();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentPaidWebhooksCompleteAndRecordAuditLogsOnlyOnce() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        BigDecimal amount = new BigDecimal("200000");
+        LocalDateTime paidAt = LocalDateTime.now();
+
+        Organization organization = organizationRepository.save(
+                new Organization("webhook-concurrent-test-" + suffix)
+        );
+        User createdBy = createTestUser(organization, suffix);
+        SubscriptionPlan plan = subscriptionPlanRepository.save(
+                SubscriptionPlan.create("WHC-" + suffix, "동시 웹훅 테스트", amount, "KRW")
+        );
+        BillingKey billingKey = billingKeyRepository.save(
+                BillingKey.create(organization, "billing-concurrent-" + suffix, "카드")
+        );
+        Subscription subscription = subscriptionRepository.save(
+                Subscription.create(organization, plan, billingKey)
+        );
+
+        String paymentId = "webhook-concurrent-payment-" + suffix;
+        paymentRepository.save(Payment.create(subscription, createdBy, paymentId, amount));
+
+        PortOneWebhookPayload firstPayload = new PortOneWebhookPayload(
+                "Transaction.Paid", OffsetDateTime.now(),
+                new PortOneWebhookPayload.Data("store-test", paymentId, "tx-1", null)
+        );
+        PortOneWebhookPayload secondPayload = new PortOneWebhookPayload(
+                "Transaction.Paid", OffsetDateTime.now(),
+                new PortOneWebhookPayload.Data("store-test", paymentId, "tx-2", null)
+        );
+
+        CountDownLatch bothRequestsReachedPortOne = new CountDownLatch(2);
+        CountDownLatch releaseRequests = new CountDownLatch(1);
+
+        given(portOnePaymentGateway.getPayment(paymentId)).willAnswer(invocation -> {
+            bothRequestsReachedPortOne.countDown();
+            if (!releaseRequests.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("동시 요청 대기 시간 초과");
+            }
+            return new PortOnePaymentGateway.PaymentDetails(
+                    paymentId, "PAID", amount, paidAt
+            );
+        });
+
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() ->
+                    paymentWebhookService.process("event-concurrent-1-" + suffix, firstPayload));
+            var second = executor.submit(() ->
+                    paymentWebhookService.process("event-concurrent-2-" + suffix, secondPayload));
+
+            assertThat(bothRequestsReachedPortOne.await(10, TimeUnit.SECONDS)).isTrue();
+            releaseRequests.countDown();
+
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        } finally {
+            releaseRequests.countDown();
+            executor.shutdownNow();
+        }
+
+        assertThat(paymentRepository.findByPaymentId(paymentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.PAID);
+        assertThat(subscriptionRepository.findById(subscription.getId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.ACTIVE);
 
         var logs = auditLogRepository
                 .searchByOrganization(organization.getId(), PageRequest.of(0, 20))

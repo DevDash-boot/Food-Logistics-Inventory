@@ -79,10 +79,6 @@ public class PaymentWebhookService {
             );
         }
         if ("PAID".equals(verifiedPayment.status())) {
-            // 등록되지 않은 결제는 기존처럼 상태 변경 없이 이벤트만 기록한다.
-            if (paymentRepository.findByPaymentId(paymentId).isEmpty()) {
-                return;
-            }
             paymentCompletionService.completePaidPayment(paymentId, verifiedPayment);
             return;
         }

@@ -15,19 +15,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.http.HttpHeaders;
 
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest(properties = {
         "JWT_SECRET=0123456789012345678901234567890123456789012345678901234567890123"
@@ -61,6 +64,39 @@ class SubscriptionServiceTest {
 
     @Autowired
     private BillingKeyRepository billingKeyRepository;
+
+    @Test
+    void retryRequestRateLimitKeepsPaymentReady() {
+        RecoveryFixture fixture = createRecoveryFixture("retry-rate-limit");
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willThrow(notFoundException())
+                .willThrow(notFoundException());
+
+        doThrow(new HttpClientErrorException(HttpStatus.TOO_MANY_REQUESTS, "rate limited"))
+                .when(portOnePaymentGateway)
+                .requestBillingPayment(
+                        anyString(), anyString(), anyString(), anyString(),
+                        anyString(), any(BigDecimal.class), anyString()
+                );
+
+        assertThatThrownBy(() -> subscriptionService.subscribe(
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                new SubscriptionReq(fixture.plan().getId(), fixture.billingKey())
+        ))
+                .isInstanceOf(HttpClientErrorException.class)
+                .satisfies(error ->
+                        assertThat(((HttpClientErrorException) error).getStatusCode())
+                                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS));
+
+        assertThat(paymentRepository.findById(fixture.payment().getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.READY);
+
+        assertThat(paymentRepository.findFirstBySubscription_IdOrderByIdDesc(fixture.subscription().getId())
+                .orElseThrow().getPaymentId())
+                .isEqualTo(fixture.paymentId());
+    }
 
     @Test
     void failedFirstPaymentRecordsPaymentFailureAuditLog() {
@@ -303,6 +339,49 @@ class SubscriptionServiceTest {
         verify(portOnePaymentGateway, never()).requestBillingPayment(
                 anyString(), anyString(), anyString(), anyString(),
                 anyString(), any(BigDecimal.class), anyString()
+        );
+    }
+
+    @Test
+    void retryWithMissingPortOnePaymentResendsUsingTheSamePaymentId() {
+        RecoveryFixture fixture = createRecoveryFixture("retry-not-found");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willThrow(notFoundException())
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        fixture.paymentId(), "PAID", fixture.amount(), paidAt
+                ));
+
+        SubscriptionRes result = subscriptionService.subscribe(
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                new SubscriptionReq(fixture.plan().getId(), fixture.billingKey())
+        );
+
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(paymentRepository.findFirstBySubscription_IdOrderByIdDesc(fixture.subscription().getId())
+                .orElseThrow().getPaymentId()).isEqualTo(fixture.paymentId());
+
+        verify(portOnePaymentGateway).requestBillingPayment(
+                fixture.billingKey(),
+                fixture.paymentId(),
+                "WMS 구독 - " + fixture.plan().getName(),
+                fixture.user().getId().toString(),
+                fixture.user().getName(),
+                fixture.amount(),
+                fixture.plan().getCurrency()
+        );
+        verify(portOnePaymentGateway, times(2)).getPayment(fixture.paymentId());
+    }
+
+    private HttpClientErrorException notFoundException() {
+        return HttpClientErrorException.create(
+                HttpStatus.NOT_FOUND,
+                "payment not found",
+                HttpHeaders.EMPTY,
+                new byte[0],
+                StandardCharsets.UTF_8
         );
     }
 

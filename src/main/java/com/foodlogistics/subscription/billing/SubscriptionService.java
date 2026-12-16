@@ -19,6 +19,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.HttpClientErrorException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -178,9 +179,42 @@ public class SubscriptionService {
 
             return new ExistingReadyPayment(
                     latestPayment.getPaymentId(),
-                    latestPayment.getAmount()
+                    pending.getBillingKey().getPortoneBillingKey(),
+                    "WMS 구독 - " + pending.getPlan().getName(),
+                    userId.toString(),
+                    user.getName(),
+                    latestPayment.getAmount(),
+                    pending.getPlan().getCurrency()
             );
         });
+    }
+
+    private PortOnePaymentGateway.PaymentDetails getOrRetryReadyPayment(ExistingReadyPayment existing) {
+        try {
+            return portOnePaymentGateway.getPayment(existing.paymentId());
+        } catch (HttpClientErrorException.NotFound notFound) {
+            // 포트원에 결제가 아직 없다면 새 ID를 만들지 않고 기존 ID로 요청을 재시도한다.
+            try {
+                portOnePaymentGateway.requestBillingPayment(
+                        existing.billingKey(),
+                        existing.paymentId(),
+                        existing.orderName(),
+                        existing.customerId(),
+                        existing.customerName(),
+                        existing.amount(),
+                        existing.currency()
+                );
+            } catch (RuntimeException requestFailure) {
+                // 요청 응답이 유실됐을 수 있으므로 먼저 같은 ID의 실제 상태를 다시 조회한다.
+                try {
+                    return portOnePaymentGateway.getPayment(existing.paymentId());
+                } catch (RuntimeException lookupFailure) {
+                    requestFailure.addSuppressed(lookupFailure);
+                    throw requestFailure;
+                }
+            }
+            return portOnePaymentGateway.getPayment(existing.paymentId());
+        }
     }
 
     private SubscriptionRes recoverReadyPayment(
@@ -198,8 +232,7 @@ public class SubscriptionService {
             return null;
         }
 
-        PortOnePaymentGateway.PaymentDetails payment =
-                portOnePaymentGateway.getPayment(existing.paymentId());
+        PortOnePaymentGateway.PaymentDetails payment = getOrRetryReadyPayment(existing);
 
         if (!existing.paymentId().equals(payment.paymentId())) {
             throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 ID가 일치하지 않습니다");
@@ -309,7 +342,15 @@ public class SubscriptionService {
         });
     }
 
-    private record ExistingReadyPayment(String paymentId, BigDecimal amount) {
+    private record ExistingReadyPayment(
+            String paymentId,
+            String billingKey,
+            String orderName,
+            String customerId,
+            String customerName,
+            BigDecimal amount,
+            String currency
+    ) {
     }
 
 
