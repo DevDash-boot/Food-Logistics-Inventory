@@ -18,6 +18,10 @@
 erDiagram
   User ||--o{ AuditLog : records
   User ||--o{ RefreshToken : holds
+  Organization ||--o{ BoardPost : has
+  User ||--o{ BoardPost : writes
+  User ||--o{ BoardComment : writes
+  BoardPost ||--o{ BoardComment : has
   Organization ||--o{ User : employs
   Organization ||--o{ Subscription : subscribes
   Organization ||--o{ BillingKey : registers
@@ -144,6 +148,26 @@ erDiagram
     bigint id PK
     bigint user_id FK
     bigint role_id FK
+  }
+  BoardPost {
+    bigint id PK
+    bigint organization_id FK
+    bigint writer_id FK
+    string post_type
+    string category
+    string status
+    boolean pinned
+    string title
+    text content
+    datetime created_at
+    datetime updated_at
+  }
+  BoardComment {
+    bigint id PK
+    bigint post_id FK
+    bigint writer_id FK
+    string content
+    datetime created_at
   }
   RefreshToken {
     bigint id PK
@@ -410,6 +434,7 @@ erDiagram
 | 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingLine, ShippingInspection |
 | 반품·품질 | D | `returnquality` | ReturnOrder, ReturnLine, ReturnInspection, QualityHold, ReturnToSupplier, DisposalRecord |
 | 구독·결제 | D | `subscription` | SubscriptionPlan, Subscription, BillingKey, Payment, PaymentWebhookEvent |
+| 게시판 | C | `board` | BoardPost, BoardComment |
 
 ### 계정·감사 ERD
 
@@ -885,6 +910,43 @@ erDiagram
   }
 ```
 
+### 게시판 ERD
+
+```mermaid
+erDiagram
+  Organization ||--o{ BoardPost : has
+  User ||--o{ BoardPost : writes
+  User ||--o{ BoardComment : writes
+  BoardPost ||--o{ BoardComment : has
+
+  BoardPost {
+    bigint id PK
+    bigint organization_id FK
+    bigint writer_id FK
+    string post_type
+    string category
+    string status
+    boolean pinned
+    string title
+    text content
+    datetime created_at
+    datetime updated_at
+  }
+  BoardComment {
+    bigint id PK
+    bigint post_id FK
+    bigint writer_id FK
+    string content
+    datetime created_at
+  }
+  User {
+    bigint id PK
+  }
+  Organization {
+    bigint id PK
+  }
+```
+
 ## 테이블·코드 매핑
 
 - 문서의 엔터티 이름은 도메인 용어이고, 구현은 JPA 엔터티(`User`)와 테이블(`user_tb`)로 나뉜다. 테이블 이름은 `<엔터티 snake_case>_tb`를 쓴다(예: `organization_tb`, `role_tb`, `user_role_tb`, `outbound_order_tb`, `outbound_line_tb`). 컬럼은 snake_case다.
@@ -918,6 +980,7 @@ erDiagram
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
 | PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |
 | 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
+| BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함) | #124 |
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
 | 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
@@ -943,6 +1006,9 @@ erDiagram
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.
 - `ReturnToSupplier`: `REQUESTED`, `COMPLETED`, `CANCELLED`
 - `ReceivingInspection.reason`(불합격 사유)에는 `TEMPERATURE_OUT_OF_RANGE`(온도 불량, #2)를 포함한다. 그 밖의 사유 코드는 #2에서 정한다.
+- `BoardPost.post_type`: `NOTICE`, `HANDOVER`
+- `BoardPost.category`: `INBOUND`, `INVENTORY`, `OUTBOUND`, `QUALITY` (인수인계만)
+- `BoardPost.status`: `OPEN`, `DONE` (인수인계만)
 - `SubscriptionPlan`: `ACTIVE`, `INACTIVE`
 - `BillingKey`: `ACTIVE`, `DELETED`
 - `Subscription`: `PENDING`, `ACTIVE`, `PAST_DUE`, `CANCEL_SCHEDULED`, `CANCELLED`

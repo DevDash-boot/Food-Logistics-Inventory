@@ -1,0 +1,25 @@
+package com.foodlogistics.board.boardComment;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Getter;
+
+import java.time.LocalDateTime;
+
+public class BoardCommentRes {
+
+    @Schema(name = "BoardCommentListDto")
+    @Getter
+    public static class ListDto {
+        private Long id;
+        private Long writerId;
+        private String content;
+        private LocalDateTime createdAt;
+
+        public ListDto(BoardComment boardComment) {
+            this.id = boardComment.getId();
+            this.writerId = boardComment.getWriter().getId();
+            this.content = boardComment.getContent();
+            this.createdAt = boardComment.getCreatedAt();
+        }
+    }
+}
