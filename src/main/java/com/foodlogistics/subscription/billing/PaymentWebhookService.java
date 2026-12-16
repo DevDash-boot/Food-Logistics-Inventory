@@ -29,10 +29,23 @@ public class PaymentWebhookService {
         if (webhookEventRepository.existsByEventId(eventId)) {
             return;
         }
-
         String paymentId = payload.data() == null ? null : payload.data().paymentId();
+        if (paymentId == null || paymentRepository.findByPaymentId(paymentId).isEmpty()) {
+            transactionTemplate.executeWithoutResult(status -> {
+                if (webhookEventRepository.existsByEventId(eventId)) {
+                    return;
+                }
+                webhookEventRepository.save(PaymentWebhookEvent.create(
+                        eventId,
+                        payload.type(),
+                        paymentId,
+                        LocalDateTime.now()
+                ));
+            });
+            return;
+        }
         PortOnePaymentGateway.PaymentDetails verifiedPayment =
-                paymentId == null ? null : portOnePaymentGateway.getPayment(paymentId);
+                portOnePaymentGateway.getPayment(paymentId);
         transactionTemplate.executeWithoutResult(status -> {
             if (webhookEventRepository.existsByEventId(eventId)) {
                 return;
