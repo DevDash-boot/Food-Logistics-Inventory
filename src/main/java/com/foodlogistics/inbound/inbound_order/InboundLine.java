@@ -43,9 +43,10 @@ public class InboundLine {
     public void recordReceivedQuantity(int receivedQuantity) {this.receivedQuantity = receivedQuantity;}
 
     // 입고 상품 및 에정 수량 수정
-    public void updateProduct(Product product , int expectedQuantity) {
+    public void updateProduct(Product product , Integer expectedQuantity) {
         inboundOrder.validateForUpdate();
-        this.product = product;
-        this.expectedQuantity = expectedQuantity;
+   
+        if(product != null) this.product = product;
+        if(expectedQuantity != null) this.expectedQuantity = expectedQuantity;
     }
 }
