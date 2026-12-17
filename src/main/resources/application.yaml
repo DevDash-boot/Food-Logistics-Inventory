@@ -1,5 +1,7 @@
 spring:
   ai:
+    retry:
+      max-attempts: 1   # Ollama가 꺼져 있을 때 오래 재시도하지 않고 바로 503
     ollama:
       base-url: http://localhost:11434
       chat:

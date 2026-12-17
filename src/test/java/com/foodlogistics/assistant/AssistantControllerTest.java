@@ -1,9 +1,12 @@
 package com.foodlogistics.assistant;
 
 import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.common.exception.ApiException;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -11,6 +14,9 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.ollama.OllamaChatModel;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.session.SessionRepository;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -26,6 +32,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,6 +63,19 @@ class AssistantControllerTest {
 
     @MockitoSpyBean
     OllamaChatModel chatModel;
+
+    @Autowired
+    ChatClient.Builder chatClientBuilder;
+    @Autowired
+    ObjectMapper objectMapper;
+    @Autowired
+    AssistantChangeValidator validator;
+    @Autowired
+    AssistantDocSearch docSearch;
+    @Autowired
+    AssistantOutboundTools outboundTools;
+    @Autowired
+    SessionRepository sessionRepository;
 
     @BeforeEach
     void setUp() {
@@ -173,6 +193,91 @@ class AssistantControllerTest {
         startConversation("두번째지시");
 
         assertThat(lastPromptText(2)).contains("두번째지시").doesNotContain("첫번째지시");
+    }
+
+    @Test
+    void 서버를_재시작해도_대화와_소유자가_남는다() throws Exception {
+        String conversationId = startConversation("첫번째지시");
+        AssistantService restarted = new AssistantService(chatClientBuilder.clone(), objectMapper, validator,
+                docSearch, outboundTools, sessionRepository);
+        AssistantReq.MessageDto req = new AssistantReq.MessageDto("두번째지시", conversationId, "test", List.of());
+
+        restarted.ask(1L, 1L, req);
+
+        assertThat(lastPromptText(2)).contains("첫번째지시", "두번째지시");
+        assertThatThrownBy(() -> restarted.ask(2L, 1L, req)).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void 되물은_뒤_입력란_이름만_답하면_모델_없이_그_입력란의_변경안을_돌려준다() throws Exception {
+        modelAnswers("""
+                {"type":"CHANGE","changes":[{"fieldId":"in","after":"20"},{"fieldId":"out","after":"20"}],"answer":null}
+                """);
+        String body = askTwoFields("수량 20으로 바꿔줘", null)
+                .andExpect(jsonPath("$.data.type").value("CLARIFY"))
+                .andExpect(jsonPath("$.data.changes").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String conversationId = JsonPath.read(body, "$.data.conversationId");
+
+        askTwoFields("입고", conversationId)
+                .andExpect(jsonPath("$.data.type").value("CHANGE"))
+                .andExpect(jsonPath("$.data.changes.length()").value(1))
+                .andExpect(jsonPath("$.data.changes[0].fieldId").value("in"))
+                .andExpect(jsonPath("$.data.changes[0].after").value("20"));
+
+        verify(chatModel, times(1)).call(any(Prompt.class));
+    }
+
+    @Test
+    void 되물음에_말고라고_답하면_그_입력란을_바꾸지_않고_다시_묻는다() throws Exception {
+        modelAnswers("""
+                {"type":"CHANGE","changes":[{"fieldId":"in","after":"20"},{"fieldId":"out","after":"20"}],"answer":null}
+                """);
+        String body = askTwoFields("수량 20으로 바꿔줘", null)
+                .andReturn().getResponse().getContentAsString();
+        String conversationId = JsonPath.read(body, "$.data.conversationId");
+
+        askTwoFields("입고 말고", conversationId)
+                .andExpect(jsonPath("$.data.type").value("CLARIFY"))
+                .andExpect(jsonPath("$.data.changes").isEmpty());
+        askTwoFields("출고", conversationId)
+                .andExpect(jsonPath("$.data.type").value("CHANGE"))
+                .andExpect(jsonPath("$.data.changes.length()").value(1))
+                .andExpect(jsonPath("$.data.changes[0].fieldId").value("out"))
+                .andExpect(jsonPath("$.data.changes[0].after").value("20"));
+
+        verify(chatModel, times(1)).call(any(Prompt.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"입고 말고 출고,out", "출고 말고 입고,in", "아니 출고,out"})
+    void 되물음에_다른_쪽을_고르는_답이면_고른_입력란을_바꾼다(String reply, String fieldId) throws Exception {
+        modelAnswers("""
+                {"type":"CHANGE","changes":[{"fieldId":"in","after":"20"},{"fieldId":"out","after":"20"}],"answer":null}
+                """);
+        String body = askTwoFields("수량 20으로 바꿔줘", null)
+                .andReturn().getResponse().getContentAsString();
+        String conversationId = JsonPath.read(body, "$.data.conversationId");
+
+        askTwoFields(reply, conversationId)
+                .andExpect(jsonPath("$.data.type").value("CHANGE"))
+                .andExpect(jsonPath("$.data.changes.length()").value(1))
+                .andExpect(jsonPath("$.data.changes[0].fieldId").value(fieldId));
+
+        verify(chatModel, times(1)).call(any(Prompt.class));
+    }
+
+    private ResultActions askTwoFields(String message, String conversationId) throws Exception {
+        String id = conversationId == null ? "null" : "\"" + conversationId + "\"";
+        return mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                {
+                  "message": "%s",
+                  "conversationId": %s,
+                  "screenId": "test",
+                  "fields": [{"fieldId":"in","label":"입고 수량","type":"NUMBER","value":"10"},
+                             {"fieldId":"out","label":"출고 수량","type":"NUMBER","value":"5"}]
+                }
+                """.formatted(message, id))).andExpect(status().isOk());
     }
 
     private String lastPromptText(int calls) {
