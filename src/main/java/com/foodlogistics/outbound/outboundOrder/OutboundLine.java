@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import jakarta.persistence.*;
@@ -21,23 +22,28 @@ public class OutboundLine {
     @JoinColumn(name = "outbound_order_id", nullable = false)
     private OutboundOrder outboundOrder;
 
-    // todo - Product 엔터티가 생기면 @ManyToOne + @JoinColumn(name = "product_id")로 바꾼다.
-    @Column(nullable = false)
-    private Long productId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
 
     @Column(nullable = false)
     private int requestedQuantity;  // 요청 수량
 
     // 출고 라인 생성
-    OutboundLine(OutboundOrder outboundOrder, Long productId, int requestedQuantity){
-        if(productId == null){
+    OutboundLine(OutboundOrder outboundOrder, Product product, int requestedQuantity){
+        if(product == null){
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "상품은 필수입니다.");
         }
         validateQuantity(requestedQuantity);
 
         this.outboundOrder = outboundOrder;
-        this.productId = productId;
+        this.product = product;
         this.requestedQuantity = requestedQuantity;
+    }
+
+    // 상품 ID
+    public Long getProductId(){
+        return product.getId();
     }
 
     // 요청 수량 변경

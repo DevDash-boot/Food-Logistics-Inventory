@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -48,6 +51,10 @@ class OutboundOrderControllerTest {
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     @Autowired
+    ProductRepository productRepository;
+    private Long productId;
+
+    @Autowired
     MockMvc mockMvc;
 
     @Autowired
@@ -65,6 +72,8 @@ class OutboundOrderControllerTest {
     @BeforeEach
     void setUpOrganizationAndCustomer() {
         Organization organization = saveOrganization("테스트 조직");
+        productId = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
         TestSecurityContextHolder.setAuthentication(loginOf(organization));
     }
@@ -96,9 +105,9 @@ class OutboundOrderControllerTest {
                 {
                   "requestedDate": "%s",
                   "customerId": %d,
-                  "lines": [ { "productId": 1, "requestedQuantity": %d } ]
+                  "lines": [ { "productId": %d, "requestedQuantity": %d } ]
                 }
-                """.formatted(futureRequestedDate(), customerId, quantity);
+                """.formatted(futureRequestedDate(), customerId, productId, quantity);
     }
 
     // 등록하고 응답 본문을 돌려준다
@@ -129,7 +138,7 @@ class OutboundOrderControllerTest {
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.status").value("REQUESTED"))
                 .andExpect(jsonPath("$.data.requestedDate").value(futureRequestedDate()))
-                .andExpect(jsonPath("$.data.lines[0].productId").value(1))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(productId.intValue()))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 // 가용 수량은 상세에서만 채우므로 등록 응답에는 없다
                 .andExpect(jsonPath("$.data.lines[0].availableQuantity").doesNotExist())
@@ -168,11 +177,11 @@ class OutboundOrderControllerTest {
                                   "requestedDate": "%s",
                                   "customerId": %d,
                                   "lines": [
-                                    { "productId": 1, "requestedQuantity": 5 },
-                                    { "productId": 1, "requestedQuantity": 3 }
+                                    { "productId": %d, "requestedQuantity": 5 },
+                                    { "productId": %d, "requestedQuantity": 3 }
                                   ]
                                 }
-                                """.formatted(futureRequestedDate(), customerId)))
+                                """.formatted(futureRequestedDate(), customerId, productId, productId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -187,9 +196,9 @@ class OutboundOrderControllerTest {
                                 {
                                   "requestedDate": "%s",
                                   "customerId": %d,
-                                  "lines": [ { "productId": 1, "requestedQuantity": 5 } ]
+                                  "lines": [ { "productId": %d, "requestedQuantity": 5 } ]
                                 }
-                                """.formatted(yesterday, customerId)))
+                                """.formatted(yesterday, customerId, productId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -299,7 +308,7 @@ class OutboundOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(id))
                 .andExpect(jsonPath("$.data.allAvailable").value(true))
-                .andExpect(jsonPath("$.data.lines[0].productId").value(1))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(productId.intValue()))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 .andExpect(jsonPath("$.data.lines[0].availableQuantity").value(100))
                 .andExpect(jsonPath("$.data.lines[0].shortage").value(0));

@@ -1,5 +1,8 @@
 package com.foodlogistics.returnquality.returnorder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -60,6 +63,11 @@ class ReturnOrderControllerTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private ProductRepository productRepository;
+
+    private Long productId;
+
     private Organization organization;
     private Organization otherOrganization;
     private User inspector;
@@ -72,6 +80,8 @@ class ReturnOrderControllerTest {
         otherOrganization = organizationRepository.save(
                 new Organization(null, OrganizationStatus.ACTIVE, "다른 테스트 조직")
         );
+        productId = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         inspector = userRepository.save(
                 new User(null, "return-controller-inspector", "encoded-password",
                         "검수 담당자", organization, UserStatus.ACTIVE)
@@ -80,17 +90,17 @@ class ReturnOrderControllerTest {
 
     @Test
     void 반품을_접수하면_201과_공통_응답을_준다() throws Exception {
-        OutboundOrder outbound = createShippedOutbound(organization, 101L, 5);
+        OutboundOrder outbound = createShippedOutbound(organization, productId, 5);
 
         mockMvc.perform(post(BASE)
                         .with(asUser(inspector.getId(), organization.getId()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(returnRequest(outbound.getId(), 101L, 2)))
+                        .content(returnRequest(outbound.getId(), productId, 2)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.outboundOrderId").value(outbound.getId()))
                 .andExpect(jsonPath("$.data.status").value("REQUESTED"))
-                .andExpect(jsonPath("$.data.lines[0].productId").value(101))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(productId.intValue()))
                 .andExpect(jsonPath("$.data.lines[0].quantity").value(2))
                 .andExpect(jsonPath("$.message").value("성공"))
                 .andExpect(jsonPath("$.timestamp").exists());
@@ -98,11 +108,11 @@ class ReturnOrderControllerTest {
 
     @Test
     void 목록과_상세를_조회하면_200과_반품_정보를_준다() throws Exception {
-        OutboundOrder outbound = createShippedOutbound(organization, 101L, 5);
+        OutboundOrder outbound = createShippedOutbound(organization, productId, 5);
         String response = mockMvc.perform(post(BASE)
                         .with(asUser(inspector.getId(), organization.getId()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(returnRequest(outbound.getId(), 101L, 2)))
+                        .content(returnRequest(outbound.getId(), productId, 2)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -126,7 +136,7 @@ class ReturnOrderControllerTest {
 
     @Test
     void 검수_판정을_등록하면_201과_검수_결과를_준다() throws Exception {
-        OutboundOrder outbound = createShippedOutbound(organization, 101L, 5);
+        OutboundOrder outbound = createShippedOutbound(organization, productId, 5);
         long returnId = registerReturn(outbound);
 
         mockMvc.perform(post(BASE + "/" + returnId + "/inspection")
@@ -163,7 +173,7 @@ class ReturnOrderControllerTest {
 
     @Test
     void 다른_조직의_반품_상세는_404를_준다() throws Exception {
-        OutboundOrder outbound = createShippedOutbound(organization, 101L, 5);
+        OutboundOrder outbound = createShippedOutbound(organization, productId, 5);
         long returnId = registerReturn(outbound);
 
         mockMvc.perform(get(BASE + "/" + returnId)
@@ -176,7 +186,7 @@ class ReturnOrderControllerTest {
         String response = mockMvc.perform(post(BASE)
                         .with(asUser(inspector.getId(), organization.getId()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(returnRequest(outbound.getId(), 101L, 1)))
+                        .content(returnRequest(outbound.getId(), productId, 1)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -198,7 +208,7 @@ class ReturnOrderControllerTest {
                         .with(authentication(new UsernamePasswordAuthenticationToken(
                                 principal, null, principal.authorities())))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(returnRequest(1L, 101L, 1)))
+                        .content(returnRequest(1L, productId, 1)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
@@ -231,7 +241,7 @@ class ReturnOrderControllerTest {
         Customer customer = customerRepository.save(
                 Customer.create(owner, UUID.randomUUID().toString(), "반품 테스트 출고처", null));
         OutboundOrder outbound = OutboundOrder.create(owner, customer, LocalDateTime.now());
-        outbound.addLine(productId, quantity);
+        outbound.addLine(productRepository.getReferenceById(productId), quantity);
 
         // 테스트 데이터에서만 출고 완료 상태를 준비한다.
         ReflectionTestUtils.setField(outbound, "status", OutboundStatus.SHIPPED);

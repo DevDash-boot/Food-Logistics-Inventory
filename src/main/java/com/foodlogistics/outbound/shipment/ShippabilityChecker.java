@@ -1,5 +1,7 @@
 package com.foodlogistics.outbound.shipment;
 
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.outbound.lotRecall.LotRecallRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.picking.PickingLine;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +19,7 @@ import java.util.List;
 public class ShippabilityChecker {
     private final ShipmentStockPort shipmentStockPort;
     private final Clock outboundClock;
+    private final LotRecallRepository lotRecallRepository;
 
     // 기준일은 오늘과 출고 요청일 중 늦은 날, 판정식은 FefoAllocator와 같다
     // 모든 LOT를 재고 ID 오름차순으로 잠그되(데드락 방지), 실제로 나가는(피킹 수량이 있는) LOT만 판정한다
@@ -36,6 +39,14 @@ public class ShippabilityChecker {
                     && ChronoUnit.DAYS.between(baseDate, lot.expirationDate()) < requiredDays) {
                 shippable = false;
             }
+        }
+        List<Long> shippingLotIds = sorted.stream()
+                .filter(pickingLine ->  pickingLine.getQuantity() > 0)
+                .map(pickingLine -> pickingLine.getAllocation().getInventoryLotId())
+                .distinct().toList();
+        if (!shippingLotIds.isEmpty() && lotRecallRepository
+                .existsActiveIn(organizationId, shippingLotIds)) {
+            shippable = false;
         }
         return shippable;
     }

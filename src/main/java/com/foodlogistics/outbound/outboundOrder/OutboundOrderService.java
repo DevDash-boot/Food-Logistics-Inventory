@@ -1,5 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.audit.AuditLogEvent;
@@ -39,6 +41,7 @@ public class OutboundOrderService {
     private final CustomerService customerService;
     private final AllocationRepository allocationRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ProductRepository productRepository;
 
     // 출고 요청 등록
     @Transactional
@@ -48,7 +51,7 @@ public class OutboundOrderService {
         OutboundOrder order = OutboundOrder.create(organization, customer, req.requestedDate());
         validateRequestedDate(req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
-            order.addLine(lineDto.productId(), lineDto.requestedQuantity());
+            order.addLine(findProduct(organizationId, lineDto.productId()), lineDto.requestedQuantity());
         }
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         OutboundOrder saved = outboundOrderRepository.save(order);
@@ -104,6 +107,12 @@ public class OutboundOrderService {
         Page<OutboundOrder> pages = outboundOrderRepository.search(organizationId, searchDto.status(),
                 from, toExclusive, pageable);
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
+    }
+
+    // 우리 조직의 상품 조회
+    private Product findProduct(Long organizationId, Long productId) {
+        return productRepository.findByIdAndOrganizationId(productId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "상품을 찾을 수 없습니다."));
     }
 
     // 수량 수정·취소 조회

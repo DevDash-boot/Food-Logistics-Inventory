@@ -269,7 +269,7 @@ class LotTraceApiTest {
 
     private Long newOrder(Customer to) {
         OutboundOrder order = OutboundOrder.create(organization, to, REQUESTED_AT);
-        order.addLine(product.getId(), 10);
+        order.addLine(product, 10);
         return outboundOrderRepository.save(order).getId();
     }
 

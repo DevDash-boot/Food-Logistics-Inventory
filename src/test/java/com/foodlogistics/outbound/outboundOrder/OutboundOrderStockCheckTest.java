@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.outbound.customer.Customer;
@@ -20,8 +21,8 @@ class OutboundOrderStockCheckTest {
     @Test
     void 모든_상품의_가용_수량이_충분하면_allAvailable은_true이고_부족은_0이다() {
         OutboundOrder order = OutboundOrder.create(ORG, CUSTOMER, REQUESTED_DATE);
-        order.addLine(10L, 5);
-        order.addLine(20L, 3);
+        order.addLine(product(10L), 5);
+        order.addLine(product(20L), 3);
 
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(
                 order, Map.of(10L, 5, 20L, 100));
@@ -33,7 +34,7 @@ class OutboundOrderStockCheckTest {
     @Test
     void 가용_수량이_부족한_상품의_shortage는_요청과의_차이다() {
         OutboundOrder order = OutboundOrder.create(ORG, CUSTOMER, REQUESTED_DATE);
-        order.addLine(10L, 20);
+        order.addLine(product(10L), 20);
 
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(
                 order, Map.of(10L, 15));
@@ -48,7 +49,7 @@ class OutboundOrderStockCheckTest {
     @Test
     void 가용_맵에_없는_상품은_가용_0으로_보고_요청_전체가_부족이다() {
         OutboundOrder order = OutboundOrder.create(ORG, CUSTOMER, REQUESTED_DATE);
-        order.addLine(10L, 4);
+        order.addLine(product(10L), 4);
 
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(order, Map.of());
 
@@ -61,7 +62,7 @@ class OutboundOrderStockCheckTest {
     @Test
     void 가용_수량이_요청보다_많아도_shortage는_음수가_되지_않는다() {
         OutboundOrder order = OutboundOrder.create(ORG, CUSTOMER, REQUESTED_DATE);
-        order.addLine(10L, 2);
+        order.addLine(product(10L), 2);
 
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(
                 order, Map.of(10L, 50));
@@ -72,10 +73,14 @@ class OutboundOrderStockCheckTest {
     @Test
     void 재고_확인은_요청의_상태를_바꾸지_않는다() {
         OutboundOrder order = OutboundOrder.create(ORG, CUSTOMER, REQUESTED_DATE);
-        order.addLine(10L, 20);
+        order.addLine(product(10L), 20);
 
         new OutboundOrderRes.StockCheckDto(order, Map.of(10L, 1));
 
         assertThat(order.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
+    }
+
+    private static Product product(long id) {
+        return Product.builder().id(id).build();
     }
 }

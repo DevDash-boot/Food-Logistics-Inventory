@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -39,8 +42,11 @@ class AllocationServiceTest {
     // 판정 기준일 = 출고 요청일. 요청일 검증은 Service(등록)에만 있어서 엔터티를 직접 만들면 고정 날짜를 써도 된다.
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
     private static final LocalDate BASE = REQUESTED_AT.toLocalDate();
-    private static final long PRODUCT = 10L;
-    private static final long OTHER_PRODUCT = 20L;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Product product;
+    private Product otherProduct;
 
     @Autowired
     AllocationService allocationService;
@@ -78,6 +84,10 @@ class AllocationServiceTest {
     void setUp() {
         stock.reset();
         org = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "할당 테스트 조직"));
+        product = productRepository.save(Product.builder()
+                .organization(org).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
+        otherProduct = productRepository.save(Product.builder()
+                .organization(org).sku("SKU-OTHER").name("테스트 상품").storageType(StorageType.CHILLED).build());
         otherOrg = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
         customer = customerRepository.save(Customer.create(org, "C001", "테스트 출고처", null));
         userId = userRepository.save(User.builder()
@@ -91,7 +101,7 @@ class AllocationServiceTest {
     private OutboundOrder newOrder(Line... lines) {
         OutboundOrder order = OutboundOrder.create(org, customer, REQUESTED_AT);
         for (Line line : lines) {
-            order.addLine(line.productId(), line.quantity());
+            order.addLine(productRepository.getReferenceById(line.productId()), line.quantity());
         }
         return outboundOrderRepository.save(order);
     }
@@ -120,9 +130,9 @@ class AllocationServiceTest {
 
     @Test
     void 두_LOT에_50개와_20개로_분할하고_전부_할당되면_ALLOCATED() {
-        lot(2, PRODUCT, 60, 20);   // 일부러 유통기한이 늦은 LOT를 먼저 등록
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        lot(2, product.getId(), 60, 20);   // 일부러 유통기한이 늦은 LOT를 먼저 등록
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -138,9 +148,9 @@ class AllocationServiceTest {
 
     @Test
     void 할당_후_가용_수량과_할당_수량의_합이_재고와_일치한다() {
-        lot(1, PRODUCT, 30, 50);
-        lot(2, PRODUCT, 60, 20);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 60));
+        lot(1, product.getId(), 30, 50);
+        lot(2, product.getId(), 60, 20);
+        OutboundOrder order = newOrder(new Line(product.getId(), 60));
 
         allocate(order);
 
@@ -154,9 +164,9 @@ class AllocationServiceTest {
 
     @Test
     void 여러_상품_라인은_상품별로_자기_LOT에서_할당한다() {
-        lot(1, PRODUCT, 30, 10);
-        lot(2, OTHER_PRODUCT, 30, 10);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 5), new Line(OTHER_PRODUCT, 7));
+        lot(1, product.getId(), 30, 10);
+        lot(2, otherProduct.getId(), 30, 10);
+        OutboundOrder order = newOrder(new Line(product.getId(), 5), new Line(otherProduct.getId(), 7));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -170,8 +180,8 @@ class AllocationServiceTest {
 
     @Test
     void 가용_재고보다_큰_요청은_가용_수량까지만_할당하고_WAITING_STOCK() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -183,7 +193,7 @@ class AllocationServiceTest {
 
     @Test
     void 가용_재고가_없으면_할당_없이_WAITING_STOCK() {
-        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+        OutboundOrder order = newOrder(new Line(product.getId(), 10));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -193,9 +203,9 @@ class AllocationServiceTest {
 
     @Test
     void 두_출고_요청이_같은_재고를_나눠도_초과_할당하지_않는다() {
-        lot(1, PRODUCT, 30, 10);
-        OutboundOrder first = newOrder(new Line(PRODUCT, 7));
-        OutboundOrder second = newOrder(new Line(PRODUCT, 7));
+        lot(1, product.getId(), 30, 10);
+        OutboundOrder first = newOrder(new Line(product.getId(), 7));
+        OutboundOrder second = newOrder(new Line(product.getId(), 7));
 
         AllocationRes.ResultDto firstRes = allocate(first);
         AllocationRes.ResultDto secondRes = allocate(second);
@@ -211,9 +221,9 @@ class AllocationServiceTest {
 
     @Test
     void 만료_LOT는_할당하지_않고_수량도_건드리지_않는다() {
-        lot(1, PRODUCT, -1, 50);   // 출고 요청일 전날 만료
-        lot(2, PRODUCT, 30, 30);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 40));
+        lot(1, product.getId(), -1, 50);   // 출고 요청일 전날 만료
+        lot(2, product.getId(), 30, 30);
+        OutboundOrder order = newOrder(new Line(product.getId(), 40));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -225,9 +235,9 @@ class AllocationServiceTest {
 
     @Test
     void 정책값이_1일이면_유통기한이_출고_요청일_당일인_LOT는_할당하지_않는다() {
-        stock.minShippableDays(PRODUCT, 1);
-        lot(1, PRODUCT, 0, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+        stock.minShippableDays(product.getId(), 1);
+        lot(1, product.getId(), 0, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 10));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -237,9 +247,9 @@ class AllocationServiceTest {
 
     @Test
     void 정책값이_0이면_유통기한이_출고_요청일_당일인_LOT도_할당한다() {
-        stock.minShippableDays(PRODUCT, 0);
-        lot(1, PRODUCT, 0, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+        stock.minShippableDays(product.getId(), 0);
+        lot(1, product.getId(), 0, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 10));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -249,9 +259,9 @@ class AllocationServiceTest {
 
     @Test
     void 정책값이_0이어도_유통기한이_출고_요청일보다_이르면_할당하지_않는다() {
-        stock.minShippableDays(PRODUCT, 0);
-        lot(1, PRODUCT, -1, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+        stock.minShippableDays(product.getId(), 0);
+        lot(1, product.getId(), -1, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 10));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -261,10 +271,10 @@ class AllocationServiceTest {
 
     @Test
     void 잔여_일수_기준에_못_미치는_이른_LOT는_건너뛰고_다음_LOT에_할당한다() {
-        stock.minShippableDays(PRODUCT, 3);
-        lot(1, PRODUCT, 2, 10);    // 하루 모자람
-        lot(2, PRODUCT, 3, 10);    // 기준과 같음
-        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+        stock.minShippableDays(product.getId(), 3);
+        lot(1, product.getId(), 2, 10);    // 하루 모자람
+        lot(2, product.getId(), 3, 10);    // 기준과 같음
+        OutboundOrder order = newOrder(new Line(product.getId(), 10));
 
         AllocationRes.ResultDto res = allocate(order);
 
@@ -279,8 +289,8 @@ class AllocationServiceTest {
 
     @Test
     void 같은_요청의_allocate를_다시_호출해도_수량이_두_번_잡히지_않는다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
 
         AllocationRes.ResultDto first = allocate(order);
         AllocationRes.ResultDto second = allocate(order);
@@ -295,10 +305,10 @@ class AllocationServiceTest {
 
     @Test
     void 부분_할당_뒤에는_재고가_생겨도_부족분을_추가로_할당하지_않는다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
         allocate(order);
-        lot(2, PRODUCT, 60, 20);   // 나중에 입고된 재고
+        lot(2, product.getId(), 60, 20);   // 나중에 입고된 재고
 
         AllocationRes.ResultDto again = allocate(order);
 
@@ -312,8 +322,8 @@ class AllocationServiceTest {
 
     @Test
     void 할당을_해제하면_수량이_가용으로_돌아가고_요청은_REQUESTED가_된다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
         allocate(order);
 
         AllocationRes.ResultDto res = allocationService.release(org.getId(), userId, order.getId());
@@ -326,10 +336,10 @@ class AllocationServiceTest {
 
     @Test
     void 부분_할당을_해제한_뒤_다시_할당하면_부족분까지_채운다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
         allocate(order);           // 50개만 할당, WAITING_STOCK
-        lot(2, PRODUCT, 60, 20);   // 나중에 입고된 재고
+        lot(2, product.getId(), 60, 20);   // 나중에 입고된 재고
         allocationService.release(org.getId(), userId, order.getId());
 
         AllocationRes.ResultDto res = allocate(order);
@@ -342,8 +352,8 @@ class AllocationServiceTest {
 
     @Test
     void 해제한_할당은_조회하면_RELEASED로_남는다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
         allocate(order);
         allocationService.release(org.getId(), userId, order.getId());
 
@@ -355,15 +365,15 @@ class AllocationServiceTest {
 
     @Test
     void 해제할_할당이_없으면_INVALID_STATE() {
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
 
         assertApiError(() -> allocationService.release(org.getId(), userId, order.getId()), ErrorCode.INVALID_STATE);
     }
 
     @Test
     void 이미_해제한_요청을_다시_해제하면_INVALID_STATE이고_수량이_두_번_돌아오지_않는다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
         allocate(order);
         allocationService.release(org.getId(), userId, order.getId());
 
@@ -375,8 +385,8 @@ class AllocationServiceTest {
 
     @Test
     void 취소된_요청은_할당할_수_없다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
         order.cancel();
 
         assertApiError(() -> allocate(order), ErrorCode.INVALID_STATE);
@@ -392,8 +402,8 @@ class AllocationServiceTest {
 
     @Test
     void 다른_조직의_출고_요청은_할당_해제_조회_모두_NOT_FOUND() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
 
         assertApiError(() -> allocationService.allocate(otherOrg.getId(), userId, order.getId()), ErrorCode.NOT_FOUND);
         assertApiError(() -> allocationService.release(otherOrg.getId(), userId, order.getId()), ErrorCode.NOT_FOUND);
@@ -405,16 +415,16 @@ class AllocationServiceTest {
 
     @Test
     void 할당이_없는_요청의_조회는_빈_목록() {
-        OutboundOrder order = newOrder(new Line(PRODUCT, 20));
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
 
         assertThat(allocationService.getAllocations(org.getId(), order.getId())).isEmpty();
     }
 
     @Test
     void 할당_결과_조회는_LOT별_할당을_돌려준다() {
-        lot(1, PRODUCT, 30, 50);
-        lot(2, PRODUCT, 60, 20);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 70));
+        lot(1, product.getId(), 30, 50);
+        lot(2, product.getId(), 60, 20);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
         allocate(order);
 
         List<AllocationRes.AllocationDto> list = allocationService.getAllocations(org.getId(), order.getId());
@@ -432,8 +442,8 @@ class AllocationServiceTest {
 
     @Test
     void 할당과_해제는_감사_로그를_한_건씩_남기고_재호출은_남기지_않는다() {
-        lot(1, PRODUCT, 30, 50);
-        OutboundOrder order = newOrder(new Line(PRODUCT, 10));
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 10));
 
         allocate(order);
         allocate(order);

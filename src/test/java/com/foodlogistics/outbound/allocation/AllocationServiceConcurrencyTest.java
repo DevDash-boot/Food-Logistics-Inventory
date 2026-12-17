@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -46,8 +49,11 @@ class AllocationServiceConcurrencyTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
     private static final LocalDate BASE = REQUESTED_AT.toLocalDate();
-    private static final long PRODUCT = 10L;
     private static final int ROUNDS = 5;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Product product;
 
     @Autowired
     AllocationService allocationService;
@@ -87,6 +93,8 @@ class AllocationServiceConcurrencyTest {
     void setUp() {
         stock.reset();
         org = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "동시성 테스트 " + UUID.randomUUID()));
+        product = productRepository.save(Product.builder()
+                .organization(org).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
         customer = customerRepository.save(Customer.create(org, "C001", "동시성 출고처", null));
         userId = userRepository.save(User.builder()
                 .loginId("concurrency-tester-" + org.getId())
@@ -110,13 +118,14 @@ class AllocationServiceConcurrencyTest {
         auditLogRepository.deleteAll(auditLogRepository.searchByOrganization(org.getId(), Pageable.unpaged()).getContent());
         userRepository.deleteById(userId);
         customerRepository.deleteById(customer.getId());
+        productRepository.deleteById(product.getId());
         organizationRepository.deleteById(org.getId());
         stock.reset();
     }
 
     private Long newOrder(int quantity) {
         OutboundOrder order = OutboundOrder.create(org, customer, REQUESTED_AT);
-        order.addLine(PRODUCT, quantity);
+        order.addLine(product, quantity);
         Long id = outboundOrderRepository.save(order).getId();
         orderIds.add(id);
         return id;
@@ -132,7 +141,7 @@ class AllocationServiceConcurrencyTest {
     void 같은_재고에_동시_출고_2건을_보내도_중복_초과_할당이_없다() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
             stock.reset();
-            stock.addLot(1, 1, PRODUCT, BASE.plusDays(30), 10);
+            stock.addLot(1, 1, product.getId(), BASE.plusDays(30), 10);
             Long first = newOrder(7);
             Long second = newOrder(7);
 
@@ -175,8 +184,8 @@ class AllocationServiceConcurrencyTest {
 
     @Test
     void 할당_중간에_오류가_나면_재고_수량과_Allocation이_모두_원복된다() {
-        stock.addLot(1, 1, PRODUCT, BASE.plusDays(30), 50);
-        stock.addLot(2, 2, PRODUCT, BASE.plusDays(60), 20);
+        stock.addLot(1, 1, product.getId(), BASE.plusDays(30), 50);
+        stock.addLot(2, 2, product.getId(), BASE.plusDays(60), 20);
         Long orderId = newOrder(70);
         stock.failOnAllocateCall(2);   // 첫 LOT 반영은 성공하고 둘째 LOT 반영에서 실패
 
@@ -194,8 +203,8 @@ class AllocationServiceConcurrencyTest {
 
     @Test
     void 오류로_롤백된_뒤에도_같은_요청을_다시_할당할_수_있다() {
-        stock.addLot(1, 1, PRODUCT, BASE.plusDays(30), 50);
-        stock.addLot(2, 2, PRODUCT, BASE.plusDays(60), 20);
+        stock.addLot(1, 1, product.getId(), BASE.plusDays(30), 50);
+        stock.addLot(2, 2, product.getId(), BASE.plusDays(60), 20);
         Long orderId = newOrder(70);
         stock.failOnAllocateCall(2);
         assertThatThrownBy(() -> allocationService.allocate(org.getId(), userId, orderId));

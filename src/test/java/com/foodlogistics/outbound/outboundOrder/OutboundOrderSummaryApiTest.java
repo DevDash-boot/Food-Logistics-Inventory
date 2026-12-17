@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -46,6 +49,10 @@ class OutboundOrderSummaryApiTest {
     Clock outboundClock;
 
     @Autowired
+    ProductRepository productRepository;
+    private Product product;
+
+    @Autowired
     MockMvc mockMvc;
     @Autowired
     OrganizationRepository organizationRepository;
@@ -62,6 +69,8 @@ class OutboundOrderSummaryApiTest {
         when(outboundClock.instant()).thenReturn(NOW.atZone(ZONE).toInstant());
         when(outboundClock.getZone()).thenReturn(ZONE);
         organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "요약 조직"));
+        product = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
         customer = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null));
         login(organization.getId(), "ROLE_OUTBOUND_STAFF");
     }
@@ -160,7 +169,7 @@ class OutboundOrderSummaryApiTest {
 
     private void order(OutboundStatus status, LocalDateTime requestedDate) {
         OutboundOrder order = OutboundOrder.create(organization, customer, requestedDate);
-        order.addLine(1L, 10);
+        order.addLine(product, 10);
         ReflectionTestUtils.setField(order, "status", status);
         outboundOrderRepository.save(order);
     }

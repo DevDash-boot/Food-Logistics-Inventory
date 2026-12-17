@@ -730,7 +730,7 @@ erDiagram
 
 ### 출고 ERD
 
-`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이다. `PickingTask`·`PickingLine`·`ShippingInspection`은 #9에서 구현했다. 출고 확정(#10)은 새 엔터티 없이 `OutboundOrder.shipped_at`만 추가한다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
+`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이다. `PickingTask`·`PickingLine`·`ShippingInspection`은 #9에서 구현했다. 출고 확정(#10)은 새 엔터티 없이 `OutboundOrder.shipped_at`만 추가한다. LOT 리콜 보류(#8)는 `LotRecall`(`lot_recall_tb`)이 LOT를 참조하며, 해제해도 행을 지우지 않는다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
 
 ```mermaid
 erDiagram
@@ -748,7 +748,17 @@ erDiagram
   Allocation ||--o{ PickingLine : fulfills
   OutboundOrder ||--o{ ShippingInspection : inspected
   OutboundOrder ||--o{ ReturnOrder : returned_from
+  Organization ||--o{ LotRecall : owns
+  InventoryLot ||--o{ LotRecall : recalled
 
+  LotRecall {
+    bigint id PK
+    bigint organization_id FK
+    bigint lot_id FK
+    string reason
+    boolean active
+    datetime created_at
+  }
   OutboundOrder {
     bigint id PK
     bigint organization_id FK
@@ -990,7 +1000,7 @@ erDiagram
 - `User.password`에는 `BCryptPasswordEncoder`로 만든 해시를 저장한다. 컬럼 이름은 `password`다.
 - `Role.roleCode`는 `role_tb.role_code` 컬럼에 저장한다. 화면에 보이는 역할 이름(예: 조직 관리자)은 `RoleCode` enum의 설명 문구에서 가져온다.
 - `UserRole`은 자체 `id`를 갖고 `(user_id, role_id)` 복합 유일 제약을 건다.
-- 아직 다른 파트 엔터티가 없는 연관은 임시로 `organizationId`·`productId` 같은 `Long` 필드로 두고, 엔터티가 생기면 `@ManyToOne`으로 바꾼다(`OutboundOrder`·`OutboundLine`의 `todo` 주석).
+- 아직 다른 파트 엔터티가 없는 연관은 임시로 `organizationId`·`productId` 같은 `Long` 필드로 두고, 엔터티가 생기면 `@ManyToOne`으로 바꾼다(예: `Allocation`의 재고 참조).
 
 ### 식품 기능 추가분 (제안)
 
@@ -1011,7 +1021,7 @@ erDiagram
 | 엔터티 | 상태 | 이슈 |
 |---|---|---|
 | Organization, User, Role, UserRole | 구현됨 | #66 1단계 |
-| OutboundOrder, OutboundLine | 구현됨(상품은 `Long` 임시 참조) | #8 |
+| OutboundOrder, OutboundLine | 구현됨(상품은 `Product` 연관관계) | #8 |
 | Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
 | PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |

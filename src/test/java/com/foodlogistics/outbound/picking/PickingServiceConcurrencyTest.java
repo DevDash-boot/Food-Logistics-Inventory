@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -45,7 +48,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PickingServiceConcurrencyTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
-    private static final long PRODUCT = 20L;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Product product;
 
     @Autowired
     PickingService pickingService;
@@ -78,6 +84,8 @@ class PickingServiceConcurrencyTest {
         stock.reset();
         organization = organizationRepository.save(
                 new Organization(null, OrganizationStatus.ACTIVE, "피킹 동시성 " + UUID.randomUUID()));
+        product = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
         customer = customerRepository.save(Customer.create(organization, "C001", "동시성 출고처", null));
         userId = userRepository.save(User.builder()
                 .loginId("picking-concurrency-" + organization.getId())
@@ -86,9 +94,9 @@ class PickingServiceConcurrencyTest {
                 .organization(organization)
                 .build()).getId();
         OutboundOrder order = OutboundOrder.create(organization, customer, REQUESTED_AT);
-        order.addLine(PRODUCT, 10);
+        order.addLine(product, 10);
         orderId = outboundOrderRepository.save(order).getId();
-        stock.addLot(1, 1, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(30), 10);
+        stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 10);
         allocationService.allocate(organization.getId(), userId, orderId);
     }
 
@@ -103,6 +111,7 @@ class PickingServiceConcurrencyTest {
                 auditLogRepository.searchByOrganization(organization.getId(), Pageable.unpaged()).getContent());
         userRepository.deleteById(userId);
         customerRepository.deleteById(customer.getId());
+        productRepository.deleteById(product.getId());
         organizationRepository.deleteById(organization.getId());
         stock.reset();
     }

@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -39,6 +42,12 @@ class OutboundOrderServiceTest {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
     @Autowired
+    ProductRepository productRepository;
+    private Long productId;
+    private Long secondProductId;
+    private Long otherOrgProductId;
+
+    @Autowired
     OutboundOrderService outboundOrderService;
 
     @Autowired
@@ -73,6 +82,12 @@ class OutboundOrderServiceTest {
 
         orgId = org.getId();
         otherOrgId = otherOrg.getId();
+        productId = productRepository.save(Product.builder()
+                .organization(org).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
+        secondProductId = productRepository.save(Product.builder()
+                .organization(org).sku("SKU-SECOND").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
+        otherOrgProductId = productRepository.save(Product.builder()
+                .organization(otherOrg).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
 
         userId = userRepository.save(User.builder()
                 .loginId("test-user-" + orgId)
@@ -118,6 +133,22 @@ class OutboundOrderServiceTest {
         return new OutboundOrderReq.CreateDto(date, customerId, List.of(lines));
     }
 
+    @Test
+    void 없는_상품으로_등록하면_NOT_FOUND() {
+        assertApiError(() -> createOrder(
+                orgId,
+                createReq(futureAt(7), line(Long.MAX_VALUE, 10))
+        ), ErrorCode.NOT_FOUND);
+    }
+
+    @Test
+    void 다른_조직의_상품으로_등록하면_NOT_FOUND() {
+        assertApiError(() -> createOrder(
+                orgId,
+                createReq(futureAt(7), line(otherOrgProductId, 10))
+        ), ErrorCode.NOT_FOUND);
+    }
+
     private OutboundOrderReq.LineDto line(Long productId, int quantity) {
         return new OutboundOrderReq.LineDto(productId, quantity);
     }
@@ -140,7 +171,7 @@ class OutboundOrderServiceTest {
     private OrderDto create(Long targetOrganizationId, int quantity) {
         return createOrder(
                 targetOrganizationId,
-                createReq(futureAt(7), line(10L, quantity))
+                createReq(futureAt(7), line(productId, quantity))
         );
     }
 
@@ -196,7 +227,7 @@ class OutboundOrderServiceTest {
     void 다른_조직의_출고처로_등록하면_NOT_FOUND() {
         assertApiError(() -> createOrder(
                 orgId,
-                createReqWithCustomer(otherCustomerId, futureAt(7), line(10L, 10))
+                createReqWithCustomer(otherCustomerId, futureAt(7), line(productId, 10))
         ), ErrorCode.NOT_FOUND);
     }
 
@@ -204,7 +235,7 @@ class OutboundOrderServiceTest {
     void 없는_출고처로_등록하면_NOT_FOUND() {
         assertApiError(() -> createOrder(
                 orgId,
-                createReqWithCustomer(Long.MAX_VALUE, futureAt(7), line(10L, 10))
+                createReqWithCustomer(Long.MAX_VALUE, futureAt(7), line(productId, 10))
         ), ErrorCode.NOT_FOUND);
     }
 
@@ -230,8 +261,8 @@ class OutboundOrderServiceTest {
                 orgId,
                 createReq(
                         futureAt(7),
-                        line(10L, 5),
-                        line(20L, STUB_AVAILABLE + 1)
+                        line(productId, 5),
+                        line(secondProductId, STUB_AVAILABLE + 1)
                 )
         );
 
@@ -244,8 +275,8 @@ class OutboundOrderServiceTest {
                 orgId,
                 createReq(
                         futureAt(7),
-                        line(10L, 60),
-                        line(10L, 40)
+                        line(productId, 60),
+                        line(productId, 40)
                 )
         ), ErrorCode.VALIDATION_FAILED);
 
@@ -266,7 +297,7 @@ class OutboundOrderServiceTest {
 
         assertApiError(() -> createOrder(
                 orgId,
-                createReq(yesterday, line(10L, 10))
+                createReq(yesterday, line(productId, 10))
         ), ErrorCode.VALIDATION_FAILED);
     }
 
@@ -279,7 +310,7 @@ class OutboundOrderServiceTest {
 
         OrderDto res = createOrder(
                 orgId,
-                createReq(earliest, line(10L, 10))
+                createReq(earliest, line(productId, 10))
         );
 
         assertThat(res.id()).isNotNull();
@@ -295,7 +326,7 @@ class OutboundOrderServiceTest {
 
         assertApiError(() -> createOrder(
                 orgId,
-                createReq(tooEarly, line(10L, 10))
+                createReq(tooEarly, line(productId, 10))
         ), ErrorCode.VALIDATION_FAILED);
     }
 
@@ -335,12 +366,12 @@ class OutboundOrderServiceTest {
     void 목록은_같은_조직만_조회하고_상태와_기간으로_거른다() {
         OrderDto requested = createOrder(
                 orgId,
-                createReq(futureAt(7), line(10L, 10))
+                createReq(futureAt(7), line(productId, 10))
         );
 
         OrderDto waiting = createOrder(
                 orgId,
-                createReq(futureAt(14), line(10L, STUB_AVAILABLE + 1))
+                createReq(futureAt(14), line(productId, STUB_AVAILABLE + 1))
         );
 
         createOrder(
@@ -348,7 +379,7 @@ class OutboundOrderServiceTest {
                 createReqWithCustomer(
                         otherCustomerId,
                         futureAt(7),
-                        line(10L, 10)
+                        line(otherOrgProductId, 10)
                 )
         );
 
