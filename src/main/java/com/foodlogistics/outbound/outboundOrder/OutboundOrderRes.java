@@ -42,6 +42,9 @@ public class OutboundOrderRes {
         }
     }
 
+    // 출고 현황 요약 응답
+    public record SummaryDto(Map<OutboundStatus, Long> statusCounts, long todayScheduled) { }
+
     // 재고 확인 상품별 결과
     public record StockCheckLineDto(Long lineId, Long productId, Integer requestedQuantity,
                                     Integer availableQuantity, Integer shortage) {

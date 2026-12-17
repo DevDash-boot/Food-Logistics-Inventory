@@ -21,6 +21,7 @@
 | `OutboundOrderControllerTest` | 출고 요청 API의 정상 흐름과 응답 형식, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
 | `OutboundOrderApiContractTest` | 출고 요청 API의 `400`·`404`·`405`·`409`·`415` |
 | `OutboundOrderPagingTest` | 출고 요청 목록의 페이징·정렬 검증 |
+| `OutboundOrderSummaryApiTest` | 상태별 건수와 0건 상태, 오늘 출고 예정의 날짜 경계, 출고 완료·취소 제외, 조직 범위, 다른 담당 역할 조회 허용, 미인증 `401` |
 
 `FakeShippableStockPort`는 테스트용 가짜 재고 구현이다.
 

@@ -19,7 +19,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +68,23 @@ public class OutboundOrderService {
     public OutboundOrderRes.OrderDto detail(Long organizationId, Long id) {
         OutboundOrder order = findOrder(organizationId, id);
         return new OutboundOrderRes.OrderDto(order, getAvailableQuantities(organizationId, order));
+    }
+
+    // 출고 현황 요약 (상태별 건수, 오늘 출고 예정 건수)
+    public OutboundOrderRes.SummaryDto summary(Long organizationId) {
+        Map<OutboundStatus, Long> statusCounts = new EnumMap<>(OutboundStatus.class);
+        for (OutboundStatus status : OutboundStatus.values()) {
+            statusCounts.put(status, 0L);
+        }
+        for (OutboundStatusCount result : outboundOrderRepository.countByStatus(organizationId)) {
+            statusCounts.put(result.status(), result.count());
+        }
+
+        LocalDateTime today = LocalDate.now(outboundClock).atStartOfDay();
+        long todayScheduled = outboundOrderRepository.countScheduled(organizationId, today, today.plusDays(1),
+                EnumSet.complementOf(EnumSet.of(OutboundStatus.SHIPPED, OutboundStatus.CANCELLED)));
+
+        return new OutboundOrderRes.SummaryDto(statusCounts, todayScheduled);
     }
 
     // 출고 요청 재고 확인 (조회 전용, 상태 변경 없음)

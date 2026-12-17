@@ -328,6 +328,23 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 
 출고 요청 등록의 출고처(`customerId`, 필수)와 출고처 등록·검색 API는 구현되어 위 구현 예시에 반영했다(#8).
 
+출고 현황 요약(`GET /api/outbound-orders/summary`, #8)은 구현되었다.
+
+- 로그인한 사용자가 역할과 관계없이 자기 조직의 건수를 조회한다. 요청 파라미터는 없다.
+- `statusCounts`는 모든 출고 요청 상태를 키로 갖고, 건수가 없는 상태는 `0`이다.
+- `todayScheduled`는 출고 요청일이 오늘(Asia/Seoul, 00:00 이상 다음 날 00:00 미만)이고 `SHIPPED`·`CANCELLED`가 아닌 요청의 건수다.
+- 응답은 `200 OK`이며 `data`는 다음과 같다.
+
+```json
+{
+  "statusCounts": {
+    "REQUESTED": 3, "WAITING_STOCK": 1, "ALLOCATED": 2, "PICKING": 1,
+    "INSPECTING": 0, "SHIPPED": 12, "CANCELLED": 0
+  },
+  "todayScheduled": 5
+}
+```
+
 LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구현되었다.
 
 - 로그인한 같은 조직 사용자는 역할과 관계없이 조회할 수 있다. 없는 LOT이거나 다른 조직의 LOT이면 `404 NOT_FOUND`, `lotId`가 없거나 숫자가 아니면 `400`이다.
@@ -538,6 +555,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
+| GET | `/api/outbound-orders/summary` | 출고 현황 요약(상태별 건수, 오늘 출고 예정 건수, #8) |
 | POST | `/api/customers` | 출고처 등록(#8) |
 | GET | `/api/customers` | 출고처 검색·목록(#8) |
 | GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9) |
