@@ -54,3 +54,6 @@ cors:
 wms:
   assistant:
     enabled: false
+    timeout: 60s
+    rag:
+      enabled: false   # 문서 질의. Ollama를 켠 PC에서만 true

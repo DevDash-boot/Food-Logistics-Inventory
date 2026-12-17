@@ -35,6 +35,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -63,8 +64,12 @@ class AssistantControllerTest {
     }
 
     private void login(long userId) {
+        login(userId, "ROLE_ORG_ADMIN");
+    }
+
+    private void login(long userId, String role) {
         JwtPrincipal principal = new JwtPrincipal(userId, 1L, "ai-tester-" + userId,
-                List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN")));
+                List.of(new SimpleGrantedAuthority(role)));
         TestSecurityContextHolder.setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
     }
@@ -176,6 +181,25 @@ class AssistantControllerTest {
         return captor.getValue().getInstructions().stream()
                 .map(Message::getText)
                 .reduce("", (a, b) -> a + "\n" + b);
+    }
+
+    @Test
+    void RAG가_꺼져_있으면_문서_목록은_비어_있다() throws Exception {
+        mockMvc.perform(get("/api/assistant/sources"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void 관리자가_아니면_재색인은_403() throws Exception {
+        login(1L, "ROLE_OUTBOUND_STAFF");
+
+        mockMvc.perform(post("/api/assistant/index/reload")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void RAG가_꺼져_있으면_재색인은_409() throws Exception {
+        mockMvc.perform(post("/api/assistant/index/reload")).andExpect(status().isConflict());
     }
 
     @Test
