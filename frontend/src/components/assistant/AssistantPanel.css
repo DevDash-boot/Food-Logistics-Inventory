@@ -1,0 +1,109 @@
+/* AI 도우미 지시창과, 도우미가 바꾼 입력란의 강조 */
+.assistant-open,
+.assistant-panel {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 100;
+}
+
+.assistant button {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: white;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.assistant button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.assistant .assistant-open {
+  padding: var(--space-2) var(--space-3);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: white;
+}
+
+.assistant-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 2 * var(--space-4)));
+  max-height: 70vh;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
+
+.assistant-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.assistant-head div {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.assistant-body {
+  min-height: 48px;
+  overflow-y: auto;
+}
+
+.assistant-body p {
+  margin: 0 0 var(--space-2);
+}
+
+.assistant-muted {
+  color: var(--color-muted);
+}
+
+.assistant-answer {
+  white-space: pre-wrap;
+}
+
+.assistant-changes {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.assistant-changes label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.assistant-form {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.assistant-form input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.assistant-changed {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.assistant-before {
+  display: block;
+  color: var(--color-primary);
+}

@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation } from 'react-router'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
+import AssistantPanel from '../components/assistant/AssistantPanel.jsx'
 import { useAuth } from '../auth/useAuth.js'
 
 function Layout() {
@@ -24,6 +25,7 @@ function Layout() {
         <ErrorBoundary key={location.pathname}>
           <Outlet />
         </ErrorBoundary>
+        {isLoggedIn && <AssistantPanel key={location.pathname} />}
       </main>
     </>
   )
