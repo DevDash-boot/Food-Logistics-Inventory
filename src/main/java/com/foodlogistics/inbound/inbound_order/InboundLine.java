@@ -42,9 +42,8 @@ public class InboundLine {
 
     public void recordReceivedQuantity(int receivedQuantity) {this.receivedQuantity = receivedQuantity;}
 
-    public void updateProduct(Product product , Integer expectedQuantity) {
-        inboundOrder.validateForUpdate();
-        if(product != null) this.product = product;
-        if(expectedQuantity != null) this.expectedQuantity = expectedQuantity;
+    public void updateExpectedQuantity(int expectedQuantity) {
+        inboundOrder.validateForUpdate("수정");
+        this.expectedQuantity = expectedQuantity;
     }
 }

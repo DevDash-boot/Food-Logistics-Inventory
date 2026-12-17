@@ -106,6 +106,8 @@ public class InboundOrderService {
         InboundOrder order = inboundRepository.findWithLockByIdAndOrganizationId(orderId , orgId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
+        order.validateForUpdate("수정");
+
         // 1. 빈값이어도 Req의 NotNull에서 걸리지 않으므로 여기서 검증. 요청한 값들 중 작성하지 않은(수정하지 않은) 값은 빈 배열로.
         List<InboundOrderReq.LineReq> addLines =  req.addLines() == null ? List.of() : req.addLines();
         List<InboundOrderReq.UpdateLineReq> updateLines =  req.updateLines() == null ? List.of() : req.updateLines();
@@ -118,7 +120,7 @@ public class InboundOrderService {
 
         // 2. 거래처 조회 및 활성상태 검증.
         Supplier supplier = null;
-        if(req.supplierId() != null) {
+        if(req.supplierId() != null && !req.supplierId().equals(order.getSupplier().getId())) {
             supplier = supplierRepository.findForUpdateByIdAndOrganizationId(req.supplierId() , orgId)
                     .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
@@ -155,10 +157,8 @@ public class InboundOrderService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED , "기존의 전체 입고품목을 삭제하셨습니다. 현재 기능은 수정기능이므로 전체삭제는 불가합니다");
 
         // 4. 수정 및 새로 입고시킬 상품 ID 추출.
-        // concat - [updateLines의 id] + [addLines의 id] : 수정할 id + 새로 추가할 id.
-        List<Long> productIds = Stream.concat(updateLines.stream().map(InboundOrderReq.UpdateLineReq::productId) ,
-                addLines.stream().map(InboundOrderReq.LineReq::productId))
-                .filter(Objects::nonNull)
+        List<Long> productIds = addLines.stream()
+                .map(InboundOrderReq.LineReq::productId)
                 .distinct()
                 .toList();
 
@@ -181,13 +181,9 @@ public class InboundOrderService {
 
         // 5. 기존 입고상품 수정 및 삭제.
         for(InboundOrderReq.UpdateLineReq line : updateLines) {
-            if(line.productId() == null && line.expectedQuantity() == null){ // 부분수정을 위해 &&.
-                throw new ApiException(ErrorCode.VALIDATION_FAILED , "변경할 상품 또는 변경할 수량을 입력해주세요");
-            }
             InboundLine inboundLine = lineMap.get(line.inboundLineId());
-            Product product = line.productId() == null ? null : productMap.get(line.productId());
 
-            inboundLine.updateProduct(product , line.expectedQuantity());
+            inboundLine.updateExpectedQuantity(line.expectedQuantity());
         }
 
         List<InboundLine> deleteLines = lines.stream()

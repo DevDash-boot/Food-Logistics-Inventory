@@ -41,6 +41,6 @@ public class InboundOrderReq {
 
     public record UpdateLineReq(
             @NotNull(message = "입고 상세항목은 필수입력입니다") Long inboundLineId ,
-            Long productId ,
+            @NotNull(message = "변경할 입고예정 수량은 필수입력입니다")
             @Positive(message = "수량은 1이상이어야합니다") Integer expectedQuantity) {}
 }

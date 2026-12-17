@@ -421,25 +421,27 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 #### 검수 전 수정·취소
 
-`PATCH /api/inbound-orders/{id}`에는 변경할 필드만 보낸다. 아래 예시는 상세 1의 상품을 4로 교체하고, 상세 2를 삭제하고, 상품 1을 25개 추가한다. 성공 시 등록과 같은 응답 형식으로 변경 후 전체 품목을 반환한다.
+`PATCH /api/inbound-orders/{id}`에는 변경할 필드만 보낸다. 아래 예시는 상세 1의 예정 수량을 42개로 바꾸고, 상세 2를 삭제하면서 상품 4를 25개 추가한다. 성공 시 등록과 같은 응답 형식으로 변경 후 전체 품목을 반환한다.
 
 ```json
 {
   "supplierId": 2,
   "expectedDate": "2026-12-20",
-  "updateLines": [{"inboundLineId": 1, "productId": 4}],
+  "updateLines": [{"inboundLineId": 1, "expectedQuantity": 42}],
   "deleteLineIds": [2],
-  "addLines": [{"productId": 1, "expectedQuantity": 25}]
+  "addLines": [{"productId": 4, "expectedQuantity": 25}]
 }
 ```
 
-- 변경할 거래처·상품과 예정일·수량에는 등록과 같은 조건을 적용한다. `updateLines` 항목에는 `inboundLineId`와 함께 `productId`, `expectedQuantity` 중 하나 이상을 보낸다.
+- `updateLines`는 기존 상세항목의 예정 수량만 변경한다. `inboundLineId`와 양수인 `expectedQuantity`가 모두 필요하다. `productId`는 수정 필드가 아니며 수량과 함께 보내도 무시된다.
+- 상품 교체 시 같은 요청에서 `deleteLineIds`에 기존 상세 ID를 넣고 `addLines`에 새 상품 ID와 예정 수량을 보낸다. 교체 후 새 상세 ID가 발급되므로 응답의 `lines` 또는 최신 상세 조회 결과로 검수한다.
+- 거래처를 실제로 변경할 때와 새 상품을 추가할 때는 같은 조직의 활성 거래처·상품을 사용한다. 기존 거래처 ID를 그대로 보내면 활성 여부를 다시 검사하지 않는다. 변경할 예정일은 오늘 이후(오늘 포함)여야 한다.
 - 변경할 내용이 없거나, 다른 입고건의 상세 ID가 포함되거나, 같은 상세 ID를 중복 지정하거나 수정과 삭제에 함께 쓰면 `400 VALIDATION_FAILED`로 전체 요청을 거부한다. 변경 후 품목이 하나 이상 남아야 한다.
 - `POST /api/inbound-orders/{id}/cancel`은 본문 없이 호출한다. 상세항목을 유지하고 입고 상태를 `CANCELLED`로 바꾼다. 수정과 취소는 `REQUESTED`에서만 가능하며 검수가 시작됐거나 이미 취소된 경우 `409 INVALID_STATE`를 반환한다.
 
 #### 검수
 
-아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 모든 상세항목을 중복 없이 한 번씩 보낸다.
+아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 현재 상세항목을 중복 없이 한 번씩 모두 보낸다. 상품 교체 전 ID가 포함되거나 추가된 품목이 누락되면 `400 VALIDATION_FAILED`로 거부된다. 상세를 다시 조회해 상품과 검수값을 확인한 후 재요청한다.
 
 ```json
 {

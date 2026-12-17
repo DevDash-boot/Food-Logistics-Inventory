@@ -96,28 +96,22 @@ class InboundOrderUpdateTest {
     }
 
     @Test
-    void 상품만_변경한_뒤_수량만_변경하면_각각_나머지_값을_보존한다() throws Exception {
+    void 상품_ID만_보내면_수량_누락으로_거부하고_기존_상품을_유지한다() throws Exception {
         var order = order(original);
         var id = order.inboundOrderId();
         var line = order.lines().getFirst().inboundLineId();
-        // 상품과 상세항목의 자동 생성 ID가 우연히 같아도 잘못된 상품 조회를 검출한다.
         var target = product("ITEM-B");
-        if (target.getId().equals(line)) target = product("ITEM-C");
 
         edit(id, """
                 {"updateLines":[{"inboundLineId":%d,"productId":%d}]}
                 """.formatted(line, target.getId()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.lines[0].productId").value(target.getId()))
-                .andExpect(jsonPath("$.data.lines[0].expectedQuantity").value(100));
-        assertThat(reload(id).lineDetailRes().getFirst().productId()).isEqualTo(target.getId());
-
-        edit(id, """
-                {"updateLines":[{"inboundLineId":%d,"expectedQuantity":42}]}
-                """.formatted(line)).andExpect(status().isOk());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("updateLines[0].expectedQuantity"));
         var saved = reload(id).lineDetailRes().getFirst();
-        assertThat(saved.productId()).isEqualTo(target.getId());
-        assertThat(saved.expectedQuantity()).isEqualTo(42);
+        assertThat(saved.inboundLineId()).isEqualTo(line);
+        assertThat(saved.productId()).isEqualTo(original.getId());
+        assertThat(saved.expectedQuantity()).isEqualTo(100);
         assertThat(saved.receivedQuantity()).isNull();
         assertThat(saved.lotId()).isNull();
     }
@@ -132,8 +126,37 @@ class InboundOrderUpdateTest {
                 {"updateLines":[{"inboundLineId":%d,"expectedQuantity":1}]}
                 """.formatted(order.lines().getFirst().inboundLineId())).andExpect(status().isOk());
         var saved = reload(order.inboundOrderId()).lineDetailRes().getFirst();
+        assertThat(saved.inboundLineId()).isEqualTo(order.lines().getFirst().inboundLineId());
         assertThat(saved.productId()).isEqualTo(original.getId());
         assertThat(saved.expectedQuantity()).isOne();
+    }
+
+    @Test
+    void 기존_거래처가_비활성이어도_같은_ID로_수량_수정이_가능하다() throws Exception {
+        var order = order(original);
+        supplier.changeStatus(InventoryStatus.INACTIVE);
+        edit(order.inboundOrderId(), """
+                {"supplierId":%d,"updateLines":[{"inboundLineId":%d,"expectedQuantity":42}]}
+                """.formatted(supplier.getId(), order.lines().getFirst().inboundLineId()))
+                .andExpect(status().isOk());
+        var saved = reload(order.inboundOrderId());
+        assertThat(saved.supplierId()).isEqualTo(supplier.getId());
+        assertThat(saved.lineDetailRes().getFirst().expectedQuantity()).isEqualTo(42);
+    }
+
+    @Test
+    void 다른_비활성_거래처로_변경하면_함께_요청한_수량도_변경하지_않는다() throws Exception {
+        var order = order(original);
+        var inactive = supplier("SUP-B");
+        inactive.changeStatus(InventoryStatus.INACTIVE);
+        edit(order.inboundOrderId(), """
+                {"supplierId":%d,"updateLines":[{"inboundLineId":%d,"expectedQuantity":42}]}
+                """.formatted(inactive.getId(), order.lines().getFirst().inboundLineId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"));
+        var saved = reload(order.inboundOrderId());
+        assertThat(saved.supplierId()).isEqualTo(supplier.getId());
+        assertThat(saved.lineDetailRes().getFirst().expectedQuantity()).isEqualTo(100);
     }
 
     @Test
@@ -172,6 +195,8 @@ class InboundOrderUpdateTest {
         var saved = reload(order.inboundOrderId());
         assertThat(saved.supplierId()).isEqualTo(next.getId());
         assertThat(saved.expectedDate()).isEqualTo(date);
+        assertThat(saved.lineDetailRes().getFirst().inboundLineId())
+                .isNotEqualTo(order.lines().getFirst().inboundLineId());
         assertThat(saved.lineDetailRes()).extracting(InboundOrderRes.InboundLineDetailRes::productId)
                 .containsExactly(added.getId());
     }
@@ -198,6 +223,7 @@ class InboundOrderUpdateTest {
             "{}",
             "{\"deleteLineIds\":[%1$d]}",
             "{\"updateLines\":[{\"inboundLineId\":%1$d}]}",
+            "{\"updateLines\":[{\"inboundLineId\":%1$d,\"expectedQuantity\":null}]}",
             "{\"updateLines\":[{\"inboundLineId\":%1$d,\"expectedQuantity\":0}]}"
     })
     void 빈_수정과_잘못된_수량_및_삭제_요청을_거부한다(String body) throws Exception {
@@ -229,15 +255,21 @@ class InboundOrderUpdateTest {
         assertThat(saved.lineDetailRes()).hasSize(1);
         edit(id, "{\"supplierId\":%d}".formatted(supplier.getId()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATE"));
-        mvc.perform(post(ORDER + "/cancel", id).with(as(staff))).andExpect(status().isConflict());
+        mvc.perform(post(ORDER + "/cancel", id).with(as(staff)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("이미 취소된 입고요청입니다"));
     }
 
     @Test
     void 검수_시작_후에는_수정과_취소를_막는다() throws Exception {
         var id = order(original).inboundOrderId();
         em.find(InboundOrder.class, id).startInspection();
-        edit(id, "{\"supplierId\":%d}".formatted(supplier.getId())).andExpect(status().isConflict());
-        mvc.perform(post(ORDER + "/cancel", id).with(as(staff))).andExpect(status().isConflict());
+        edit(id, "{\"supplierId\":%d}".formatted(supplier.getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("검수가 이미 시작된 입고건은 수정 불가합니다"));
+        mvc.perform(post(ORDER + "/cancel", id).with(as(staff)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("검수가 이미 시작된 입고건은 취소 불가합니다"));
     }
 
     @Test
