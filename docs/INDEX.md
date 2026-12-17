@@ -445,7 +445,7 @@ docs:
 
 - path: docs/기능/AI-RAG-문서질의.md
   title: 선택 기능 Spring AI 기반 WMS AI 도우미
-  summary: 입력 도우미(변경안 확인·적용·되돌리기), 읽기 전용 조회, 문서 질의 RAG의 포함·제외 범위, 구조, 구현 순서, 엔터티·DTO, API, 작업 원칙, 테스트와 완료·진행 조건을 정리한다
+  summary: 입력 도우미(변경안 확인·적용·되돌리기), 읽기 전용 조회, 문서 질의 RAG의 포함·제외 범위, 구조, 구현 순서, 엔터티·DTO, API, 작업 원칙, 로컬 실행·시연 방법, 완료·진행 조건을 정리한다
   keywords:
   - AI 도우미
   - 입력 도우미
@@ -459,6 +459,24 @@ docs:
   - 임베딩
   - assistant
   - 선택 기능
+
+- path: docs/테스트/자동/assistant.md
+  title: 자동 테스트 assistant — AI 도우미
+  summary: AI 도우미의 변경안 검증, API, RAG, Tool 조회 테스트 클래스와 실행 명령, 진짜 모델을 부르는 답변 평가의 실행 방법
+  keywords:
+  - 자동 테스트
+  - assistant
+  - AI 도우미
+  - 답변 평가
+
+- path: docs/테스트/수동/C-AI-도우미.md
+  title: 파트 C 수동 테스트 — AI 도우미
+  summary: AI 도우미의 테스트 시나리오와 입력 도우미, 조회, 문서 질의, 대화 유지, 장애, 화면을 직접 실행한 결과, 발견한 문제
+  keywords:
+  - 수동 테스트
+  - AI 도우미
+  - Ollama
+  - RAG
 
 - path: docs/테스트/수동/A-입고-사용자.md
   title: 파트 A 수동 테스트 — 입고·사용자
