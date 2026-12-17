@@ -80,13 +80,13 @@ AI는 데이터를 직접 저장·수정·삭제하지 않는다. 사람이 변�
 - `message`
 - `conversationId` (첫 요청에는 없음)
 - `screenId`
-- `fields[]`: `key`, `label`, `type`, `value`, `options[]`
+- `fields[]`: `fieldId`, `label`, `type`, `value`, `options[]`
 
 ### AssistantMessageRes
 
 - `conversationId`
 - `type`: `CHANGE` / `ANSWER` / `CLARIFY`
-- `changes[]`: `key`, `before`, `after`
+- `changes[]`: `fieldId`, `before`, `after`
 - `answer`
 - `sources[]`
 - `warning`
@@ -101,7 +101,7 @@ AI는 데이터를 직접 저장·수정·삭제하지 않는다. 사람이 변�
 
 - Tool은 조회만 제공하고, 업무 변경 서비스는 Tool로 등록하지 않는다.
 - 조직 범위와 권한은 로그인 정보에서 서버가 정한다. 모델이 전달한 값을 사용하지 않는다.
-- 서버는 모델이 반환한 `key`·값이 화면에서 보낸 입력란과 선택지에 맞는지 검증한다.
+- 서버는 모델이 반환한 `fieldId`·값이 화면에서 보낸 입력란과 선택지에 맞는지 검증한다.
 - 문서에 없는 사실은 추측하지 않는다. 출처는 검색 결과에서 서버가 붙인다.
 - 대화 세션은 서버가 발급해 로그인 사용자에 묶고, 요청마다 소유자를 확인한다.
 - 대화 기록은 최근 몇 차례만 모델에 보내고, 서버를 재시작하면 사라지는 것을 허용한다.

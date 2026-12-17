@@ -1,16 +1,192 @@
 package com.foodlogistics.assistant;
 
-// TODO [파일 순서 9/9] 이전: AssistantService B, C 단계
-//      통과하면 -> AssistantService로 돌아가 D 단계
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.ollama.OllamaChatModel;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
-// [기능] API 테스트. 실제 Ollama를 부르지 않고 ChatModel 또는 AssistantService를 mock으로 대체한다.
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// AI 도우미 API 테스트. 모델 호출만 가짜로 바꾸므로 Ollama 없이 돈다. (#30)
+@SpringBootTest(properties = "wms.assistant.enabled=true")
+@AutoConfigureMockMvc
 class AssistantControllerTest {
 
-    // TODO 로그인하지 않고 호출 -> 401
-    // TODO message가 비어 있음 -> 400
-    // TODO 정상 호출 -> 200, 응답 필드가 API 문서와 일치
-    // TODO 모델 오류·timeout -> 정해 둔 오류 응답, 내부 정보 노출 없음
-    // TODO wms.assistant.enabled=false -> API가 열리지 않음
-    // TODO AI 요청 전후로 DB 데이터와 재고 수량이 바뀌지 않음
-    // TODO 다른 사용자의 conversationId로 호출 -> 거절 (D 단계)
+    private static final String URL = "/api/assistant/messages";
+    private static final String CHANGE_QUANTITY = """
+            {"type":"CHANGE","changes":[{"fieldId":"quantity","after":"20"}],"answer":null}
+            """;
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @MockitoSpyBean
+    OllamaChatModel chatModel;
+
+    @BeforeEach
+    void setUp() {
+        login(1L);
+        modelAnswers(CHANGE_QUANTITY);
+    }
+
+    private void login(long userId) {
+        JwtPrincipal principal = new JwtPrincipal(userId, 1L, "ai-tester-" + userId,
+                List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN")));
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+    }
+
+    // 모델이 이 문자열로 답한 것처럼 만든다
+    private void modelAnswers(String json) {
+        doReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(json)))))
+                .when(chatModel).call(any(Prompt.class));
+    }
+
+    private ResultActions ask(String message, String conversationId) throws Exception {
+        String id = conversationId == null ? "null" : "\"" + conversationId + "\"";
+        return mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                {
+                  "message": "%s",
+                  "conversationId": %s,
+                  "screenId": "test",
+                  "fields": [{"fieldId":"quantity","label":"수량","type":"NUMBER","value":"10"}]
+                }
+                """.formatted(message, id)));
+    }
+
+    private String startConversation(String message) throws Exception {
+        String body = ask(message, null).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.data.conversationId");
+    }
+
+    @Test
+    void 로그인하지_않으면_401() throws Exception {
+        mockMvc.perform(post(URL).with(anonymous()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 메시지가_비어_있으면_400이고_모델을_부르지_않는다() throws Exception {
+        ask("   ", null).andExpect(status().isBadRequest());
+
+        verify(chatModel, never()).call(any(Prompt.class));
+    }
+
+    @Test
+    void 정상_호출이면_변경안과_새_대화_ID를_돌려준다() throws Exception {
+        ask("수량 20으로 바꿔줘", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.conversationId").isNotEmpty())
+                .andExpect(jsonPath("$.data.type").value("CHANGE"))
+                .andExpect(jsonPath("$.data.changes[0].fieldId").value("quantity"))
+                .andExpect(jsonPath("$.data.changes[0].before").value("10"))
+                .andExpect(jsonPath("$.data.changes[0].after").value("20"))
+                .andExpect(jsonPath("$.data.sources").isEmpty());
+    }
+
+    @Test
+    void 모델_호출이_실패하면_503이고_내부_정보는_숨긴다() throws Exception {
+        doThrow(new RuntimeException("Connection refused: localhost:11434"))
+                .when(chatModel).call(any(Prompt.class));
+
+        ask("수량 20으로 바꿔줘", null)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("AI_UNAVAILABLE"))
+                .andExpect(content().string(not(containsString("11434"))));
+    }
+
+    @Test
+    void 내_대화_ID로는_이어갈_수_있다() throws Exception {
+        String conversationId = startConversation("수량 20으로 바꿔줘");
+
+        ask("아니 30으로", conversationId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.conversationId").value(conversationId));
+    }
+
+    @Test
+    void 다른_사용자의_대화_ID는_403() throws Exception {
+        String conversationId = startConversation("수량 20으로 바꿔줘");
+
+        login(2L);
+
+        ask("아니 30으로", conversationId).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 발급한_적_없는_대화_ID는_403() throws Exception {
+        ask("아니 30으로", "made-up-id").andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 같은_대화의_이전_지시가_모델에_함께_전달된다() throws Exception {
+        String conversationId = startConversation("첫번째지시");
+
+        ask("두번째지시", conversationId).andExpect(status().isOk());
+
+        assertThat(lastPromptText(2)).contains("첫번째지시", "두번째지시");
+    }
+
+    @Test
+    void 새_대화에는_이전_대화가_섞이지_않는다() throws Exception {
+        startConversation("첫번째지시");
+
+        startConversation("두번째지시");
+
+        assertThat(lastPromptText(2)).contains("두번째지시").doesNotContain("첫번째지시");
+    }
+
+    private String lastPromptText(int calls) {
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel, times(calls)).call(captor.capture());
+        return captor.getValue().getInstructions().stream()
+                .map(Message::getText)
+                .reduce("", (a, b) -> a + "\n" + b);
+    }
+
+    @Test
+    void 기능을_끄면_컨트롤러가_등록되지_않는다() {
+        new ApplicationContextRunner()
+                .withPropertyValues("wms.assistant.enabled=false")
+                .withUserConfiguration(AssistantController.class, AssistantService.class,
+                        AssistantChangeValidator.class)
+                .run(context -> assertThat(context)
+                        .doesNotHaveBean(AssistantController.class)
+                        .doesNotHaveBean(AssistantService.class)
+                        .doesNotHaveBean(AssistantChangeValidator.class));
+    }
 }

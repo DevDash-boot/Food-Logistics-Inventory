@@ -6,6 +6,8 @@ spring:
         model: qwen3.5:4b
         temperature: 0.2   # 낮을수록 일관된 답. 업무 도우미는 낮게
         num-ctx: 8192      # 한 번에 읽는 토큰 수
+        think: false       # 답하기 전 생각 끄기(속도가 느려서 추가)
+        keep-alive: 30m    # 모델을 30분간 메모리에 유지
       embedding:
         model: bge-m3
   # 콘솔창 색상 설정.

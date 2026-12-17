@@ -20,8 +20,8 @@ public class AssistantController {
     @PostMapping("/api/assistant/messages")
     public ResponseEntity<ApiResponse<AssistantRes.MessageDto>> message(
             @AuthenticationPrincipal JwtPrincipal principal,
-            @Valid @RequestBody AssistantReq.MessageDto messageDto){
-        AssistantRes.MessageDto res =  assistantService.ask(messageDto);
+            @Valid @RequestBody AssistantReq.MessageDto messageDto) {
+        AssistantRes.MessageDto res = assistantService.ask(principal.userId(), messageDto);
         return ApiResponse.ok(res);
     }
 }
