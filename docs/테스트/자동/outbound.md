@@ -1,6 +1,6 @@
 # 자동 테스트 — outbound
 
-담당: C. 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수, 출고 확정을 확인한다. 공통 규칙은 [테스트 전략](../테스트-전략.md)을 따른다.
+담당: C. 출고 요청, 출고처, FEFO 할당, 피킹·출고 검수, 출고 확정, LOT별 출고처 추적을 확인한다. 공통 규칙은 [테스트 전략](../테스트-전략.md)을 따른다.
 
 ```powershell
 .\gradlew.bat test --tests "com.foodlogistics.outbound.*"
@@ -77,6 +77,16 @@
 | `TemporaryShipmentStockPortTest` | 할당용과 확정용 임시 재고가 같은 잔량에 같은 유통기한·출고 기준을 답함 |
 
 `FakeShipmentStockPort`는 차감 호출을 기록하고 LOT 유통기한·실패를 조절하는 가짜 재고이고, `ShipmentTestConfig`가 임시 구현 대신 주입한다. 수량 차감과 거래 이력은 확인하지 않는다.
+
+## LOT별 출고처 추적 (`outbound/lotTrace`)
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.outbound.lotTrace.*"
+```
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `LotTraceApiTest` | 확정된 출고의 출고처·수량·출고일, LOT별 분리와 같은 LOT의 위치별 합산, 여러 출고 요청, 부족 피킹의 실제 수량, 0개 피킹·미확정·해제 후 취소 제외, 내역 없음 빈 배열, 다른 담당 역할 조회 허용, 없는 LOT·다른 조직 `404`, 잘못된 `lotId` `400`, 미인증 `401` |
 
 ## 공통(검색 조건) (`outbound`)
 

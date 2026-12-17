@@ -328,7 +328,12 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 
 출고 요청 등록의 출고처(`customerId`, 필수)와 출고처 등록·검색 API는 구현되어 위 구현 예시에 반영했다(#8).
 
-LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고 확정(`SHIPPED`)된 건만 돌려준다. 다른 조직의 LOT이면 `404 NOT_FOUND`다.
+LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구현되었다.
+
+- 로그인한 같은 조직 사용자는 역할과 관계없이 조회할 수 있다. 없는 LOT이거나 다른 조직의 LOT이면 `404 NOT_FOUND`, `lotId`가 없거나 숫자가 아니면 `400`이다.
+- 출고 확정(`SHIPPED`)된 건만 출고 요청별로 한 건씩, 출고일 최신순으로 돌려준다. 출고 내역이 없으면 `shipments`는 빈 배열이다.
+- `quantity`는 할당 수량이 아니라 실제 피킹 수량이다. 한 출고 요청에서 같은 LOT가 여러 위치에서 나가면 합산하고, 하나도 피킹하지 못한 출고는 제외한다.
+- 응답은 `200 OK`이며 `data`는 다음과 같다.
 
 ```json
 {
