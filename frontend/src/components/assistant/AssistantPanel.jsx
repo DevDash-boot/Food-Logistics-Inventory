@@ -1,10 +1,11 @@
 // [기능] 지시창. 입력 -> 응답 표시 -> 변경안 미리보기
 
 import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { sendAssistantMessage } from '../../api/assistant.js'
 import { applyChanges, clearMarks, hasApplied, undoChanges } from './applyChanges.js'
 import { collectFields } from './collectFields.js'
+import { findScreen } from './screens.js'
 import './AssistantPanel.css'
 
 // 오류 code를 사용자에게 보여 줄 문구로 바꾼다
@@ -22,7 +23,11 @@ function errorText(error) {
 // 화면 오른쪽 아래의 AI 도우미 지시창
 function AssistantPanel() {
   const location = useLocation()
-  const [open, setOpen] = useState(false)
+  const navigate = useNavigate()
+  // 다른 화면에서 이동해 오면서 이어서 보낼 지시
+  const pending = location.state?.assistantMessage
+  const [open, setOpen] = useState(Boolean(pending))
+  const [suggestion, setSuggestion] = useState(null)
   const [message, setMessage] = useState('')
   const [conversationId, setConversationId] = useState(null)
   const [response, setResponse] = useState(null)
@@ -48,11 +53,16 @@ function AssistantPanel() {
     }
   }, [])
 
-  async function handleSend(event) {
+  // 입력창의 지시를 보낸다
+  function handleSend(event) {
     event.preventDefault()
     const text = message.trim()
     if (!text || loading) return
+    send(text)
+  }
 
+  // 지금 화면의 입력란과 함께 지시를 서버에 보내고 응답을 표시한다
+  async function send(text) {
     const { fields, elements } = collectFields()
     elementsRef.current = elements
     setLabels(new Map(fields.map((f) => [f.fieldId, f.label])))
@@ -60,6 +70,7 @@ function AssistantPanel() {
     setError('')
     setNotice('')
     setResponse(null)
+    setSuggestion(null)
     try {
       const data = await sendAssistantMessage({
         message: text,
@@ -67,18 +78,31 @@ function AssistantPanel() {
         screenId: location.pathname,
         fields,
       })
-      setConversationId(data.conversationId) // [13-3]
+      setConversationId(data.conversationId)
       setResponse(data)
+      const screen = data.type === 'CHANGE' ? null : findScreen(text, location.pathname)
+      setSuggestion(screen && { ...screen, message: text })
       setSelected(new Set(data.changes.map((_, index) => index)))
       setMessage('')
     } catch (e) {
       // 서버를 재시작하면 대화 ID가 사라져 403이 온다. 버리고 새 대화로 시작한다
       if (e.code === 'FORBIDDEN') setConversationId(null)
-      setError(errorText(e)) // [13-5]
+      setError(errorText(e))
     } finally {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (!pending) return
+    // 화면이 다 그려진 뒤에 새 화면의 입력란으로 같은 지시를 보낸다
+    const timer = setTimeout(() => {
+      navigate(location.pathname, { replace: true, state: null })
+      send(pending)
+    })
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending])
 
   // 변경안 한 건의 체크를 켜거나 끈다
   function toggle(index) {
@@ -111,6 +135,7 @@ function AssistantPanel() {
   function handleNewConversation() {
     setConversationId(null)
     setResponse(null)
+    setSuggestion(null)
     setError('')
     setNotice('')
   }
@@ -184,11 +209,22 @@ function AssistantPanel() {
             {response.answer || '어느 입력란을 말하는지 조금 더 알려 주세요.'}
           </p>
         )}
+        {suggestion && (
+          <div>
+            <p>‘{suggestion.title}’ 화면에 해당 입력란이 있어요. 이동해서 이어서 할까요?</p>
+            <button
+              type="button"
+              onClick={() => navigate(suggestion.path, { state: { assistantMessage: suggestion.message } })}
+            >
+              이동해서 계속
+            </button>
+          </div>
+        )}
         {response?.warning && <p className="form-error">{response.warning}</p>}
 
         {canUndo && (
-          <button type="button" onClick={handleUndo}>
-            되돌리기
+          <button type="button" onClick={handleUndo} disabled={loading}>
+            적용한 값 되돌리기
           </button>
         )}
       </div>

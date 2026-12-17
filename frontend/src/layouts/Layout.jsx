@@ -25,7 +25,7 @@ function Layout() {
         <ErrorBoundary key={location.pathname}>
           <Outlet />
         </ErrorBoundary>
-        {isLoggedIn && <AssistantPanel key={location.pathname} />}
+        {isLoggedIn && <AssistantPanel key={`assistant-${location.pathname}`} />}
       </main>
     </>
   )
