@@ -31,7 +31,6 @@ public class InboundController {
     public ResponseEntity<ApiResponse<InboundOrderRes.ReceivingInspectionRes>> inspection(
             @PathVariable Long id , @AuthenticationPrincipal JwtPrincipal jwtPrincipal ,
             @Valid @RequestBody InboundOrderReq.OrderInspectionReq inspectionReq) {
-
         InboundOrderRes.ReceivingInspectionRes res = inboundOrderService.inspection(jwtPrincipal , inspectionReq , id);
 
         return ApiResponse.ok(res);
@@ -60,4 +59,20 @@ public class InboundController {
             return ApiResponse.ok(inboundOrderService.inboundDetailList(jwtPrincipal , orderId));
     }
 
+    /// 입고 요청 상세항목 수정 및 삭제.
+    @PatchMapping("/{id}")
+    public ResponseEntity<ApiResponse<InboundOrderRes.InboundRes>> update(
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal , @PathVariable(name = "id") Long orderId ,
+            @Valid @RequestBody InboundOrderReq.UpdateOrderReq req){
+
+        return ApiResponse.ok(inboundOrderService.update(jwtPrincipal , orderId , req));
+    }
+
+    /// 입고건 요청 자체를 취소.
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<ApiResponse<Void>> cancel(@PathVariable(name = "id") Long orderId ,
+                                                    @AuthenticationPrincipal JwtPrincipal jwtPrincipal) {
+        inboundOrderService.cancel(jwtPrincipal , orderId);
+        return ApiResponse.ok();
+    }
 }

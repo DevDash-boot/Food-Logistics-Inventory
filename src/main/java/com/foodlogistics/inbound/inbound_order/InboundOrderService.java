@@ -24,11 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -61,7 +60,8 @@ public class InboundOrderService {
 
         List<Product> products = inboundRepository.findProductsByProductIds(productIds, orgId);
 
-        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND, "등록되어있지 않은 상품이 존재합니다");
+        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND ,
+                "등록되어있지 않은 상품이 존재합니다. 신규 상품 먼저 등록해주세요");
 
         for (Product product : products) {
             if (product.getStatus() == InventoryStatus.ACTIVE) continue;
@@ -72,6 +72,7 @@ public class InboundOrderService {
         }
 
         // 상품들을 map으로 변환. --> for문으로 id로 상품 하나씩 꺼낼필요없이 바로 쓰려고
+        // Function.identity --> 현재 stream하고 있는 주체 자체를 넣음. 여기선 products 자체인 Product.
         Map<Long , Product> productMap = products.stream()
                 .collect(Collectors.toMap(Product::getId , Function.identity()));
 
@@ -96,6 +97,129 @@ public class InboundOrderService {
         return InboundOrderRes.InboundRes.of(inboundOrder , inboundLines);
     }
 
+
+    /// 입고 요청 수정. (검수 전까지만 수정 허용)
+    @Transactional
+    public InboundOrderRes.InboundRes update(JwtPrincipal jwtPrincipal , Long orderId , InboundOrderReq.UpdateOrderReq req) {
+        Long orgId = jwtPrincipal.organizationId();
+
+        InboundOrder order = inboundRepository.findWithLockByIdAndOrganizationId(orderId , orgId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        order.validateForUpdate("수정");
+
+        // 1. 빈값이어도 Req의 NotNull에서 걸리지 않으므로 여기서 검증. 요청한 값들 중 작성하지 않은(수정하지 않은) 값은 빈 배열로.
+        List<InboundOrderReq.LineReq> addLines =  req.addLines() == null ? List.of() : req.addLines();
+        List<InboundOrderReq.UpdateLineReq> updateLines =  req.updateLines() == null ? List.of() : req.updateLines();
+        List<Long> deleteLineIds =  req.deleteLineIds() == null ? List.of() : req.deleteLineIds();
+
+        if(addLines.isEmpty() && req.supplierId() == null && req.expectedDate() == null &&
+                updateLines.isEmpty() && deleteLineIds.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "수정할 내용을 입력해주세요");
+        }
+
+        // 2. 거래처 조회 및 활성상태 검증.
+        Supplier supplier = null;
+        if(req.supplierId() != null && !req.supplierId().equals(order.getSupplier().getId())) {
+            supplier = supplierRepository.findForUpdateByIdAndOrganizationId(req.supplierId() , orgId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+            if(supplier.getStatus() != InventoryStatus.ACTIVE) {
+                throw new ApiException(ErrorCode.INVALID_STATE , "해당 거래처는 거래활성화 상태가 아닙니다");
+            }
+        }
+        order.update(supplier , req.expectedDate());
+
+        // 3. 기존 입고 건 조회 후 요청한 수정 및 삭제 ID들 추출과 검증.
+        List<InboundLine> lines = inboundLineRepository.findWithLockByIdWithProducts(orderId);
+        Map<Long , InboundLine> lineMap = lines.stream().collect(Collectors.toMap(InboundLine::getId , Function.identity()));
+
+        Set<Long> updateIds = updateLines.stream().map(InboundOrderReq.UpdateLineReq::inboundLineId).collect(Collectors.toSet());
+        Set<Long> deleteIds = new HashSet<>(deleteLineIds);
+
+        if(updateLines.size() != updateIds.size())
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "동일한 수정항목이 있습니다. 한번에 수정해주세요");
+
+        if(deleteIds.size() != deleteLineIds.size())
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "동일한 삭제항목이 있습니다. 한번만 삭제해주세요");
+
+        if(!lineMap.keySet().containsAll(updateIds))
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "해당 입고건에 속하지 않은 수정상품입니다");
+
+        if(!lineMap.keySet().containsAll(deleteIds))
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "해당 입고건에 속하지 않은 삭제상품입니다");
+
+            // disjoint : (updateIds , deleteIds)가 서로 겹치는 id가 없다면 true , 겹치는게 있다면 false.
+        if(!Collections.disjoint(updateIds , deleteIds))
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "동일한 상품을 동시에 수정과 삭제가 불가능합니다");
+
+        if(lines.size() - deleteIds.size() + addLines.size()   <   1)
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "기존의 전체 입고품목을 삭제하셨습니다. 현재 기능은 수정기능이므로 전체삭제는 불가합니다");
+
+        // 4. 수정 및 새로 입고시킬 상품 ID 추출.
+        List<Long> productIds = addLines.stream()
+                .map(InboundOrderReq.LineReq::productId)
+                .distinct()
+                .toList();
+
+        List<Product> products = productIds.isEmpty() ?
+                List.of() : inboundRepository.findProductsByProductIds(productIds , orgId);
+
+        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND , "등록되지 않은 상품이 존재합니다");
+
+        Map<Long , Product> productMap = products.stream()
+                .collect(Collectors.toMap(Product::getId , Function.identity()));
+
+        for(Product p : productMap.values()) {
+            if(p.getStatus() == InventoryStatus.ACTIVE) continue;
+
+            String msg = p.getStatus() == InventoryStatus.DELETED ?
+                    "상품 코드 %s는 삭제된 상품입니다" : "상품 코드 %s는 비활성화된 상품입니다";
+
+            throw new ApiException(ErrorCode.INVALID_STATE , msg.formatted(p.getSku()));
+        }
+
+        // 5. 기존 입고상품 수정 및 삭제.
+        for(InboundOrderReq.UpdateLineReq line : updateLines) {
+            InboundLine inboundLine = lineMap.get(line.inboundLineId());
+
+            inboundLine.updateExpectedQuantity(line.expectedQuantity());
+        }
+
+        List<InboundLine> deleteLines = lines.stream()
+                .filter(l -> deleteIds.contains(l.getId()))
+                .toList();
+
+        inboundLineRepository.deleteAll(deleteLines);
+
+        // 6. 새로운 입고상품 추가.
+        List<InboundLine> newLines = addLines.stream()
+                .map(l -> InboundLine.builder()
+                        .inboundOrder(order)
+                        .product(productMap.get(l.productId()))
+                        .expectedQuantity(l.expectedQuantity())
+                        .build()) .toList();
+
+        List<InboundLine> savedLines = inboundLineRepository.saveAll(newLines);
+
+        // 7. 삭제상품 제외하고 추가품목만 포함하여 반환.
+        List<InboundLine> resultLines = new ArrayList<>(lines);
+
+        resultLines.removeAll(deleteLines);
+        resultLines.addAll(savedLines);
+
+        return InboundOrderRes.InboundRes.of(order , resultLines);
+    }
+
+
+    /// 입고건 요청 자체를 취소. (검수 전까지만 수정 허용)
+    @Transactional
+    public void cancel(JwtPrincipal jwtPrincipal , Long orderId){
+        InboundOrder order = inboundRepository.findWithLockByIdAndOrganizationId(orderId , jwtPrincipal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        order.cancel();
+    }
 
     /// 검수 + 확정/거절/부분 확정.
     @Transactional
