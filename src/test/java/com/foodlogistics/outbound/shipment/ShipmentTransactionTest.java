@@ -116,10 +116,10 @@ class ShipmentTransactionTest {
 
         allocationService.allocate(organization.getId(), userId, orderId);
         Long taskId = pickingRepository.findByOutboundOrderId(orderId).orElseThrow().getId();
-        List<PickingReq.LineDto> lines = pickingService.start(organization.getId(), userId, taskId).getLines()
+        List<PickingReq.LineDto> lines = pickingService.start(organization.getId(), userId, taskId).lines()
                 .stream()
                 .map((PickingRes.PickingLineDto line) ->
-                        new PickingReq.LineDto(line.getId(), line.getAllocatedQuantity(), null))
+                        new PickingReq.LineDto(line.id(), line.allocatedQuantity(), null))
                 .toList();
         pickingService.complete(organization.getId(), userId, taskId, new PickingReq.CompleteDto(lines));
         inspectionService.inspect(organization.getId(), userId, orderId,

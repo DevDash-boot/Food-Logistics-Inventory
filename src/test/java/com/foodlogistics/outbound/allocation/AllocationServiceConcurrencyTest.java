@@ -162,7 +162,7 @@ class AllocationServiceConcurrencyTest {
             allocated.add(allocationsOf(first).stream().mapToInt(Allocation::getQuantity).sum());
             allocated.add(allocationsOf(second).stream().mapToInt(Allocation::getQuantity).sum());
             assertThat(allocated).as("round %d", round).containsExactlyInAnyOrder(7, 3);
-            assertThat(List.of(firstRes.getStatus(), secondRes.getStatus()))
+            assertThat(List.of(firstRes.status(), secondRes.status()))
                     .containsExactlyInAnyOrder(OutboundStatus.ALLOCATED, OutboundStatus.WAITING_STOCK);
 
             // 재고: 초과 할당 없이 10개가 전부 할당으로 옮겨졌다.
@@ -203,7 +203,7 @@ class AllocationServiceConcurrencyTest {
 
         AllocationRes.ResultDto res = allocationService.allocate(org.getId(), userId, orderId);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.status()).isEqualTo(OutboundStatus.ALLOCATED);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
         assertThat(stock.balance(2).getAllocated()).isEqualTo(20);
         assertThat(allocationsOf(orderId)).hasSize(2);

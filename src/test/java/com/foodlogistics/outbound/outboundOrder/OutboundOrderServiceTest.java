@@ -163,11 +163,11 @@ class OutboundOrderServiceTest {
     void 재고가_충분하면_REQUESTED로_저장된다() {
         OrderDto res = create(orgId, 20);
 
-        assertThat(res.getId()).isNotNull();
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
-        assertThat(res.getLines()).hasSize(1);
-        assertThat(res.getLines().get(0).getId()).isNotNull();
-        assertThat(res.getLines().get(0).getRequestedQuantity()).isEqualTo(20);
+        assertThat(res.id()).isNotNull();
+        assertThat(res.status()).isEqualTo(OutboundStatus.REQUESTED);
+        assertThat(res.lines()).hasSize(1);
+        assertThat(res.lines().get(0).id()).isNotNull();
+        assertThat(res.lines().get(0).requestedQuantity()).isEqualTo(20);
     }
 
     @Test
@@ -179,7 +179,7 @@ class OutboundOrderServiceTest {
         assertThat(logs).hasSize(1);
         assertThat(logs.get(0).getOrganization().getId()).isEqualTo(orgId);
         assertThat(logs.get(0).getUser().getId()).isEqualTo(userId);
-        assertThat(logs.get(0).getTargetId()).isEqualTo(res.getId());
+        assertThat(logs.get(0).getTargetId()).isEqualTo(res.id());
     }
 
     // ---------- 출고처 ----------
@@ -188,8 +188,8 @@ class OutboundOrderServiceTest {
     void 등록_응답에_출고처_id와_이름이_담긴다() {
         OrderDto res = create(orgId, 20);
 
-        assertThat(res.getCustomerId()).isEqualTo(customerId);
-        assertThat(res.getCustomerName()).isEqualTo("테스트 출고처");
+        assertThat(res.customerId()).isEqualTo(customerId);
+        assertThat(res.customerName()).isEqualTo("테스트 출고처");
     }
 
     @Test
@@ -221,7 +221,7 @@ class OutboundOrderServiceTest {
     void 가용과_요청이_같으면_REQUESTED() {
         OrderDto res = create(orgId, STUB_AVAILABLE);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
+        assertThat(res.status()).isEqualTo(OutboundStatus.REQUESTED);
     }
 
     @Test
@@ -235,7 +235,7 @@ class OutboundOrderServiceTest {
                 )
         );
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
     }
 
     @Test
@@ -282,8 +282,8 @@ class OutboundOrderServiceTest {
                 createReq(earliest, line(10L, 10))
         );
 
-        assertThat(res.getId()).isNotNull();
-        assertThat(res.getRequestedDate()).isEqualTo(earliest);
+        assertThat(res.id()).isNotNull();
+        assertThat(res.requestedDate()).isEqualTo(earliest);
     }
 
     @Test
@@ -305,10 +305,10 @@ class OutboundOrderServiceTest {
     void 상세는_라인마다_현재_가용_수량을_보여준다() {
         OrderDto created = create(orgId, 20);
 
-        OrderDto res = outboundOrderService.detail(orgId, created.getId());
+        OrderDto res = outboundOrderService.detail(orgId, created.id());
 
-        assertThat(res.getId()).isEqualTo(created.getId());
-        assertThat(res.getLines().get(0).getAvailableQuantity()).isEqualTo(STUB_AVAILABLE);
+        assertThat(res.id()).isEqualTo(created.id());
+        assertThat(res.lines().get(0).availableQuantity()).isEqualTo(STUB_AVAILABLE);
     }
 
     @Test
@@ -316,7 +316,7 @@ class OutboundOrderServiceTest {
         OrderDto created = create(orgId, 20);
 
         assertApiError(
-                () -> outboundOrderService.detail(otherOrgId, created.getId()),
+                () -> outboundOrderService.detail(otherOrgId, created.id()),
                 ErrorCode.NOT_FOUND
         );
     }
@@ -378,14 +378,14 @@ class OutboundOrderServiceTest {
                 PageRequest.of(0, 20)
         );
 
-        assertThat(all.content()).extracting(OrderDto::getId)
-                .containsExactlyInAnyOrder(requested.getId(), waiting.getId());
+        assertThat(all.content()).extracting(OrderDto::id)
+                .containsExactlyInAnyOrder(requested.id(), waiting.id());
 
-        assertThat(onlyWaiting.content()).extracting(OrderDto::getId)
-                .containsExactly(waiting.getId());
+        assertThat(onlyWaiting.content()).extracting(OrderDto::id)
+                .containsExactly(waiting.id());
 
-        assertThat(inRange.content()).extracting(OrderDto::getId)
-                .containsExactly(requested.getId());
+        assertThat(inRange.content()).extracting(OrderDto::id)
+                .containsExactly(requested.id());
     }
 
     // ---------- 수량 수정 ----------
@@ -393,46 +393,46 @@ class OutboundOrderServiceTest {
     @Test
     void 수량을_늘려_재고가_부족해지면_WAITING_STOCK() {
         OrderDto created = create(orgId, 20);
-        Long lineId = created.getLines().get(0).getId();
+        Long lineId = created.lines().get(0).id();
 
         OrderDto res = outboundOrderService.changeQuantity(
                 orgId,
                 userId,
-                created.getId(),
+                created.id(),
                 lineId,
                 new OutboundOrderReq.ChangeQuantityDto(STUB_AVAILABLE + 1)
         );
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
-        assertThat(res.getLines().get(0).getRequestedQuantity())
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.lines().get(0).requestedQuantity())
                 .isEqualTo(STUB_AVAILABLE + 1);
     }
 
     @Test
     void 수량을_줄여_재고가_충분해지면_REQUESTED로_돌아간다() {
         OrderDto created = create(orgId, STUB_AVAILABLE + 1);
-        Long lineId = created.getLines().get(0).getId();
+        Long lineId = created.lines().get(0).id();
 
         OrderDto res = outboundOrderService.changeQuantity(
                 orgId,
                 userId,
-                created.getId(),
+                created.id(),
                 lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30)
         );
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
+        assertThat(res.status()).isEqualTo(OutboundStatus.REQUESTED);
     }
 
     @Test
     void 수량_변경_성공_시_변경_내용이_감사_로그에_기록된다() {
         OrderDto created = create(orgId, 20);
-        Long lineId = created.getLines().get(0).getId();
+        Long lineId = created.lines().get(0).id();
 
         outboundOrderService.changeQuantity(
                 orgId,
                 userId,
-                created.getId(),
+                created.id(),
                 lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30)
         );
@@ -442,7 +442,7 @@ class OutboundOrderServiceTest {
         assertThat(logs).hasSize(1);
         assertThat(logs.get(0).getOrganization().getId()).isEqualTo(orgId);
         assertThat(logs.get(0).getUser().getId()).isEqualTo(userId);
-        assertThat(logs.get(0).getTargetId()).isEqualTo(created.getId());
+        assertThat(logs.get(0).getTargetId()).isEqualTo(created.id());
         assertThat(logs.get(0).getChangeSummary())
                 .contains("요청 수량: 20 -> 30");
     }
@@ -450,12 +450,12 @@ class OutboundOrderServiceTest {
     @Test
     void 수량_변경이_실패하면_수량_변경_감사_로그가_생성되지_않는다() {
         OrderDto created = create(orgId, 20);
-        Long lineId = created.getLines().get(0).getId();
+        Long lineId = created.lines().get(0).id();
 
         assertApiError(() -> outboundOrderService.changeQuantity(
                 orgId,
                 userId,
-                created.getId(),
+                created.id(),
                 lineId,
                 new OutboundOrderReq.ChangeQuantityDto(0)
         ), ErrorCode.VALIDATION_FAILED);
@@ -466,12 +466,12 @@ class OutboundOrderServiceTest {
     @Test
     void 다른_조직의_요청은_수정할_수_없다() {
         OrderDto created = create(orgId, 20);
-        Long lineId = created.getLines().get(0).getId();
+        Long lineId = created.lines().get(0).id();
 
         assertApiError(() -> outboundOrderService.changeQuantity(
                 otherOrgId,
                 otherUserId,
-                created.getId(),
+                created.id(),
                 lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30)
         ), ErrorCode.NOT_FOUND);
@@ -482,27 +482,27 @@ class OutboundOrderServiceTest {
     @Test
     void 취소하면_CANCELLED가_되고_이후_수정과_재취소는_INVALID_STATE() {
         OrderDto created = create(orgId, 20);
-        Long lineId = created.getLines().get(0).getId();
+        Long lineId = created.lines().get(0).id();
 
         OrderDto res = outboundOrderService.cancel(
                 orgId,
                 userId,
-                created.getId()
+                created.id()
         );
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.CANCELLED);
+        assertThat(res.status()).isEqualTo(OutboundStatus.CANCELLED);
 
         List<AuditLog> logs = logsForAction("OUTBOUND_CANCELLED");
 
         assertThat(logs).hasSize(1);
         assertThat(logs.get(0).getOrganization().getId()).isEqualTo(orgId);
         assertThat(logs.get(0).getUser().getId()).isEqualTo(userId);
-        assertThat(logs.get(0).getTargetId()).isEqualTo(created.getId());
+        assertThat(logs.get(0).getTargetId()).isEqualTo(created.id());
         assertThat(logs.get(0).getChangeSummary())
                 .contains("출고 요청 상태: REQUESTED -> CANCELLED");
 
         assertApiError(
-                () -> outboundOrderService.cancel(orgId, userId, created.getId()),
+                () -> outboundOrderService.cancel(orgId, userId, created.id()),
                 ErrorCode.INVALID_STATE
         );
 
@@ -511,7 +511,7 @@ class OutboundOrderServiceTest {
         assertApiError(() -> outboundOrderService.changeQuantity(
                 orgId,
                 userId,
-                created.getId(),
+                created.id(),
                 lineId,
                 new OutboundOrderReq.ChangeQuantityDto(30)
         ), ErrorCode.INVALID_STATE);

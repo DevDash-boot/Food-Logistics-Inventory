@@ -113,7 +113,7 @@ class AllocationServiceTest {
     }
 
     private static List<Integer> quantities(AllocationRes.ResultDto res) {
-        return res.getAllocations().stream().map(AllocationRes.AllocationDto::getQuantity).toList();
+        return res.allocations().stream().map(AllocationRes.AllocationDto::quantity).toList();
     }
 
     // ---------- 정상: FEFO 분할 ----------
@@ -126,13 +126,13 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
-        assertThat(res.getAllocations()).extracting(AllocationRes.AllocationDto::getInventoryBalanceId)
+        assertThat(res.status()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::inventoryBalanceId)
                 .containsExactly(1L, 2L);
         assertThat(quantities(res)).containsExactly(50, 20);
-        assertThat(res.getAllocations()).allSatisfy(a -> {
-            assertThat(a.getId()).isNotNull();
-            assertThat(a.getStatus()).isEqualTo(AllocationStatus.ALLOCATED);
+        assertThat(res.allocations()).allSatisfy(a -> {
+            assertThat(a.id()).isNotNull();
+            assertThat(a.status()).isEqualTo(AllocationStatus.ALLOCATED);
         });
     }
 
@@ -160,10 +160,10 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.status()).isEqualTo(OutboundStatus.ALLOCATED);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(5);
         assertThat(stock.balance(2).getAllocated()).isEqualTo(7);
-        assertThat(res.getAllocations()).extracting(AllocationRes.AllocationDto::getOutboundLineId).doesNotContainNull();
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::outboundLineId).doesNotContainNull();
     }
 
     // ---------- 재고 부족: 부분 할당과 대기 ----------
@@ -175,7 +175,7 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
         assertThat(quantities(res)).containsExactly(50);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
         assertThat(stock.balance(1).getAvailable()).isZero();
@@ -187,8 +187,8 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
-        assertThat(res.getAllocations()).isEmpty();
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.allocations()).isEmpty();
     }
 
     @Test
@@ -200,8 +200,8 @@ class AllocationServiceTest {
         AllocationRes.ResultDto firstRes = allocate(first);
         AllocationRes.ResultDto secondRes = allocate(second);
 
-        assertThat(firstRes.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
-        assertThat(secondRes.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(firstRes.status()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(secondRes.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
         assertThat(quantities(secondRes)).containsExactly(3);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(10);
         assertThat(stock.balance(1).getAvailable()).isZero();
@@ -217,7 +217,7 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
         assertThat(quantities(res)).containsExactly(30);
         assertThat(stock.balance(1).getAllocated()).isZero();
         assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
@@ -231,8 +231,8 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
-        assertThat(res.getAllocations()).isEmpty();
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.allocations()).isEmpty();
     }
 
     @Test
@@ -243,7 +243,7 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.status()).isEqualTo(OutboundStatus.ALLOCATED);
         assertThat(quantities(res)).containsExactly(10);
     }
 
@@ -255,8 +255,8 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
-        assertThat(res.getAllocations()).isEmpty();
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(res.allocations()).isEmpty();
     }
 
     @Test
@@ -268,8 +268,8 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
-        assertThat(res.getAllocations()).extracting(AllocationRes.AllocationDto::getInventoryBalanceId)
+        assertThat(res.status()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::inventoryBalanceId)
                 .containsExactly(2L);
         assertThat(stock.balance(1).getAllocated()).isZero();
         assertThat(stock.balance(1).getAvailable()).isEqualTo(10);
@@ -285,8 +285,8 @@ class AllocationServiceTest {
         AllocationRes.ResultDto first = allocate(order);
         AllocationRes.ResultDto second = allocate(order);
 
-        assertThat(second.getAllocations()).extracting(AllocationRes.AllocationDto::getId)
-                .containsExactlyElementsOf(first.getAllocations().stream().map(AllocationRes.AllocationDto::getId).toList());
+        assertThat(second.allocations()).extracting(AllocationRes.AllocationDto::id)
+                .containsExactlyElementsOf(first.allocations().stream().map(AllocationRes.AllocationDto::id).toList());
         assertThat(allocationRepository.findByOutboundOrderIdAndOutboundOrderOrganizationId(order.getId(), org.getId()))
                 .hasSize(1);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(20);
@@ -302,7 +302,7 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto again = allocate(order);
 
-        assertThat(again.getStatus()).isEqualTo(OutboundStatus.WAITING_STOCK);
+        assertThat(again.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
         assertThat(quantities(again)).containsExactly(50);
         assertThat(stock.balance(2).getAllocated()).isZero();
         assertThat(stock.balance(2).getAvailable()).isEqualTo(20);
@@ -318,8 +318,8 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocationService.release(org.getId(), userId, order.getId());
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.REQUESTED);
-        assertThat(res.getAllocations()).allSatisfy(a -> assertThat(a.getStatus()).isEqualTo(AllocationStatus.RELEASED));
+        assertThat(res.status()).isEqualTo(OutboundStatus.REQUESTED);
+        assertThat(res.allocations()).allSatisfy(a -> assertThat(a.status()).isEqualTo(AllocationStatus.RELEASED));
         assertThat(stock.balance(1).getAllocated()).isZero();
         assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
     }
@@ -334,7 +334,7 @@ class AllocationServiceTest {
 
         AllocationRes.ResultDto res = allocate(order);
 
-        assertThat(res.getStatus()).isEqualTo(OutboundStatus.ALLOCATED);
+        assertThat(res.status()).isEqualTo(OutboundStatus.ALLOCATED);
         assertThat(quantities(res)).containsExactly(50, 20);
         assertThat(stock.balance(1).getAllocated()).isEqualTo(50);
         assertThat(stock.balance(2).getAllocated()).isEqualTo(20);
@@ -350,7 +350,7 @@ class AllocationServiceTest {
         List<AllocationRes.AllocationDto> list = allocationService.getAllocations(org.getId(), order.getId());
 
         assertThat(list).hasSize(1);
-        assertThat(list.get(0).getStatus()).isEqualTo(AllocationStatus.RELEASED);
+        assertThat(list.get(0).status()).isEqualTo(AllocationStatus.RELEASED);
     }
 
     @Test
@@ -419,8 +419,8 @@ class AllocationServiceTest {
 
         List<AllocationRes.AllocationDto> list = allocationService.getAllocations(org.getId(), order.getId());
 
-        assertThat(list).extracting(AllocationRes.AllocationDto::getQuantity).containsExactlyInAnyOrder(50, 20);
-        assertThat(list).extracting(AllocationRes.AllocationDto::getInventoryLotId).containsExactlyInAnyOrder(1L, 2L);
+        assertThat(list).extracting(AllocationRes.AllocationDto::quantity).containsExactlyInAnyOrder(50, 20);
+        assertThat(list).extracting(AllocationRes.AllocationDto::inventoryLotId).containsExactlyInAnyOrder(1L, 2L);
     }
 
     // ---------- 감사 로그 ----------

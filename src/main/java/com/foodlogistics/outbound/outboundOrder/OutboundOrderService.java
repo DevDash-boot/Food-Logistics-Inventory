@@ -64,12 +64,7 @@ public class OutboundOrderService {
     // 출고 요청 상세
     public OutboundOrderRes.OrderDto detail(Long organizationId, Long id) {
         OutboundOrder order = findOrder(organizationId, id);
-        OutboundOrderRes.OrderDto res = new OutboundOrderRes.OrderDto(order);
-        Map<Long, Integer> available = getAvailableQuantities(organizationId, order);
-        for (OutboundOrderRes.LineDto lineDto : res.getLines()) {
-            lineDto.setAvailableQuantity(available.getOrDefault(lineDto.getProductId(), 0));
-        }
-        return res;
+        return new OutboundOrderRes.OrderDto(order, getAvailableQuantities(organizationId, order));
     }
 
     // 출고 요청 재고 확인 (조회 전용, 상태 변경 없음)

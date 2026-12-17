@@ -26,8 +26,8 @@ class OutboundOrderStockCheckTest {
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(
                 order, Map.of(10L, 5, 20L, 100));
 
-        assertThat(dto.isAllAvailable()).isTrue();
-        assertThat(dto.getLines()).allSatisfy(line -> assertThat(line.getShortage()).isZero());
+        assertThat(dto.allAvailable()).isTrue();
+        assertThat(dto.lines()).allSatisfy(line -> assertThat(line.shortage()).isZero());
     }
 
     @Test
@@ -38,11 +38,11 @@ class OutboundOrderStockCheckTest {
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(
                 order, Map.of(10L, 15));
 
-        assertThat(dto.isAllAvailable()).isFalse();
-        OutboundOrderRes.StockCheckLineDto line = dto.getLines().get(0);
-        assertThat(line.getRequestedQuantity()).isEqualTo(20);
-        assertThat(line.getAvailableQuantity()).isEqualTo(15);
-        assertThat(line.getShortage()).isEqualTo(5);
+        assertThat(dto.allAvailable()).isFalse();
+        OutboundOrderRes.StockCheckLineDto line = dto.lines().get(0);
+        assertThat(line.requestedQuantity()).isEqualTo(20);
+        assertThat(line.availableQuantity()).isEqualTo(15);
+        assertThat(line.shortage()).isEqualTo(5);
     }
 
     @Test
@@ -52,10 +52,10 @@ class OutboundOrderStockCheckTest {
 
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(order, Map.of());
 
-        OutboundOrderRes.StockCheckLineDto line = dto.getLines().get(0);
-        assertThat(line.getAvailableQuantity()).isZero();
-        assertThat(line.getShortage()).isEqualTo(4);
-        assertThat(dto.isAllAvailable()).isFalse();
+        OutboundOrderRes.StockCheckLineDto line = dto.lines().get(0);
+        assertThat(line.availableQuantity()).isZero();
+        assertThat(line.shortage()).isEqualTo(4);
+        assertThat(dto.allAvailable()).isFalse();
     }
 
     @Test
@@ -66,7 +66,7 @@ class OutboundOrderStockCheckTest {
         OutboundOrderRes.StockCheckDto dto = new OutboundOrderRes.StockCheckDto(
                 order, Map.of(10L, 50));
 
-        assertThat(dto.getLines().get(0).getShortage()).isZero();
+        assertThat(dto.lines().get(0).shortage()).isZero();
     }
 
     @Test
