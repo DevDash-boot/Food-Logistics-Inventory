@@ -194,7 +194,8 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
 | GET | `/api/inbound-orders`, `/api/inbound-orders/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
-| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
 | POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
@@ -385,13 +386,15 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 ### 입고·검수
 
-입고 API 호출과 검증을 위한 #2 구현 기준이다(2026-12-16 확인). 경로의 `{id}`에는 입고 요청 번호 `inboundOrderId`를 쓴다. 검수 본문에는 등록 응답의 각 `inboundLineId`를 사용한다.
+입고 API 호출과 검증을 위한 #2 구현 기준이다(2026-12-17 확인). 경로의 `{id}`에는 입고 요청 번호 `inboundOrderId`를 쓴다. 수정·검수 본문에는 최신 조회 응답의 각 `inboundLineId`를 사용한다.
 
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/inbound-orders` | 201 · 입고 요청과 상품별 상세항목 등록 |
 | GET | `/api/inbound-orders` | 200 · 조직별 목록, 상태·거래처 검색 |
 | GET | `/api/inbound-orders/{id}` | 200 · 상품별 검수 결과와 LOT 조회 |
+| PATCH | `/api/inbound-orders/{id}` | 200 · 검수 전 거래처·예정일 변경 및 품목 추가·수정·삭제 |
+| POST | `/api/inbound-orders/{id}/cancel` | 200 · 검수 전 입고 요청 취소 |
 | POST | `/api/inbound-orders/{id}/inspection` | 200 · 전체 상세항목 검수 및 수량·온도 기록 |
 | POST | `/api/inbound-orders/{id}/confirm` | 200 · 합격분의 LOT 생성 및 적치 대기 전환 |
 | POST | `/api/inbound-orders/{id}/reject` | #3 예정 · 불합격 수량 격리(`QualityHold` 생성) |
@@ -415,6 +418,24 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 - 등록 응답의 `data`에는 `inboundOrderId`, `supplierId`, `supplierName`, `expectedDate`, `status`(`REQUESTED`), `lines`가 있다. 각 항목은 `inboundLineId`, `productId`, `productName`, `expectedQuantity`, `receivedQuantity`(초기 `null`)를 담는다.
 - 목록 예시인 `GET /api/inbound-orders?status=REQUESTED&supplierId=1&page=0&size=10&sort=id,desc`에서 모든 조건은 선택 사항이다. 기본값은 0페이지, 20건, 입고 번호 내림차순이다. `data.content[]`에 `inboundOrderId`, `supplierName`, `status`, `expectedDate`, `createdAt`, `lineCount`(상세항목 수)를 반환한다.
 - 상세 응답은 주문 정보와 `createdAt`, `lineDetailRes[]`를 반환한다. 각 항목은 등록 시 상품 정보에 `inspectionId`, `inspectorId`, `inspectorName`, `passQuantity`, `failQuantity`, `result`, `temperature`, `manufactureDate`, `expirationDate`, `reason`, `lotId`, `lotNumber`를 더한다. 검수 전에는 검수 정보가, 확정 전에는 LOT 정보가 `null`이다.
+
+#### 검수 전 수정·취소
+
+`PATCH /api/inbound-orders/{id}`에는 변경할 필드만 보낸다. 아래 예시는 상세 1의 상품을 4로 교체하고, 상세 2를 삭제하고, 상품 1을 25개 추가한다. 성공 시 등록과 같은 응답 형식으로 변경 후 전체 품목을 반환한다.
+
+```json
+{
+  "supplierId": 2,
+  "expectedDate": "2026-12-20",
+  "updateLines": [{"inboundLineId": 1, "productId": 4}],
+  "deleteLineIds": [2],
+  "addLines": [{"productId": 1, "expectedQuantity": 25}]
+}
+```
+
+- 변경할 거래처·상품과 예정일·수량에는 등록과 같은 조건을 적용한다. `updateLines` 항목에는 `inboundLineId`와 함께 `productId`, `expectedQuantity` 중 하나 이상을 보낸다.
+- 변경할 내용이 없거나, 다른 입고건의 상세 ID가 포함되거나, 같은 상세 ID를 중복 지정하거나 수정과 삭제에 함께 쓰면 `400 VALIDATION_FAILED`로 전체 요청을 거부한다. 변경 후 품목이 하나 이상 남아야 한다.
+- `POST /api/inbound-orders/{id}/cancel`은 본문 없이 호출한다. 상세항목을 유지하고 입고 상태를 `CANCELLED`로 바꾼다. 수정과 취소는 `REQUESTED`에서만 가능하며 검수가 시작됐거나 이미 취소된 경우 `409 INVALID_STATE`를 반환한다.
 
 #### 검수
 

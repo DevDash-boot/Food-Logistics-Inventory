@@ -3,7 +3,6 @@ package com.foodlogistics.inbound.inbound_order;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
-import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -65,14 +64,11 @@ public class InboundOrder {
         this.status = InboundStatus.INSPECTING;
     }
 
-    public void setPassed() {finishInspection(InboundStatus.PASSED);
-    }
+    public void setPassed() {finishInspection(InboundStatus.PASSED);}
 
     public void setPartialPassed() {finishInspection(InboundStatus.PARTIAL_PASSED);}
 
-    public void setFailed(){
-        finishInspection(InboundStatus.FAILED);
-    }
+    public void setFailed() {finishInspection(InboundStatus.FAILED);}
 
     private void finishInspection(InboundStatus result) {
         if (status != InboundStatus.INSPECTING) {
@@ -94,21 +90,26 @@ public class InboundOrder {
         }
     }
 
-    // 거래처 , 입고예정일 수정
-    public void update(Supplier supplier , LocalDate expectedDate){
+    // 거래처 , 입고예정일 수정.
+    public void update(Supplier supplier , LocalDate expectedDate) {
         validateForUpdate();
         if(supplier != null) this.supplier = supplier;
         if(expectedDate != null) this.expectedDate = expectedDate;
     }
 
-    // 입고 요청 자체를 취소
+    // 입고 요청 자체를 취소.
     public void cancel() {
         validateForUpdate();
         this.status = InboundStatus.CANCELLED;
     }
 
-    public void validateForUpdate(){
-        if(this.status != InboundStatus.REQUESTED) throw new ApiException(ErrorCode.INVALID_STATE ,
-                "검수가 이미 시작된 입고건은 수정 및 수정 불가합니다");
+    public void validateForUpdate() {
+        if (this.status == InboundStatus.CANCELLED){
+            throw new ApiException(ErrorCode.INVALID_STATE , "이미 취소된 입고상품입니다");
+        }
+        if (this.status != InboundStatus.REQUESTED) {
+            throw new ApiException(ErrorCode.INVALID_STATE , "검수가 이미 시작된 입고건은 수정 및 삭제 불가합니다");
+        }
     }
+
 }

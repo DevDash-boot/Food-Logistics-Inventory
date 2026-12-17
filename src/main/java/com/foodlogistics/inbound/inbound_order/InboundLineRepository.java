@@ -18,7 +18,7 @@ public interface InboundLineRepository extends JpaRepository<InboundLine , Long>
     List<InboundLine> findWithLockByIdWithProducts(@Param("inboundOrderId") Long inboundOrderId);
 
     // 입고 상세조회에 필요한 항목
-    // DTO projection 사용해 바로 DTO로 가져옴.
+    // DTO projection 사용해 DB에서 바로 DTO로 가져옴.
     @Query( """
        select new com.foodlogistics.inbound.inbound_order.InboundOrderRes$InboundLineDetailRes (
             l.id , p.id , p.name , l.expectedQuantity , l.receivedQuantity , r.id , u.id , u.name , r.passQuantity , r.failQuantity ,
