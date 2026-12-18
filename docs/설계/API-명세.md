@@ -55,6 +55,7 @@
 
 | API | 허용 필드 |
 |---|---|
+| `GET /api/inbound-orders` | `id`, `expectedDate`, `createdAt` |
 | `GET /api/outbound-orders` | `requestedDate`, `id` |
 | `GET /api/customers` | `name`, `code`, `id` |
 
@@ -192,6 +193,9 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | POST | `/api/picking-tasks/**` (시작·완료) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
+| GET | `/api/inbound-orders`, `/api/inbound-orders/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
+| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
 | POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
@@ -199,7 +203,7 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | DELETE | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 
 - 인수인계는 업무 담당과 관계없이 주고받으므로 "변경은 담당 역할만" 원칙의 예외다. 작성자 검사는 Service에서 한다.
-- 입고(`INBOUND_STAFF`)·재고와 기준정보(`INVENTORY_STAFF`) 변경 API는 구현할 때 `SecurityConfig` 규칙과 이 표를 함께 추가한다.
+- 입고·재고와 기준정보 변경 API를 추가할 때 `SecurityConfig` 규칙과 이 표를 함께 갱신한다.
 
 ### 요청·응답 예시
 
@@ -311,14 +315,7 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 
 식품 WMS 기능 논의로 추가한 요청·응답 항목이다. 필드·경로 이름은 **제안**이며, 담당 파트가 이미 진행 중인 구현(브랜치·PR·코드)에서 다른 이름을 쓰고 있으면 그 이름을 기준으로 이 문서와 [ERD](ERD.md)를 고친다. 고칠 때는 관련 이슈에도 바뀐 이름을 적는다.
 
-입고 검수 결과 등록(`POST /api/inbound-orders/{id}/inspection`, #2)에 측정 온도를 더한다.
-
-```json
-{ "result": "FAILED", "reason": "TEMPERATURE_OUT_OF_RANGE", "measuredTemperature": 15.5 }
-```
-
-- 허용 온도 범위와 온도 입력 필수 여부는 #2에서 정한다(참고: 냉장 0~10℃, 냉동 -18℃ 이하, 상온은 기록만).
-- 범위를 벗어난 온도로 합격(`PASSED`)을 요청하면 `400 VALIDATION_FAILED`다.
+입고 검수의 측정 온도는 `inspectionLines[].temperature`로 구현했다. [입고·검수](#입고검수)에 판정 조건과 요청 예시를 정리했다.
 
 상품 등록·수정(`POST /api/products`, `PATCH /api/products/{id}`, #5)에 유통기한 정책값을 더한다.
 
@@ -389,15 +386,111 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8). 출고
 
 ### 입고·검수
 
+입고 API 호출과 검증을 위한 #2 구현 기준이다(2026-12-17 확인). 경로의 `{id}`에는 입고 요청 번호 `inboundOrderId`를 쓴다. 수정·검수 본문에는 최신 조회 응답의 각 `inboundLineId`를 사용한다.
+
 | Method | Path | 설명 |
 |---|---|---|
-| POST | `/api/inbound-orders` | 입고 요청 등록 |
-| GET | `/api/inbound-orders` | 입고 요청 목록·상태 검색 |
-| GET | `/api/inbound-orders/{id}` | 입고 요청 상세 |
-| POST | `/api/inbound-orders/{id}/inspection` | 입고 검수 결과 등록(측정 온도 `measuredTemperature` 포함, 허용 범위 밖이면 온도 불량 불합격, #2) |
-| POST | `/api/inbound-orders/{id}/confirm` | 입고 확정 및 LOT 생성 |
-| POST | `/api/inbound-orders/{id}/reject` | 불합격 수량 격리(`QualityHold` 생성) |
-| POST | `/api/inbound-orders/{id}/return-to-supplier` | 격리된 불합격 수량 거래처 반송 확정 |
+| POST | `/api/inbound-orders` | 201 · 입고 요청과 상품별 상세항목 등록 |
+| GET | `/api/inbound-orders` | 200 · 조직별 목록, 상태·거래처 검색 |
+| GET | `/api/inbound-orders/{id}` | 200 · 상품별 검수 결과와 LOT 조회 |
+| PATCH | `/api/inbound-orders/{id}` | 200 · 검수 전 거래처·예정일 변경 및 품목 추가·수정·삭제 |
+| POST | `/api/inbound-orders/{id}/cancel` | 200 · 검수 전 입고 요청 취소 |
+| POST | `/api/inbound-orders/{id}/inspection` | 200 · 전체 상세항목 검수 및 수량·온도 기록 |
+| POST | `/api/inbound-orders/{id}/confirm` | 200 · 합격분의 LOT 생성 및 적치 대기 전환 |
+| POST | `/api/inbound-orders/{id}/reject` | #3 예정 · 불합격 수량 격리(`QualityHold` 생성) |
+| POST | `/api/inbound-orders/{id}/return-to-supplier` | #3 예정 · 격리된 불합격 수량 거래처 반송 확정 |
+
+#### 등록 및 조회
+
+같은 조직의 활성 거래처와 활성 상품을 사용한다. 신규 상품의 기본값은 `INACTIVE`이므로 등록 전에 활성화한다. `expectedDate`는 오늘 이후(오늘 포함), `inboundLines`는 한 건 이상, `expectedQuantity`는 양의 정수다. 예시 날짜와 ID는 실행 환경에 맞춰 바꾼다.
+
+```json
+{
+  "supplierId": 1,
+  "expectedDate": "2026-12-17",
+  "inboundLines": [
+    { "productId": 1, "expectedQuantity": 100 },
+    { "productId": 2, "expectedQuantity": 50 }
+  ]
+}
+```
+
+- 등록 응답의 `data`에는 `inboundOrderId`, `supplierId`, `supplierName`, `expectedDate`, `status`(`REQUESTED`), `lines`가 있다. 각 항목은 `inboundLineId`, `productId`, `productName`, `expectedQuantity`, `receivedQuantity`(초기 `null`)를 담는다.
+- 목록 예시인 `GET /api/inbound-orders?status=REQUESTED&supplierId=1&page=0&size=10&sort=id,desc`에서 모든 조건은 선택 사항이다. 기본값은 0페이지, 20건, 입고 번호 내림차순이다. `data.content[]`에 `inboundOrderId`, `supplierName`, `status`, `expectedDate`, `createdAt`, `lineCount`(상세항목 수)를 반환한다.
+- 상세 응답은 주문 정보와 `createdAt`, `lineDetailRes[]`를 반환한다. 각 항목은 등록 시 상품 정보에 `inspectionId`, `inspectorId`, `inspectorName`, `passQuantity`, `failQuantity`, `result`, `temperature`, `manufactureDate`, `expirationDate`, `reason`, `lotId`, `lotNumber`를 더한다. 검수 전에는 검수 정보가, 확정 전에는 LOT 정보가 `null`이다.
+
+#### 검수 전 수정·취소
+
+`PATCH /api/inbound-orders/{id}`에는 변경할 필드만 보낸다. 아래 예시는 상세 1의 예정 수량을 42개로 바꾸고, 상세 2를 삭제하면서 상품 4를 25개 추가한다. 성공 시 등록과 같은 응답 형식으로 변경 후 전체 품목을 반환한다.
+
+```json
+{
+  "supplierId": 2,
+  "expectedDate": "2026-12-20",
+  "updateLines": [{"inboundLineId": 1, "expectedQuantity": 42}],
+  "deleteLineIds": [2],
+  "addLines": [{"productId": 4, "expectedQuantity": 25}]
+}
+```
+
+- `updateLines`는 기존 상세항목의 예정 수량만 변경한다. `inboundLineId`와 양수인 `expectedQuantity`가 모두 필요하다. `productId`는 수정 필드가 아니며 수량과 함께 보내도 무시된다.
+- 상품 교체 시 같은 요청에서 `deleteLineIds`에 기존 상세 ID를 넣고 `addLines`에 새 상품 ID와 예정 수량을 보낸다. 교체 후 새 상세 ID가 발급되므로 응답의 `lines` 또는 최신 상세 조회 결과로 검수한다.
+- 거래처를 실제로 변경할 때와 새 상품을 추가할 때는 같은 조직의 활성 거래처·상품을 사용한다. 기존 거래처 ID를 그대로 보내면 활성 여부를 다시 검사하지 않는다. 변경할 예정일은 오늘 이후(오늘 포함)여야 한다.
+- 변경할 내용이 없거나, 다른 입고건의 상세 ID가 포함되거나, 같은 상세 ID를 중복 지정하거나 수정과 삭제에 함께 쓰면 `400 VALIDATION_FAILED`로 전체 요청을 거부한다. 변경 후 품목이 하나 이상 남아야 한다.
+- `POST /api/inbound-orders/{id}/cancel`은 본문 없이 호출한다. 상세항목을 유지하고 입고 상태를 `CANCELLED`로 바꾼다. 수정과 취소는 `REQUESTED`에서만 가능하며 검수가 시작됐거나 이미 취소된 경우 `409 INVALID_STATE`를 반환한다.
+
+#### 검수
+
+아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 현재 상세항목을 중복 없이 한 번씩 모두 보낸다. 상품 교체 전 ID가 포함되거나 추가된 품목이 누락되면 `400 VALIDATION_FAILED`로 거부된다. 상세를 다시 조회해 상품과 검수값을 확인한 후 재요청한다.
+
+```json
+{
+  "inspectionLines": [
+    {
+      "inboundLineId": 3, "receivedQuantity": 100, "passQuantity": 0, "failQuantity": 100,
+      "temperature": 15, "reason": null,
+      "manufactureDate": "2026-12-10T09:00:00", "expirationDate": "2027-01-10T23:59:59"
+    },
+    {
+      "inboundLineId": 4, "receivedQuantity": 50, "passQuantity": 50, "failQuantity": 0,
+      "temperature": -20, "reason": null,
+      "manufactureDate": "2026-12-01T09:00:00", "expirationDate": "2027-06-01T23:59:59"
+    }
+  ]
+}
+```
+
+- 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한, 이미 지난 소비기한은 거부한다.
+- 측정 온도(℃)는 정수부 최대 두 자리, 소수부 최대 두 자리다. 냉장(0~10℃ 포함)과 냉동(-18℃ 이하)은 입력이 필수이고, 상온은 선택이다. 범위를 벗어나면 합격 수량이 0이어야 한다.
+- 사유는 최대 1,000자다. 전량 합격이면 `null`로 저장한다. 불합격 수량이 있으면 사유가 필요하다. 단, 온도 이탈로 전량 불합격한 경우 직원이 입력한 사유를 유지하고, 사유가 없거나 공백이면 `온도불량`을 저장한다.
+- 응답의 `data`는 `inboundOrderId`, `status`, `inspections[]`로 구성된다. 각 검수 기록에는 상세항목 ID, 상품명, 검수 ID·검수자·검수 시각(`inspectedAt`), 수량, 판정, 온도, 제조일시, 소비기한, 사유가 포함된다.
+- 항목별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 예시는 부분 합격 주문이다.
+
+#### 입고 확정
+
+`POST /api/inbound-orders/2/confirm`은 본문이 없다. 전체·부분 합격 주문에서 합격 수량이 있는 검수 건마다 LOT 하나를 생성한다. 아래는 위 예시를 확정한 응답의 `data` 부분이다.
+
+```json
+{
+  "inboundOrderId": 2,
+  "status": "PUTAWAY_PENDING",
+  "lots": [
+    {
+      "lotId": 3, "lotNumber": "LOT-20261201-4", "productId": 2, "productName": "냉동만두",
+      "confirmQuantity": 50, "manufactureDate": "2026-12-01", "expirationDate": "2027-06-01"
+    }
+  ]
+}
+```
+
+LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번은 전량 불합격이므로 확정 후에도 LOT가 없다. 4번은 합격한 50개만 적치 대기 상태가 된다. 가용 재고 반영은 #27의 적치 완료 시점이다.
+
+| 오류 | 발생 조건 |
+|---|---|
+| `400 VALIDATION_FAILED` | 수량·날짜·온도·사유 오류, 검수 대상 누락·중복, 잘못된 페이징·정렬 |
+| `401 UNAUTHORIZED` / `403 FORBIDDEN` | 인증 누락 또는 입고 변경 권한 부족 |
+| `404 NOT_FOUND` | 대상이 없거나 다른 조직의 입고 요청·거래처·상품에 접근 |
+| `409 INVALID_STATE` | 비활성·삭제 상품이나 거래처, 중복 검수, 검수 전·전량 불합격 후 확정, 중복 확정. `message`에서 구체적인 사유를 확인한다. |
 
 ### 적치
 

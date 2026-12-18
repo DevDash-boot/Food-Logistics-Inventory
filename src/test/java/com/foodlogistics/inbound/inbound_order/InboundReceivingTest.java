@@ -90,6 +90,62 @@ class InboundReceivingTest {
                 fail > 0 ? "온도 불량" : null, temperature == null ? null : new BigDecimal(temperature), pass, fail);
     }
 
+    private Long replaceProduct(InboundOrderRes.InboundRes order, Product replacement) {
+        var oldId = order.lines().getFirst().inboundLineId();
+        var updated = service.update(principal, order.inboundOrderId(), new InboundOrderReq.UpdateOrderReq(
+                null, null, List.of(new InboundOrderReq.LineReq(100, replacement.getId())), null, List.of(oldId)));
+        var newId = updated.lines().getFirst().inboundLineId();
+        assertThat(newId).isNotEqualTo(oldId);
+        return newId;
+    }
+
+    @Test
+    void 상품_교체_전_상세_ID로_보낸_검수는_거부한다() throws Exception {
+        var order = order(product);
+        replaceProduct(order, product("교체상품", StorageType.CHILLED));
+        assertStaleInspectionRejected(order.inboundOrderId(), order.lines().getFirst().inboundLineId());
+    }
+
+    @Test
+    void 신규_품목을_누락한_이전_화면의_검수는_거부한다() throws Exception {
+        var order = order(product);
+        var added = product("추가상품", StorageType.CHILLED);
+        service.update(principal, order.inboundOrderId(), new InboundOrderReq.UpdateOrderReq(
+                null, null, List.of(new InboundOrderReq.LineReq(100, added.getId())), null, null));
+        assertStaleInspectionRejected(order.inboundOrderId(), order.lines().getFirst().inboundLineId());
+    }
+
+    private void assertStaleInspectionRejected(Long orderId, Long oldId) throws Exception {
+        em.flush();
+        em.clear();
+        var today = LocalDate.now();
+        mvc.perform(post(BASE + "/{id}/inspection", orderId).with(staff())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                {"inspectionLines":[{"inboundLineId":%d,"receivedQuantity":100,"passQuantity":100,
+                "failQuantity":0,"temperature":4,"manufactureDate":"%s","expirationDate":"%s"}]}
+                """.formatted(oldId, today.minusDays(1).atStartOfDay(), today.plusDays(10).atStartOfDay())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("입고 상세항목과 검수 항목이 일치하지 않습니다"));
+    }
+
+    @Test
+    void 교체_후_신규_상세_ID로_검수하면_새_상품과_검수한_소비기한으로_LOT를_생성한다() {
+        var order = order(product);
+        var replacement = product("교체상품", StorageType.CHILLED);
+        var newId = replaceProduct(order, replacement);
+        em.flush();
+        em.clear();
+        var inspection = line(newId, 100, 0, "4");
+        service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(inspection)), order.inboundOrderId());
+        var confirmed = service.confirm(principal, order.inboundOrderId());
+        assertThat(confirmed.lots()).singleElement().satisfies(lot -> {
+            assertThat(lot.productId()).isEqualTo(replacement.getId());
+            assertThat(lot.confirmQuantity()).isEqualTo(100);
+            assertThat(lot.expirationDate()).isEqualTo(inspection.expirationDate().toLocalDate());
+        });
+    }
+
     @Test
     void 등록하면_주문과_상세_ID를_반환한다() throws Exception {
         mvc.perform(post(BASE).with(staff()).contentType(MediaType.APPLICATION_JSON).content("""

@@ -72,16 +72,18 @@ public class ReceivingInspection {
     }
 
     @Builder
-    public ReceivingInspection(InboundOrderReq.InspectionReq req , User inspector , InboundLine line , InboundInspectionResult result){
+    public ReceivingInspection(LocalDateTime expirationDate , String reason , LocalDateTime manufactureDate ,
+                               int receivedQuantity , int passQuantity , int failQuantity , BigDecimal temperature ,
+                               User inspector , InboundLine line , InboundInspectionResult result){
         this.inboundLine = line;
-        this.reason = req.reason();
+        this.reason = result == InboundInspectionResult.PASSED ? null : reason;
         this.inspector = inspector;
-        this.expirationDate = req.expirationDate();
-        this.manufactureDate = req.manufactureDate();
-        this.receivedQuantity = req.receivedQuantity();
-        this.passQuantity = req.passQuantity();
-        this.failQuantity = req.failQuantity();
+        this.expirationDate = expirationDate;
+        this.manufactureDate = manufactureDate;
+        this.receivedQuantity = receivedQuantity;
+        this.passQuantity = passQuantity;
+        this.failQuantity = failQuantity;
         this.result = result;
-        this.temperature = req.temperature();
+        this.temperature = temperature;
     }
 }

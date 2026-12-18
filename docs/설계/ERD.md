@@ -49,7 +49,9 @@ erDiagram
   Product ||--o{ OutboundLine : shipped
   Product ||--o{ InventoryLot : identifies
   InboundOrder ||--|{ InboundLine : includes
-  InboundOrder ||--o{ ReceivingInspection : inspected
+  InboundLine ||--o{ ReceivingInspection : inspected
+  User ||--o{ ReceivingInspection : inspects
+  ReceivingInspection |o--o| InventoryLot : creates
   InboundOrder ||--o{ PutawayTask : creates
   ReceivingInspection ||--o{ PutawayTask : releases
   PutawayTask ||--|{ PutawayLine : includes
@@ -231,6 +233,7 @@ erDiagram
     bigint supplier_id FK
     string status
     date expected_date
+    datetime created_at
   }
   InboundLine {
     bigint id PK
@@ -241,10 +244,18 @@ erDiagram
   }
   ReceivingInspection {
     bigint id PK
-    bigint inbound_order_id FK
+    bigint inbound_line_id FK
+    bigint inspector FK
+    datetime inspected_at
+    int received_quantity
+    int pass_quantity
+    int fail_quantity
     string result
     string reason
-    decimal measured_temperature
+    decimal temperature
+    datetime manufacture_date
+    datetime expiration_date
+    bigint inventory_lot_id FK, UK
   }
   PutawayTask {
     bigint id PK
@@ -429,7 +440,7 @@ erDiagram
 | 파트 | 담당 | 패키지 | 소유 엔터티 |
 |---|---|---|---|
 | 계정·감사 | A·D | `account`, `common` | Organization, User, Role, UserRole, RefreshToken, AuditLog |
-| 입고 | A | `inbound` | Supplier, InboundOrder, InboundLine, ReceivingInspection, PutawayTask, PutawayLine |
+| 입고 | A | `inbound` | InboundOrder, InboundLine, ReceivingInspection, PutawayTask, PutawayLine. 거래처는 `inventory.domain.supplier.Supplier` 참조 |
 | 재고·창고 | B | `inventory` | Product, Warehouse, StorageLocation, InventoryLot, InventoryBalance, InventoryTransaction, InventoryMovement, Stocktake, StocktakeLine, InventoryAdjustment |
 | 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingLine, ShippingInspection |
 | 반품·품질 | D | `returnquality` | ReturnOrder, ReturnLine, ReturnInspection, QualityHold, ReturnToSupplier, DisposalRecord |
@@ -496,7 +507,16 @@ erDiagram
 
 ### 입고 ERD
 
-입고 검수 합격과 적치 완료를 별도로 관리한다. 적치 대상은 LOT·보관 위치(재고 파트)를 참조한다.
+입고 구현과 리뷰 시 사용하는 #2 기준 모델이다(2026-12-16 확인). 검수 기록은 주문의 각 상세항목에 연결된다. 검수와 입고 확정은 별도 요청이며, 적치 작업(#27)과 격리·반송(#3)은 후속 설계로 함께 표시한다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)를 참고한다.
+
+| 테이블 | 관계와 수량 규칙 |
+|---|---|
+| `inbound_order_tb` | 조직·거래처별 입고 요청이다. 예정일은 `DATE`, 등록 시각은 `DATETIME(6)`이다. |
+| `inbound_line_tb` | 상품별 예정 수량을 저장한다. 실입고 수량은 검수 전까지 `NULL`이고 검수 시 기록한다. |
+| `receiving_inspection_tb` | `inbound_line_id`로 상세항목을, `inspector`로 검수자를 참조한다. DB는 상세항목당 복수 기록을 허용하지만 #2 서비스는 주문 잠금과 상태 검사로 한 번만 검수한다. |
+| `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 입고 확정 시 합격 수량이 양수인 검수 건마다 LOT 하나를 만들고 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 검수 일시에서 날짜만 사용한다. |
+
+검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 확정 수량의 근거는 검수의 `pass_quantity`다. 전량 불합격이면 LOT 참조는 계속 `NULL`이며 부분 합격이면 같은 검수 기록에 불합격 수량도 남긴다. 적치 완료 전에는 합격분도 가용 재고에 포함하지 않는다.
 
 ```mermaid
 erDiagram
@@ -505,7 +525,10 @@ erDiagram
   Supplier ||--o{ InboundOrder : requests
   InboundOrder ||--|{ InboundLine : includes
   Product ||--o{ InboundLine : received
-  InboundOrder ||--o{ ReceivingInspection : inspected
+  Product ||--o{ InventoryLot : identifies
+  InboundLine ||--o{ ReceivingInspection : inspected
+  User ||--o{ ReceivingInspection : inspects
+  ReceivingInspection |o--o| InventoryLot : creates
   InboundOrder ||--o{ PutawayTask : creates
   ReceivingInspection ||--o{ PutawayTask : releases
   PutawayTask ||--|{ PutawayLine : includes
@@ -527,6 +550,7 @@ erDiagram
     bigint supplier_id FK
     string status
     date expected_date
+    datetime created_at
   }
   InboundLine {
     bigint id PK
@@ -537,10 +561,18 @@ erDiagram
   }
   ReceivingInspection {
     bigint id PK
-    bigint inbound_order_id FK
+    bigint inbound_line_id FK
+    bigint inspector FK
+    datetime inspected_at
+    int received_quantity
+    int pass_quantity
+    int fail_quantity
     string result
     string reason
-    decimal measured_temperature
+    decimal temperature
+    datetime manufacture_date
+    datetime expiration_date
+    bigint inventory_lot_id FK, UK
   }
   PutawayTask {
     bigint id PK
@@ -561,6 +593,10 @@ erDiagram
   }
   InventoryLot {
     bigint id PK
+    bigint product_id FK
+    string lot_number
+    date manufactured_date
+    date expiration_date
   }
   StorageLocation {
     bigint id PK
@@ -962,7 +998,7 @@ erDiagram
 
 | 엔터티 | 추가 내용 | 담당·이슈 |
 |---|---|---|
-| `ReceivingInspection` | `measured_temperature`(측정 온도, 소수). 보관 유형별 허용 온도를 벗어나면 불합격 사유 `TEMPERATURE_OUT_OF_RANGE`(온도 불량) | A, #2·#3 |
+| `ReceivingInspection` | #2 구현 필드 `temperature`는 측정 온도(℃, DECIMAL(5,2))다. 허용 범위를 벗어난 경우 전량 불합격만 허용한다. | A, #2·#3 |
 | `Product` | `imminent_days`(임박 기준 일수), `min_shippable_days`(출고 허용 최소 잔여 일수). 값이 없으면 기본값을 쓴다 | B, #5 (출고 적용은 C, #6) |
 | `Product` | `category_group` 필수. 미선택 기본값 및 기존 상품 초기화 값은 `UNCATEGORIZED`. 상세 선택 시 같은 조직의 `product_category_id`를 사용하며, 상세 미선택 시 FK는 NULL | B, #4 |
 | `ProductCategory` | 물리 테이블 `product_category`. `organization_id`는 소유 조직 FK, `category_group`은 공통 대분류 코드. `(organization_id, category_group, name)`은 복합 UNIQUE. 상품이 참조 중이면 상세 카테고리 삭제를 제한 | B, #4 |
@@ -991,7 +1027,8 @@ erDiagram
 - `User`: `ACTIVE`, `INACTIVE`
 - `Role.roleCode`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
 
-- `InboundOrder`: `REQUESTED`, `INSPECTING`, `PASSED`, `FAILED`, `PUTAWAY_PENDING`, `COMPLETED`, `CANCELLED`
+- `InboundOrder`는 `REQUESTED`에서 `INSPECTING`을 거쳐 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 취소는 `CANCELLED`다.
+- `ReceivingInspection.result`는 상세항목별로 `PASSED`, `PARTIAL_PASS`, `FAILED`를 사용한다.
 - `PutawayTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`, `CANCELLED`
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
@@ -1005,7 +1042,7 @@ erDiagram
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.
 - `ReturnToSupplier`: `REQUESTED`, `COMPLETED`, `CANCELLED`
-- `ReceivingInspection.reason`(불합격 사유)에는 `TEMPERATURE_OUT_OF_RANGE`(온도 불량, #2)를 포함한다. 그 밖의 사유 코드는 #2에서 정한다.
+- `ReceivingInspection.reason`은 최대 1,000자의 사유다. 전량 합격은 `NULL`로 저장한다. 허용 온도 밖에서 전량 불합격하면 직원이 쓴 사유를 유지하고, 없거나 공백일 때만 `온도불량`을 저장한다.
 - `BoardPost.post_type`: `NOTICE`, `HANDOVER`
 - `BoardPost.category`: `INBOUND`, `INVENTORY`, `OUTBOUND`, `QUALITY` (인수인계만)
 - `BoardPost.status`: `OPEN`, `DONE` (인수인계만)

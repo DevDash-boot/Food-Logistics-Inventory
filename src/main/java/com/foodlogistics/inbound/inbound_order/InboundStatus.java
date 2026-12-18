@@ -12,7 +12,7 @@ public enum InboundStatus {
     PARTIAL_PASSED("검수 부분통과") ,
     FAILED("검수 실패") ,
     PUTAWAY_PENDING("적치 대기 중") ,
-    COMPLETED("입고 확정") ,
+    COMPLETED("입고 완료") ,
     CANCELLED("취소");
 
     private final String msg;
