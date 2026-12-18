@@ -33,6 +33,24 @@ class SubscriptionAccessInterceptorTest {
     }
 
     @Test
+    void deleteRequestChecksSubscriptionAndRecordsUseAfterSuccess() throws Exception {
+        setAuthenticatedPrincipal();
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setMethod("DELETE");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
+
+        response.setStatus(200);
+        interceptor.afterCompletion(request, response, new Object(), null);
+
+        verify(subscriptionAccessService).assertBusinessAccess(10L);
+        verify(subscriptionAccessService).recordBusinessMutation(10L);
+    }
+
+
+    @Test
     void postRequestChecksSubscriptionAndRecordsUseAfterSuccess() throws Exception {
         setAuthenticatedPrincipal();
 

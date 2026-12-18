@@ -24,7 +24,7 @@ public class SubscriptionAccessInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         String method = request.getMethod();
-        if (!"POST".equals(method) && !"PATCH".equals(method)) {
+        if ("GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method)) {
             return true;
         }
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();

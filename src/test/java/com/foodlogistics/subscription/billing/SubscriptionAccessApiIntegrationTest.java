@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 
 @SpringBootTest(properties = {
         "JWT_SECRET=0123456789012345678901234567890123456789012345678901234567890123"
@@ -35,6 +36,19 @@ class SubscriptionAccessApiIntegrationTest {
 
     @MockitoBean
     private SubscriptionAccessService subscriptionAccessService;
+
+    @Test
+    void inventoryDeleteIsBlockedWithoutValidSubscription() throws Exception {
+        blockAccessForOrganization(1L);
+
+        mockMvc.perform(delete("/api/products/1")
+                        .with(authentication(authenticationWithRole("INVENTORY_STAFF"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SUBSCRIPTION_REQUIRED"));
+
+        verify(subscriptionAccessService).assertBusinessAccess(1L);
+    }
+
 
     @Test
     void inboundMutationIsBlockedWithoutValidSubscription() throws Exception {
