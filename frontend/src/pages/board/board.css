@@ -1,0 +1,428 @@
+/* 게시판 화면 스타일. 냉동창고 서리색 바탕에 송장 라벨과 경고 테이프를 모티프로 한다. 출고 화면과 따로 쓰는 색은 이 파일 안에서만 정한다. */
+.bd {
+  --bd-ink: #10262e;
+  --bd-frost: #eaf1f3;
+  --bd-paper: #fbfcfc;
+  --bd-line: #b9c9ce;
+  --bd-steel: #4f6a74;
+  --bd-hazard: #f0b400;
+  --bd-alert: #c8341f;
+  --bd-ok: #1f7a5a;
+  margin: calc(var(--space-3) * -1);
+  padding: var(--space-4);
+  background: var(--bd-frost);
+  color: var(--bd-ink);
+}
+
+.bd h1,
+.bd h2,
+.bd h3 {
+  letter-spacing: -0.02em;
+}
+
+.bd-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.bd-top h1 {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+}
+
+.bd-top p {
+  margin: var(--space-1) 0 0;
+  color: var(--bd-steel);
+}
+
+.bd-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bd-ink);
+}
+
+.bd-tabs a {
+  padding: var(--space-2) var(--space-4);
+  border-radius: 999px;
+  color: var(--bd-frost);
+  text-decoration: none;
+}
+
+.bd-tabs a.active {
+  background: var(--bd-hazard);
+  color: var(--bd-ink);
+  font-weight: 700;
+}
+
+.bd-btn {
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--bd-ink);
+  border-radius: 4px;
+  background: var(--bd-paper);
+  color: var(--bd-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bd-btn:hover:not(:disabled) {
+  background: var(--bd-ink);
+  color: var(--bd-paper);
+}
+
+.bd-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bd-btn-main {
+  background: var(--bd-hazard);
+}
+
+.bd-btn-danger {
+  border-color: var(--bd-alert);
+  color: var(--bd-alert);
+}
+
+.bd-btn-danger:hover:not(:disabled) {
+  background: var(--bd-alert);
+}
+
+.bd a:focus-visible,
+.bd button:focus-visible,
+.bd input:focus-visible,
+.bd select:focus-visible,
+.bd textarea:focus-visible {
+  outline: 3px solid var(--bd-hazard);
+  outline-offset: 2px;
+}
+
+/* 고정 공지: 경고 테이프 띠 */
+.bd-pinned {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 2px solid var(--bd-ink);
+  border-radius: 4px;
+  background: repeating-linear-gradient(-45deg, var(--bd-hazard) 0 14px, var(--bd-ink) 14px 28px);
+}
+
+.bd-pinned a {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 2px;
+  background: var(--bd-paper);
+  color: var(--bd-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.bd-pinned a:hover {
+  background: var(--bd-hazard);
+}
+
+.bd-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.bd-search input,
+.bd-search select,
+.bd-form input,
+.bd-form select,
+.bd-form textarea,
+.bd-comment-form input {
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--bd-line);
+  border-radius: 4px;
+  background: var(--bd-paper);
+  color: var(--bd-ink);
+  font: inherit;
+}
+
+.bd-search input[type='search'] {
+  flex: 1 1 200px;
+}
+
+/* 공지 목록: 날짜를 크게 보여 주는 줄 */
+.bd-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bd-rows a {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 6px solid var(--bd-ink);
+  background: var(--bd-paper);
+  color: inherit;
+  text-decoration: none;
+}
+
+.bd-rows a:hover {
+  border-left-color: var(--bd-hazard);
+}
+
+.bd-date {
+  line-height: 1;
+  text-align: center;
+}
+
+.bd-date b {
+  display: block;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-date small {
+  color: var(--bd-steel);
+}
+
+.bd-rows h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.bd-sub {
+  color: var(--bd-steel);
+  font-size: 0.875rem;
+}
+
+/* 인수인계 목록: 송장 라벨 카드 */
+.bd-labels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bd-label a {
+  position: relative;
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  min-height: 112px;
+  border: 2px solid var(--bd-ink);
+  border-radius: 6px;
+  background: var(--bd-paper);
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+}
+
+.bd-label a:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 0 var(--bd-ink);
+}
+
+.bd-label-code {
+  display: grid;
+  place-items: center;
+  border-right: 2px dashed var(--bd-ink);
+  background: var(--bd-ink);
+  color: var(--bd-hazard);
+  font-weight: 800;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.2em;
+}
+
+.bd-label-body {
+  display: grid;
+  align-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.bd-label-body h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.bd-stamp {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 2px solid var(--bd-alert);
+  border-radius: 3px;
+  color: var(--bd-alert);
+  font-size: 0.8rem;
+  font-weight: 800;
+  transform: rotate(-4deg);
+}
+
+.bd-stamp[data-status='DONE'] {
+  border-color: var(--bd-ok);
+  color: var(--bd-ok);
+}
+
+.bd-label-done a {
+  background: var(--bd-frost);
+}
+
+.bd-mine {
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: 2px;
+  background: var(--bd-hazard);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.bd-empty {
+  padding: var(--space-4);
+  border: 2px dashed var(--bd-line);
+  color: var(--bd-steel);
+  text-align: center;
+}
+
+.bd-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.bd-error {
+  color: var(--bd-alert);
+  font-weight: 600;
+}
+
+/* 상세 */
+.bd-doc {
+  max-width: 760px;
+  padding: var(--space-4);
+  border: 2px solid var(--bd-ink);
+  border-radius: 6px;
+  background: var(--bd-paper);
+}
+
+.bd-doc h1 {
+  margin: var(--space-2) 0;
+  font-size: 1.6rem;
+  overflow-wrap: anywhere;
+}
+
+.bd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  color: var(--bd-steel);
+  font-size: 0.9rem;
+}
+
+.bd-content {
+  margin: var(--space-3) 0;
+  padding: var(--space-3) 0;
+  border-top: 2px dashed var(--bd-line);
+  border-bottom: 2px dashed var(--bd-line);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.bd-doc h2 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 1.1rem;
+}
+
+.bd-comments {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.bd-comments li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--bd-hazard);
+  background: var(--bd-frost);
+}
+
+.bd-comments p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bd-comment-form {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.bd-comment-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 작성·수정 */
+.bd-form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 760px;
+  padding: var(--space-4);
+  border: 2px solid var(--bd-ink);
+  border-radius: 6px;
+  background: var(--bd-paper);
+}
+
+.bd-form label {
+  display: grid;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+
+.bd-form label.bd-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.bd-form textarea {
+  min-height: 220px;
+  resize: vertical;
+}
+
+@media (max-width: 600px) {
+  .bd {
+    padding: var(--space-3);
+  }
+
+  .bd-labels {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-label a:hover {
+    transform: none;
+  }
+}

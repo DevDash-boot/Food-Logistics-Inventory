@@ -1,0 +1,201 @@
+/* 대시보드 스타일. 출고 상태를 컨베이어 벨트 모양 막대로 보여 준다. */
+.db {
+  --db-ink: #10262e;
+  --db-frost: #eaf1f3;
+  --db-paper: #fbfcfc;
+  --db-line: #b9c9ce;
+  --db-steel: #4f6a74;
+  --db-hazard: #f0b400;
+  --db-alert: #c8341f;
+  margin: calc(var(--space-3) * -1);
+  padding: var(--space-4);
+  background: var(--db-frost);
+  color: var(--db-ink);
+}
+
+.db h1,
+.db h2 {
+  letter-spacing: -0.02em;
+}
+
+.db-hello {
+  margin: 0 0 var(--space-1);
+  font-size: 2rem;
+  font-weight: 800;
+}
+
+.db-sub {
+  margin: 0 0 var(--space-4);
+  color: var(--db-steel);
+}
+
+.db a:focus-visible {
+  outline: 3px solid var(--db-hazard);
+  outline-offset: 2px;
+}
+
+.db-panel {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid var(--db-ink);
+  border-radius: 6px;
+  background: var(--db-paper);
+}
+
+.db-panel h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: 1.15rem;
+}
+
+.db-panel h2 span {
+  color: var(--db-steel);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+/* 컨베이어 벨트: 상태별 건수만큼 폭을 차지하는 칸 */
+.db-belt {
+  display: flex;
+  min-height: 72px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--db-ink);
+  border-radius: 6px;
+  background: repeating-linear-gradient(90deg, var(--db-ink) 0 2px, transparent 2px 12px);
+  list-style: none;
+  overflow: hidden;
+}
+
+.db-belt li {
+  display: flex;
+  min-width: 56px;
+}
+
+.db-belt a {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  gap: 2px;
+  padding: var(--space-2);
+  border-right: 2px solid var(--db-ink);
+  background: var(--db-paper);
+  color: inherit;
+  text-decoration: none;
+}
+
+.db-belt li:last-child a {
+  border-right: 0;
+}
+
+.db-belt a:hover {
+  background: var(--db-hazard);
+}
+
+.db-belt b {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.db-belt span {
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.db-belt li[data-zero='true'] a {
+  background: var(--db-frost);
+  color: var(--db-steel);
+}
+
+.db-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-4);
+}
+
+.db-grid .db-panel {
+  margin-bottom: 0;
+}
+
+/* 업무 요약 숫자 */
+.db-tasks {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-tasks a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px dashed var(--db-line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.db-tasks b {
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-list a {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-left: 6px solid var(--db-ink);
+  background: var(--db-frost);
+  color: inherit;
+  text-decoration: none;
+}
+
+.db-list a:hover {
+  border-left-color: var(--db-hazard);
+}
+
+.db-note {
+  margin: 0;
+  color: var(--db-steel);
+}
+
+/* 아직 연결되지 않은 영역은 경고 테이프 테두리로 표시한다 */
+.db-pending {
+  padding: var(--space-3);
+  border: 3px solid transparent;
+  border-image: repeating-linear-gradient(-45deg, var(--db-hazard) 0 10px, var(--db-ink) 10px 20px) 3;
+  background: var(--db-paper);
+}
+
+.db-error {
+  color: var(--db-alert);
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .db {
+    padding: var(--space-3);
+  }
+
+  .db-belt {
+    flex-wrap: wrap;
+  }
+
+  .db-belt li {
+    flex: 1 1 33%;
+  }
+}
