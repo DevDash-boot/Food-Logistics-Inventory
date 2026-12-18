@@ -212,7 +212,7 @@ class InboundReceivingTest {
         assertThat(holds).hasSize(2).allSatisfy(hold -> {
             assertThat(hold.getSourceType()).isEqualTo(QualityHoldSourceType.INBOUND);
             assertThat(hold.getStatus()).isEqualTo(QualityHoldStatus.HELD);
-            assertThat(hold.getHandledByStaff().getId()).isEqualTo(principal.userId());
+            assertThat(hold.getProcessor().getId()).isEqualTo(principal.userId());
             assertThat(hold.getRemainingQuantity()).isEqualTo(hold.getQuantity());
             assertThat(details).anyMatch(d -> d.lotId().equals(hold.getInventoryLot().getId())
                     && d.failQuantity() == hold.getQuantity() && d.reason().equals(hold.getReason()));
