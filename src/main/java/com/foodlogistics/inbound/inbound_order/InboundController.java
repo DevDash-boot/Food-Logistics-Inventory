@@ -4,6 +4,11 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.common.web.AllowedSort;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldRes;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldService;
+import com.foodlogistics.returnquality.returnToSupplier.ReturnToSupplierReq;
+import com.foodlogistics.returnquality.returnToSupplier.ReturnToSupplierRes;
+import com.foodlogistics.returnquality.returnToSupplier.ReturnToSupplierService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
@@ -17,6 +22,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/inbound-orders")
 public class InboundController {
     private final InboundOrderService inboundOrderService;
+    private final ReturnToSupplierService returnToSupplierService;
+    private final QualityHoldService qualityHoldService;
 
     /// 입고 요청 등록
     @PostMapping
@@ -75,4 +82,31 @@ public class InboundController {
         inboundOrderService.cancel(jwtPrincipal , orderId);
         return ApiResponse.ok();
     }
+
+    /// 반송 처리.
+    @PostMapping("/{id}/return-to-supplier")
+    public ResponseEntity<ApiResponse<ReturnToSupplierRes.ReturnRes>> returnToSupplier(
+            @PathVariable(name = "id") Long orderId , @AuthenticationPrincipal JwtPrincipal jwtPrincipal ,
+            @Valid @RequestBody ReturnToSupplierReq.ReturnReq req) {
+            ReturnToSupplierRes.ReturnRes res = returnToSupplierService.returnToSupplier(jwtPrincipal , req , orderId);
+
+            return ApiResponse.ok(res);
+    }
+
+    /// 격리 재고 조회.
+    @GetMapping("/quality-holds")
+    public ResponseEntity<ApiResponse<PageResponse<QualityHoldRes.HoldListRes>>> holdList(
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal ,
+            @ParameterObject @AllowedSort({"id" , "createdAt" , "quantity" , "remainingQuantity"}) Pageable pageable) {
+        return ApiResponse.ok(qualityHoldService.holdList(jwtPrincipal , pageable));
+    }
+
+    /// 반송 기록 조회.
+    @GetMapping("/return-to-supplier")
+    public ResponseEntity<ApiResponse<PageResponse<ReturnToSupplierRes.ReturnListRes>>> returnList(
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal ,
+            @ParameterObject @AllowedSort({"id" , "returnQuantity" , "processedAt"}) Pageable pageable) {
+        return ApiResponse.ok(returnToSupplierService.returnList(jwtPrincipal , pageable));
+    }
+
 }
