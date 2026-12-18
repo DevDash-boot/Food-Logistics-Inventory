@@ -128,9 +128,11 @@ function OutboundDetailPage() {
           </h1>
           <p className="ob-muted">출고일 {formatDateTime(order.requestedDate)}</p>
         </div>
-        <Link to="/outbound" className="ob-btn">
-          목록
-        </Link>
+        <div className="ob-row">
+          <Link to="/outbound" className="ob-btn">
+            목록
+          </Link>
+        </div>
       </div>
 
       {status !== 'CANCELLED' && (

@@ -6,6 +6,7 @@ import BoardDetailPage from './pages/board/BoardDetailPage.jsx'
 import BoardFormPage from './pages/board/BoardFormPage.jsx'
 import BoardPage from './pages/board/BoardPage.jsx'
 import DashboardPage from './pages/dashboard/DashboardPage.jsx'
+import HubPage from './pages/hub/HubPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
@@ -19,11 +20,14 @@ function App() {
         {/* 로그인 없이 볼 수 있는 화면 */}
         <Route path="login" element={<LoginPage />} />
 
+        {/* 메인 3D 화면. 로그인 전에는 시연 화면이고 로그인 후에도 메인이다 */}
+        <Route index element={<HubPage />} />
+
         {/* 로그인해야 볼 수 있는 화면. 업무 화면은 여기 안에 추가한다 */}
         <Route element={<RequireAuth />}>
-          <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="forbidden" element={<ForbiddenPage />} />
+
 
           {/* 출고관리(C) */}
           <Route path="outbound">
