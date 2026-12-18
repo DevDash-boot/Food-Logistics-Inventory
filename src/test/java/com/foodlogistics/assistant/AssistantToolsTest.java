@@ -6,9 +6,13 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +34,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +60,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class AssistantToolsTest {
 
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
+
     @Autowired
     MockMvc mockMvc;
     @Autowired
@@ -65,6 +74,8 @@ class AssistantToolsTest {
     CustomerRepository customerRepository;
     @Autowired
     UserRepository userRepository;
+    @Autowired
+    ProductRepository productRepository;
 
     @MockitoSpyBean
     OllamaChatModel chatModel;
@@ -78,6 +89,8 @@ class AssistantToolsTest {
                 new Organization(null, OrganizationStatus.ACTIVE, "AI 조회 테스트 조직"));
         organizationId = organization.getId();
         Long customerId = customerRepository.save(Customer.create(organization, "AI001", "테스트 출고처", null)).getId();
+        Long productId = productRepository.save(Product.builder()
+                .organization(organization).sku("AI-SKU").name("AI 조회 테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         User user = userRepository.save(User.builder()
                 .loginId("ai-tool-tester")
                 .encodedPassword("test-hash")
@@ -92,8 +105,8 @@ class AssistantToolsTest {
         String date = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(7).atTime(9, 0)
                 .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
         String body = mockMvc.perform(post("/api/outbound-orders").contentType(MediaType.APPLICATION_JSON).content("""
-                        {"requestedDate":"%s","customerId":%d,"lines":[{"productId":1,"requestedQuantity":20}]}
-                        """.formatted(date, customerId)))
+                        {"requestedDate":"%s","customerId":%d,"lines":[{"productId":%d,"requestedQuantity":20}]}
+                        """.formatted(date, customerId, productId)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         orderId = ((Number) JsonPath.read(body, "$.data.id")).longValue();
@@ -109,11 +122,11 @@ class AssistantToolsTest {
 
         mockMvc.perform(get("/api/outbound-orders/" + orderId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(result.getId()))
-                .andExpect(jsonPath("$.data.status").value(result.getStatus().name()))
-                .andExpect(jsonPath("$.data.customerName").value(result.getCustomerName()))
+                .andExpect(jsonPath("$.data.id").value(result.id()))
+                .andExpect(jsonPath("$.data.status").value(result.status().name()))
+                .andExpect(jsonPath("$.data.customerName").value(result.customerName()))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity")
-                        .value(result.getLines().get(0).getRequestedQuantity()));
+                        .value(result.lines().get(0).requestedQuantity()));
     }
 
     @Test

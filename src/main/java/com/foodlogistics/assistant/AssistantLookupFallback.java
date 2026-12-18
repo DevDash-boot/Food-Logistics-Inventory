@@ -65,16 +65,16 @@ final class AssistantLookupFallback {
         if (!(result instanceof OutboundOrderRes.OrderDto order)) {
             return String.valueOf(result);
         }
-        String quantities = order.getLines().stream()
-                .map(line -> String.valueOf(line.getRequestedQuantity()))
+        String quantities = order.lines().stream()
+                .map(line -> String.valueOf(line.requestedQuantity()))
                 .collect(Collectors.joining(", "));
         return """
                 %d번 출고 요청입니다.
                 - 상태: %s
                 - 출고처: %s
                 - 요청일: %s
-                - 요청 수량: %s""".formatted(order.getId(), order.getStatus(), order.getCustomerName(),
-                order.getRequestedDate() == null ? "-" : order.getRequestedDate().format(DATE_FORMAT),
+                - 요청 수량: %s""".formatted(order.id(), order.status(), order.customerName(),
+                order.requestedDate() == null ? "-" : order.requestedDate().format(DATE_FORMAT),
                 quantities.isEmpty() ? "-" : quantities);
     }
 }
