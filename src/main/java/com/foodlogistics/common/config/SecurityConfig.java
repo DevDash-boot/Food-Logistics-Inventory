@@ -132,6 +132,8 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/picking-tasks/productivity/daily")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/picking-tasks/stalled", "/api/picking-tasks/slow")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/picking-tasks/short-reasons")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/picking-tasks/*/assignee")

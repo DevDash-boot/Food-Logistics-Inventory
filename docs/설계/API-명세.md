@@ -193,6 +193,7 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | POST | `/api/picking-tasks/**` (시작·완료) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/productivity` (작업자 생산성) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/productivity/daily` (생산성 일자별 추이) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/picking-tasks/stalled`, `/api/picking-tasks/slow` (소요 시간 이상 감지) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/short-reasons` (부족 사유 통계) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/picking-tasks/{id}/assignee` (담당자 변경) | `ORG_ADMIN` | 적용 |
 | POST | `/api/lot-recalls/**` (LOT 리콜 등록·해제) | `ORG_ADMIN` | 적용 |
@@ -571,6 +572,8 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9). 우선순위 높은 순(상→중→하), 납기(`requestedDate`) 빠른 순, 작업 번호순으로 고정되고 `sort`는 순서에 영향이 없다 |
 | GET | `/api/picking-tasks/productivity?from=&to=` | 작업자별 피킹 생산성(#9). 완료일 기준 기간(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `assigneeId`, `assigneeName`, `completedCount`, `averageSeconds`(시작→완료 평균 초), `shortRate`(부족 라인/전체 라인, 0.0~1.0). `from`이 `to`보다 늦으면 400 |
 | GET | `/api/picking-tasks/productivity/daily?from=&to=&assigneeId=` | 생산성 일자별 추이(#9). `from`·`to`(`yyyy-MM-dd`)는 필수이고 둘 다 포함, 최대 92일. `assigneeId`는 선택(특정 작업자만). 응답 `[{ date, completedCount, averageSeconds, shortRate }]`를 날짜 오름차순으로 주며 작업이 없는 날은 0으로 채운다. 기간 누락·역전·92일 초과는 400 `VALIDATION_FAILED` |
+| GET | `/api/picking-tasks/stalled?minutes=60` | 오래 방치된 진행 중 작업(#9). 시작한 지 `minutes`분(기본 60, 1 이상)이 넘은 `IN_PROGRESS` 작업을 오래된 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, startedAt, elapsedMinutes }]`. 담당자 재배정(`PATCH .../assignee`)과 이어 쓴다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |
+| GET | `/api/picking-tasks/slow?from=&to=&factor=2.0` | 평균보다 오래 걸려 완료한 작업(#9). 완료일 기준 기간(`yyyy-MM-dd`, 필수, 최대 92일)의 조직 전체 평균 소요 시간의 `factor`배(기본 2.0, 1.0 초과)를 넘긴 작업을 소요 시간이 긴 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, completedAt, durationSeconds, averageSeconds }]`. 기간 누락·역전·92일 초과·`factor` 1.0 이하는 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/short-reasons?from=&to=` | 부족 사유별 통계(#9). 완료된 작업의 부족 라인만 집계하고 기간은 완료일 기준(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `[{ reason, lineCount, shortQuantity }]`, 건수 많은 순(같으면 사유순). 사유는 입력 그대로 묶는다. `from`이 `to`보다 늦으면 400 `VALIDATION_FAILED` |
 | POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9) |
 | POST | `/api/picking-tasks/{id}/complete` | 피킹 완료(`IN_PROGRESS`만, 라인별 `quantity`, 부족하면 `shortReason` 필수, #9) |

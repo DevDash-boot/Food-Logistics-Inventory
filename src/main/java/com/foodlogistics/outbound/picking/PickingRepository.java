@@ -21,7 +21,7 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
     record ProductivityRow(Long assigneeId, String assigneeName, LocalDateTime startedAt,
                            LocalDateTime completedAt, long lineCount, long shortLineCount) {}
 
-    // 완료된 작업(작업자·시작·완료 시각이 모두 있는 것)을 완료 시각 기간으로 조회
+    // 완료된 작업을 완료 시각 기간으로 조회
     @Query("""
             select new com.foodlogistics.outbound.picking.PickingRepository$ProductivityRow(
                 pt.assignee.id, pt.assignee.name, pt.startedAt, pt.completedAt,
@@ -59,10 +59,44 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                              @Param("outboundOrderId") Long outboundOrderId,
                              Pageable pageable);
 
+    // 소요 시간 비교용
+    record DurationRow(Long taskId, Long outboundOrderId, Long assigneeId, String assigneeName,
+                       LocalDateTime startedAt, LocalDateTime completedAt) {}
+
+    // 완료된 작업을 완료 시각 기간으로 조회
+    @Query("""
+            select new com.foodlogistics.outbound.picking.PickingRepository$DurationRow(
+                pt.id, pt.outboundOrder.id, pt.assignee.id, pt.assignee.name, pt.startedAt, pt.completedAt)
+            from PickingTask pt
+            where pt.outboundOrder.organization.id = :organizationId
+            and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+            and pt.assignee is not null
+            and pt.startedAt is not null
+            and pt.completedAt is not null
+            and pt.completedAt >= :from
+            and pt.completedAt < :toExclusive
+            """)
+    List<DurationRow> findDurationRows(@Param("organizationId") Long organizationId,
+                                       @Param("from") LocalDateTime from,
+                                       @Param("toExclusive") LocalDateTime toExclusive);
+
+    // 오래 방치된 진행 중 작업
+    @Query("""
+            select pt from PickingTask pt
+            join fetch pt.assignee
+            where pt.outboundOrder.organization.id = :organizationId
+            and pt.status = com.foodlogistics.outbound.picking.PickingStatus.IN_PROGRESS
+            and pt.startedAt is not null
+            and pt.startedAt < :startedBefore
+            order by pt.startedAt asc, pt.id asc
+            """)
+    List<PickingTask> findStalled(@Param("organizationId") Long organizationId,
+                                  @Param("startedBefore") LocalDateTime startedBefore);
+
     // 부족 사유 집계용 한 줄
     record ShortReasonRow(String reason, long lineCount, long shortQuantity) {}
 
-    // 부족 사유별 집계 (완료된 작업의 부족 라인, 완료 시각 기간)
+    // 부족 사유별 집계
     @Query("""
             select new com.foodlogistics.outbound.picking.PickingRepository$ShortReasonRow(
                 l.shortReason, count(l), sum(l.allocation.quantity - l.quantity))

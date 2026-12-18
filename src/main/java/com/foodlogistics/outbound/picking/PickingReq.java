@@ -8,7 +8,7 @@ import java.util.List;
 
 public class PickingReq {
 
-    // 피킹 완료 요청 (수량 범위와 부족 사유 검사는 PickingLine.pick)
+    // 피킹 완료 요청
     public record CompleteDto(@NotEmpty List<@NotNull @Valid LineDto> lines) {
     }
 

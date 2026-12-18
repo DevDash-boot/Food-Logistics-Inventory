@@ -43,7 +43,7 @@ public class PickingService {
     // 일자별 추이로 한 번에 조회할 수 있는 최대 일수
     private static final int MAX_DAILY_DAYS = 92;
 
-    // 할당 결과로 피킹 작업 생성 (할당 1건당 라인 1건)
+    // 할당 결과로 피킹 작업 생성
     @Transactional
     public void createTask(OutboundOrder outboundOrder, List<Allocation> allocations) {
         PickingTask pickingTask = PickingTask.create(outboundOrder);
@@ -51,7 +51,7 @@ public class PickingService {
         pickingRepository.save(pickingTask);
     }
 
-    // 할당 해제 전에 시작하지 않은 피킹 작업 삭제 (시작했으면 거부)
+    // 할당 해제 전에 시작하지 않은 피킹 작업 삭제
     @Transactional
     public void removeNotStarted(OutboundOrder outboundOrder) {
         pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(task -> {
@@ -62,20 +62,20 @@ public class PickingService {
         });
     }
 
-    // 확정할 수 없게 된 검수 중 요청의 해제: 피킹을 마친 작업을 삭제한다 (재할당하면 새 작업이 생긴다)
+    // 확정할 수 없게 된 검수 중 요청의 해제
     @Transactional
     public void removeCompleted(OutboundOrder outboundOrder) {
         pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(pickingRepository::delete);
     }
 
-    // 출고 요청의 피킹 라인 (할당 해제 가능 여부 판단용)
+    // 출고 요청의 피킹 라인
     public List<PickingLine> getLines(OutboundOrder outboundOrder) {
         return pickingRepository.findByOutboundOrderId(outboundOrder.getId())
                 .map(task -> List.copyOf(task.getLines()))
                 .orElse(List.of());
     }
 
-    // 응답 변환: 위치 코드를 한 번에 조회하고, 위치 코드순으로 정렬한 라인으로 응답을 만든다 (search/start/complete 공용)
+    // 응답 변환
     private PickingRes.PickingTaskDto toDto(Long organizationId, PickingTask pickingTask) {
         Set<Long> balanceIds = pickingTask.getLines().stream()
                 .map(pickingLine -> pickingLine.getAllocation().getInventoryBalanceId())
@@ -143,7 +143,7 @@ public class PickingService {
         return toDto(organizationId, pickingTask);
     }
 
-    // 작업자별 피킹 생산성 (완료 시각 기준 기간, from·to 모두 포함. 둘 다 선택)
+    // 작업자별 피킹 생산성
     public List<PickingRes.ProductivityDto> productivity(Long organizationId, LocalDate from, LocalDate to) {
         if (from != null && to != null && from.isAfter(to)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일은 종료일보다 늦을 수 없습니다.");
@@ -168,7 +168,7 @@ public class PickingService {
                 .toList();
     }
 
-    // 생산성 일자별 추이 (완료일 기준 기간, from·to 모두 포함하고 필수. 작업이 없는 날도 0으로 채운다)
+    // 생산성 일자별 추이
     public List<PickingRes.DailyProductivityDto> dailyProductivity(Long organizationId, LocalDate from, LocalDate to,
                                                                    Long assigneeId) {
         if (from == null || to == null) {
@@ -201,6 +201,52 @@ public class PickingService {
                     lineCount == 0 ? 0.0 : (double) shortCount / lineCount));
         }
         return result;
+    }
+
+    // 오래 방치된 진행 중 작업
+    public List<PickingRes.StalledTaskDto> stalledTasks(Long organizationId, int minutes) {
+        if (minutes < 1) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "방치 기준은 1분 이상이어야 합니다.");
+        }
+        LocalDateTime now = LocalDateTime.now(outboundClock);
+        return pickingRepository.findStalled(organizationId, now.minusMinutes(minutes)).stream()
+                .map(task -> new PickingRes.StalledTaskDto(task.getId(), task.getOutboundOrder().getId(),
+                        task.getAssignee().getId(), task.getAssignee().getName(), task.getStartedAt(),
+                        Duration.between(task.getStartedAt(), now).toMinutes()))
+                .toList();
+    }
+
+    // 평균 소요 시간의 factor배보다 오래 걸려 완료한 작업
+    public List<PickingRes.SlowTaskDto> slowTasks(Long organizationId, LocalDate from, LocalDate to, double factor) {
+        if (from == null || to == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일과 종료일은 필수입니다.");
+        }
+        if (from.isAfter(to)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일은 종료일보다 늦을 수 없습니다.");
+        }
+        if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_DAILY_DAYS) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 기간은 " + MAX_DAILY_DAYS + "일 이하여야 합니다.");
+        }
+        if (!(factor > 1.0)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "지연 배수는 1.0보다 커야 합니다.");
+        }
+        List<PickingRepository.DurationRow> rows = pickingRepository
+                .findDurationRows(organizationId, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        long averageSeconds = Math.round(rows.stream()
+                .mapToLong(row -> Duration.between(row.startedAt(), row.completedAt()).getSeconds())
+                .average().orElse(0));
+        return rows.stream()
+                .filter(row -> Duration.between(row.startedAt(), row.completedAt()).getSeconds() > averageSeconds * factor)
+                .sorted(Comparator.comparingLong(
+                        (PickingRepository.DurationRow row) -> Duration.between(row.startedAt(), row.completedAt()).getSeconds())
+                        .reversed().thenComparing(PickingRepository.DurationRow::taskId))
+                .map(row -> new PickingRes.SlowTaskDto(row.taskId(), row.outboundOrderId(), row.assigneeId(),
+                        row.assigneeName(), row.completedAt(),
+                        Duration.between(row.startedAt(), row.completedAt()).getSeconds(), averageSeconds))
+                .toList();
     }
 
     // 부족 사유별 통계
