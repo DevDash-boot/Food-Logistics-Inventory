@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
@@ -66,10 +67,10 @@ public class OutboundOrder {
 
     // 출고 라인 추가
     // 같은 상품은 한 라인으로만 요청한다(중복이면 거부)
-    public void addLine(Long productId, int requestedQuantity) {
+    public void addLine(Product product, int requestedQuantity) {
         validateModifiable();
-        OutboundLine line = new OutboundLine(this, productId, requestedQuantity);
-        boolean duplicated = lines.stream().anyMatch(existing -> existing.getProductId().equals(productId));
+        OutboundLine line = new OutboundLine(this, product, requestedQuantity);
+        boolean duplicated = lines.stream().anyMatch(existing -> existing.getProductId().equals(product.getId()));
         if (duplicated) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "같은 상품은 한 라인으로 요청해야 합니다.");
         }

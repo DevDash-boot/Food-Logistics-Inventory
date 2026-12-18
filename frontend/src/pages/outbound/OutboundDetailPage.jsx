@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import * as api from '../../api/outbound.js'
+import { STATUS_LABELS, formatDateTime } from './status.js'
+import './outbound.css'
+
+const STEPS = ['요청', '할당', '피킹', '검수', '출고']
+// 상태별 현재 단계 번호
+const STEP_OF = {
+  REQUESTED: 0,
+  WAITING_STOCK: 1,
+  ALLOCATED: 2,
+  PICKING: 2,
+  INSPECTING: 3,
+  SHIPPED: 4,
+  CANCELLED: -1,
+}
+
+async function load(id) {
+  const [order, allocations, task, products] = await Promise.all([
+    api.fetchOrder(id),
+    api.fetchAllocations(id),
+    api.fetchPickingTask(id),
+    api.fetchProducts(),
+  ])
+  return { order, allocations, task, products }
+}
+
+function OutboundDetailPage() {
+  const { id } = useParams()
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [reason, setReason] = useState('')
+  // 피킹 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
+  const [picks, setPicks] = useState({})
+
+  const reload = useCallback(async () => setData(await load(id)), [id])
+
+  useEffect(() => {
+    let ignore = false
+    load(id)
+      .then((loaded) => !ignore && setData(loaded))
+      .catch((e) => !ignore && setError(e.message))
+    return () => {
+      ignore = true
+    }
+  }, [id])
+
+  // 상태를 바꾸는 요청은 모두 여기를 거치고, 끝나면 서버 상태를 다시 읽는다.
+  async function run(action, confirmMessage) {
+    if (confirmMessage && !window.confirm(confirmMessage)) {
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      setReason('')
+    } catch (e) {
+      setError(e.errors?.[0]?.message ?? e.message)
+    }
+    try {
+      await reload()
+    } catch (e) {
+      setError(e.message)
+    }
+    setBusy(false)
+  }
+
+  if (!data) {
+    return error ? (
+      <p className="form-error" role="alert">
+        {error}
+      </p>
+    ) : (
+      <p className="ob-muted">불러오는 중...</p>
+    )
+  }
+
+  const { order, allocations, task, products } = data
+  const { status } = order
+  const step = STEP_OF[status]
+  const productName = (productId) =>
+    products.find((product) => product.id === productId)?.name ?? `상품 ${productId}`
+  const activeAllocations = allocations.filter((a) => a.status !== 'RELEASED')
+  const hasAllocated = allocations.some((a) => a.status === 'ALLOCATED')
+  const beforeAllocation = status === 'REQUESTED' || status === 'WAITING_STOCK'
+
+  const pickOf = (line) => picks[line.id] ?? { quantity: String(line.allocatedQuantity), shortReason: '' }
+  const setPick = (line, patch) => setPicks({ ...picks, [line.id]: { ...pickOf(line), ...patch } })
+
+  function completePicking() {
+    return run(async () => {
+      await api.completePicking(
+        task.id,
+        task.lines.map((line) => {
+          const pick = pickOf(line)
+          return {
+            pickingLineId: line.id,
+            quantity: pick.quantity === '' ? null : Number(pick.quantity),
+            shortReason: pick.shortReason.trim() || null,
+          }
+        }),
+      )
+      setPicks({})
+    })
+  }
+
+  const button = (label, onClick, kind = '') => (
+    <button type="button" className={`ob-btn ${kind}`} disabled={busy} onClick={onClick}>
+      {label}
+    </button>
+  )
+
+  return (
+    <>
+      <div className="ob-head">
+        <div>
+          <h1>
+            #{order.id} {order.customerName} <span className="ob-badge">{STATUS_LABELS[status]}</span>
+          </h1>
+          <p className="ob-muted">출고일 {formatDateTime(order.requestedDate)}</p>
+        </div>
+        <Link to="/outbound" className="ob-btn">
+          목록
+        </Link>
+      </div>
+
+      {status !== 'CANCELLED' && (
+        <ol className="ob-steps">
+          {STEPS.map((label, index) => (
+            <li
+              key={label}
+              className={index < step ? 'done' : index === step ? 'current' : ''}
+              aria-current={index === step ? 'step' : undefined}
+            >
+              {label}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <section className="ob-section">
+        <h2>요청 상품</h2>
+        <div className="ob-table-wrap">
+          <table className="ob-table">
+            <thead>
+              <tr>
+                <th>상품</th>
+                <th className="ob-num">요청 수량</th>
+                {beforeAllocation && <th className="ob-num">가용 수량</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {order.lines.map((line) => (
+                <tr key={line.id}>
+                  <td>{productName(line.productId)}</td>
+                  <td className="ob-num">{line.requestedQuantity}</td>
+                  {beforeAllocation && <td className="ob-num">{line.availableQuantity ?? '-'}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {activeAllocations.length > 0 && (
+        <section className="ob-section">
+          <h2>FEFO 할당 결과</h2>
+          <div className="ob-table-wrap">
+            <table className="ob-table">
+              <thead>
+                <tr>
+                  <th>상품</th>
+                  <th>LOT</th>
+                  <th className="ob-num">할당 수량</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeAllocations.map((allocation) => (
+                  <tr key={allocation.id}>
+                    <td>
+                      {productName(order.lines.find((line) => line.id === allocation.outboundLineId)?.productId)}
+                    </td>
+                    <td>LOT {allocation.inventoryLotId}</td>
+                    <td className="ob-num">{allocation.quantity}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {task && task.pickingStatus !== 'PENDING' && (
+        <section className="ob-section">
+          <h2>피킹</h2>
+          <div className="ob-table-wrap">
+            <table className="ob-table ob-table-cards">
+              <thead>
+                <tr>
+                  <th>LOT</th>
+                  <th className="ob-num">할당 수량</th>
+                  <th>피킹 수량</th>
+                  <th>부족 사유</th>
+                </tr>
+              </thead>
+              <tbody>
+                {task.lines.map((line) => (
+                  <tr key={line.id}>
+                    <td data-label="LOT">LOT {line.inventoryLotId}</td>
+                    <td className="ob-num" data-label="할당 수량">{line.allocatedQuantity}</td>
+                    {status === 'PICKING' ? (
+                      <>
+                        <td data-label="피킹 수량">
+                          <input
+                            className="ob-input"
+                            type="number"
+                            min="0"
+                            max={line.allocatedQuantity}
+                            aria-label={`LOT ${line.inventoryLotId} 피킹 수량`}
+                            value={pickOf(line).quantity}
+                            onChange={(e) => setPick(line, { quantity: e.target.value })}
+                          />
+                        </td>
+                        <td data-label="부족 사유">
+                          <input
+                            className="ob-input"
+                            placeholder="덜 담았을 때만"
+                            aria-label={`LOT ${line.inventoryLotId} 부족 사유`}
+                            value={pickOf(line).shortReason}
+                            onChange={(e) => setPick(line, { shortReason: e.target.value })}
+                          />
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td data-label="피킹 수량">{line.quantity ?? '-'}</td>
+                        <td data-label="부족 사유">{line.shortReason ?? ''}</td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {error && (
+        <p className="form-error ob-section" role="alert">
+          {error}
+        </p>
+      )}
+
+      {beforeAllocation && (
+        <div className="ob-actions">
+          {button('요청 취소', () => run(() => api.cancelOrder(id), '이 출고 요청을 취소할까요?'), 'ob-btn-danger')}
+          {hasAllocated
+            ? button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))
+            : button('FEFO 할당', () => run(() => api.allocateOrder(id)), 'ob-btn-primary')}
+        </div>
+      )}
+
+      {status === 'ALLOCATED' && task && (
+        <div className="ob-actions">
+          {button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))}
+          {button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
+        </div>
+      )}
+
+      {status === 'PICKING' && task && (
+        <div className="ob-actions">
+          {task.pickingStatus === 'PENDING'
+            ? button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')
+            : button('피킹 완료', completePicking, 'ob-btn-primary')}
+        </div>
+      )}
+
+      {status === 'INSPECTING' && (
+        <div className="ob-actions">
+          <input
+            className="ob-input"
+            placeholder="불합격 사유"
+            aria-label="불합격 사유"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
+          {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
+          {button(
+            '출고 확정',
+            () => run(() => api.confirmOrder(id), '출고를 확정할까요? 확정하면 되돌릴 수 없습니다.'),
+            'ob-btn-primary',
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+export default OutboundDetailPage

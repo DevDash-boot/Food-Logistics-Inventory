@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.shipment;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -55,13 +58,16 @@ class ShipmentServiceTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";
     private static final String TASK = "/api/picking-tasks/{id}";
-    private static final long PRODUCT = 1L;
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.now().plusDays(7);
 
     // 이 테스트는 도메인 API 동작을 검증한다.
     // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
     @MockitoBean
     private SubscriptionAccessService subscriptionAccessService;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Product product;
 
     @Autowired
     MockMvc mockMvc;
@@ -92,6 +98,8 @@ class ShipmentServiceTest {
         allocationStock.reset();
         shipmentStock.reset();
         organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "출고 확정 조직"));
+        product = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
         customer = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null));
         orderId = newOrder(REQUESTED_AT);
         userId = userRepository.save(User.builder()
@@ -305,7 +313,7 @@ class ShipmentServiceTest {
 
     private Long newOrder(LocalDateTime requestedAt) {
         OutboundOrder order = OutboundOrder.create(organization, customer, requestedAt);
-        order.addLine(PRODUCT, 10);
+        order.addLine(product, 10);
         return outboundOrderRepository.save(order).getId();
     }
 
@@ -323,8 +331,8 @@ class ShipmentServiceTest {
     }
 
     private void addLots() {
-        allocationStock.addLot(1, 1, PRODUCT, LocalDate.now().plusDays(100), 6);
-        allocationStock.addLot(2, 2, PRODUCT, LocalDate.now().plusDays(200), 4);
+        allocationStock.addLot(1, 1, product.getId(), LocalDate.now().plusDays(100), 6);
+        allocationStock.addLot(2, 2, product.getId(), LocalDate.now().plusDays(200), 4);
     }
 
     private void pickAll(int first, int second, String shortReason) throws Exception {

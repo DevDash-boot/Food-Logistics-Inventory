@@ -1,0 +1,436 @@
+/* 출고 화면 스타일. 색·간격은 index.css의 변수만 쓴다. */
+.ob-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.ob-head h1 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.5rem;
+}
+
+.ob-head p {
+  margin: 0;
+}
+
+/* 한 줄일 때는 제목 영역이 남는 폭을 가져가고, 버튼이 다음 줄로 내려가면 바로 전체 폭이 된다 */
+.ob-head > div:has(+ .ob-btn-primary) {
+  flex: 999 1 auto;
+}
+
+.ob-head > .ob-btn-primary {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.ob-muted {
+  color: var(--color-muted);
+}
+
+.ob-btn {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ob-btn-primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.ob-btn-danger {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.ob-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ob-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.ob-chip {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ob-chip[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.ob-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.ob-filter label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ob-input,
+.ob-filter input {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.ob-table-wrap {
+  /* 줄이 커질 때 잘리거나 스크롤바가 생기지 않을 여백 */
+  padding: var(--space-1);
+  margin: 0 calc(-1 * var(--space-1));
+  overflow-x: auto;
+}
+
+.ob-row-link {
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    transform 150ms;
+}
+
+/* 줄 전체가 눌리므로 번호 링크는 일반 글자처럼 보이게 한다 */
+.ob-row-link td a {
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .ob-row-link:hover {
+    background: var(--color-surface);
+    transform: scale(1.005);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-row-link {
+    transition: none;
+  }
+
+  .ob-row-link:hover {
+    transform: none;
+  }
+}
+
+.ob-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-table th,
+.ob-table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ob-table th {
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.ob-table .ob-num {
+  text-align: right;
+}
+
+.ob-badge {
+  padding: var(--space-1) var(--space-2);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 0.85em;
+}
+
+.ob-empty {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.ob-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.ob-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  /* 현재 단계 위에 뜨는 상자 아이콘 자리 */
+  padding: calc(var(--space-4) + var(--space-2) + var(--space-1)) 0 0;
+  list-style: none;
+}
+
+.ob-steps li {
+  position: relative;
+  flex: 1;
+  min-width: 56px;
+  padding-top: var(--space-2);
+  border-top: 3px solid var(--color-border);
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.ob-steps li.done {
+  border-top-color: var(--color-primary);
+  color: var(--color-text);
+}
+
+.ob-steps li.current {
+  border-top-color: var(--color-current);
+  color: var(--color-current);
+  font-weight: 600;
+}
+
+.ob-steps li.current::before {
+  content: '📦' / '';
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.ob-section {
+  margin-bottom: var(--space-4);
+}
+
+.ob-section h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.1rem;
+}
+
+.ob-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: 4px;
+  background: var(--color-surface);
+}
+
+.ob-actions .ob-input {
+  flex: 1 1 200px;
+}
+
+.ob-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 560px;
+}
+
+.ob-create {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.ob-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.ob-card h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.ob-card-num {
+  display: grid;
+  place-items: center;
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 0.8em;
+}
+
+.ob-card label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.ob-line {
+  flex-wrap: nowrap;
+}
+
+.ob-row.ob-line select.ob-input {
+  flex: 1 1 0;
+}
+
+.ob-row.ob-line input.ob-input {
+  flex: 0 1 96px;
+}
+
+.ob-line-remove {
+  flex-shrink: 0;
+  min-width: 40px;
+  padding: var(--space-2);
+}
+
+.ob-line-remove:hover:not(:disabled) {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.ob-btn-add {
+  border-style: dashed;
+  color: var(--color-primary);
+}
+
+.ob-btn-add:hover {
+  border-color: var(--color-primary);
+  background: var(--color-surface);
+}
+
+.ob-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ob-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ob-row select.ob-input {
+  flex: 1 1 200px;
+}
+
+.ob-row input.ob-input {
+  flex: 1 1 96px;
+}
+
+.ob-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* 앱 크기: 버튼·입력칸을 손가락에 맞게 키우고, data-label이 있는 표는 카드로 바꾼다 */
+@media (max-width: 640px) {
+  .ob-btn,
+  .ob-chip {
+    min-height: 40px;
+    box-sizing: border-box;
+    align-items: center;
+  }
+
+  a.ob-btn {
+    display: inline-flex;
+    justify-content: center;
+  }
+
+  .ob-input,
+  .ob-filter input {
+    font-size: 16px;
+  }
+
+  .ob-card {
+    padding: var(--space-3);
+  }
+
+  .ob-actions > * {
+    flex: 1 1 100%;
+  }
+
+  .ob-actions .ob-input {
+    flex-basis: 100%;
+  }
+
+  .ob-form fieldset,
+  fieldset.ob-field {
+    min-width: 0;
+  }
+
+  .ob-table-cards,
+  .ob-table-cards tbody {
+    display: block;
+  }
+
+  .ob-table-cards thead {
+    display: none;
+  }
+
+  .ob-table-cards tr {
+    display: block;
+    margin-bottom: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+  }
+
+  .ob-table-cards td,
+  .ob-table-cards td.ob-num {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 32px;
+    padding: var(--space-1) 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .ob-table-cards td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--color-muted);
+    text-align: left;
+  }
+
+  .ob-table-cards td .ob-input {
+    width: 60%;
+  }
+}

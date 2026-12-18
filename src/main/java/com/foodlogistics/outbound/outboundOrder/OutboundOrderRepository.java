@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Long> {
@@ -42,15 +44,37 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             and (:toExclusive is null or o.requestedDate < :toExclusive)
             """,
             countQuery = """
-            select count(o) from OutboundOrder o
-            where o.organization.id = :organizationId
-            and (:status is null or o.status = :status)
-            and (:from is null or o.requestedDate >= :from)
-            and (:toExclusive is null or o.requestedDate < :toExclusive)
-            """)
+                    select count(o) from OutboundOrder o
+                    where o.organization.id = :organizationId
+                    and (:status is null or o.status = :status)
+                    and (:from is null or o.requestedDate >= :from)
+                    and (:toExclusive is null or o.requestedDate < :toExclusive)
+                    """)
     Page<OutboundOrder> search(@Param("organizationId") Long organizationId,
                                @Param("status") OutboundStatus status,
                                @Param("from") LocalDateTime from,
                                @Param("toExclusive") LocalDateTime toExclusive,
                                Pageable pageable);
+
+    // 우리 조직의 상태별 건수
+    @Query("""
+            select new com.foodlogistics.outbound.outboundOrder.OutboundStatusCount(o.status, count(o))
+            from OutboundOrder o
+            where o.organization.id = :organizationId
+            group by o.status
+            """)
+    List<OutboundStatusCount> countByStatus(@Param("organizationId") Long organizationId);
+
+    // 오늘 출고 예정 건수
+    @Query("""
+            select count(o) from OutboundOrder o
+            where o.organization.id = :organizationId
+            and o.requestedDate >= :from
+            and o.requestedDate < :to
+            and o.status in :statuses
+            """)
+    long countScheduled(@Param("organizationId") Long organizationId,
+                        @Param("from") LocalDateTime from,
+                        @Param("to") LocalDateTime to,
+                        @Param("statuses") Collection<OutboundStatus> statuses);
 }

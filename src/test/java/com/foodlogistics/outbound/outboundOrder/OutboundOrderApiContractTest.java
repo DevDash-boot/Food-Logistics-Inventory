@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -53,6 +56,10 @@ class OutboundOrderApiContractTest {
     private SubscriptionAccessService subscriptionAccessService;
 
     @Autowired
+    ProductRepository productRepository;
+    private Long productId;
+
+    @Autowired
     MockMvc mockMvc;
 
     @Autowired
@@ -70,6 +77,8 @@ class OutboundOrderApiContractTest {
     @BeforeEach
     void login() {
         organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "계약 테스트 조직"));
+        productId = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
         TestSecurityContextHolder.setAuthentication(loginOf(organization));
     }
@@ -96,9 +105,9 @@ class OutboundOrderApiContractTest {
                 {
                   "requestedDate": %s,
                   %s
-                  "lines": [ { "productId": 1, "requestedQuantity": 20 } ]
+                  "lines": [ { "productId": %d, "requestedQuantity": 20 } ]
                 }
-                """.formatted(requestedDate, customerField);
+                """.formatted(requestedDate, customerField, productId);
     }
 
     private String createOrder() throws Exception {

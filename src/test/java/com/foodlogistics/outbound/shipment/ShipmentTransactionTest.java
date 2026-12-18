@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.shipment;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -57,7 +60,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ShipmentTransactionTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
-    private static final long PRODUCT = 30L;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Product product;
 
     @Autowired
     ShipmentService shipmentService;
@@ -99,6 +105,8 @@ class ShipmentTransactionTest {
         shipmentStock.reset();
         organization = organizationRepository.save(
                 new Organization(null, OrganizationStatus.ACTIVE, "출고 확정 트랜잭션 " + UUID.randomUUID()));
+        product = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
         customer = customerRepository.save(Customer.create(organization, "C001", "트랜잭션 출고처", null));
         userId = userRepository.save(User.builder()
                 .loginId("shipment-tx-" + organization.getId())
@@ -107,19 +115,19 @@ class ShipmentTransactionTest {
                 .organization(organization)
                 .build()).getId();
         OutboundOrder order = OutboundOrder.create(organization, customer, REQUESTED_AT);
-        order.addLine(PRODUCT, 10);
+        order.addLine(product, 10);
         orderId = outboundOrderRepository.save(order).getId();
-        allocationStock.addLot(1, 1, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(30), 6);
-        allocationStock.addLot(2, 2, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(60), 4);
+        allocationStock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 6);
+        allocationStock.addLot(2, 2, product.getId(), REQUESTED_AT.toLocalDate().plusDays(60), 4);
         shipmentStock.lot(1, LocalDate.of(2031, 1, 1), 1);
         shipmentStock.lot(2, LocalDate.of(2031, 1, 1), 1);
 
         allocationService.allocate(organization.getId(), userId, orderId);
         Long taskId = pickingRepository.findByOutboundOrderId(orderId).orElseThrow().getId();
-        List<PickingReq.LineDto> lines = pickingService.start(organization.getId(), userId, taskId).getLines()
+        List<PickingReq.LineDto> lines = pickingService.start(organization.getId(), userId, taskId).lines()
                 .stream()
                 .map((PickingRes.PickingLineDto line) ->
-                        new PickingReq.LineDto(line.getId(), line.getAllocatedQuantity(), null))
+                        new PickingReq.LineDto(line.id(), line.allocatedQuantity(), null))
                 .toList();
         pickingService.complete(organization.getId(), userId, taskId, new PickingReq.CompleteDto(lines));
         inspectionService.inspect(organization.getId(), userId, orderId,
@@ -139,6 +147,7 @@ class ShipmentTransactionTest {
                 auditLogRepository.searchByOrganization(organization.getId(), Pageable.unpaged()).getContent());
         userRepository.deleteById(userId);
         customerRepository.deleteById(customer.getId());
+        productRepository.deleteById(product.getId());
         organizationRepository.deleteById(organization.getId());
         allocationStock.reset();
         shipmentStock.reset();
