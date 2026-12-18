@@ -2,7 +2,7 @@ package com.foodlogistics.outbound.lotTrace;
 
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
-import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.picking.PickingLine;

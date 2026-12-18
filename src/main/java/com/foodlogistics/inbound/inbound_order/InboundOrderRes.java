@@ -1,6 +1,6 @@
 package com.foodlogistics.inbound.inbound_order;
 
-import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

@@ -5,7 +5,7 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
-import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.lotTrace.LotTraceRes;
 import com.foodlogistics.outbound.lotTrace.LotTraceService;

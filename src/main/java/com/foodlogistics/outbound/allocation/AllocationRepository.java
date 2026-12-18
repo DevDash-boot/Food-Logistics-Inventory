@@ -1,6 +1,6 @@
 package com.foodlogistics.outbound.allocation;
 
-import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.outbound.picking.PickingLine;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;

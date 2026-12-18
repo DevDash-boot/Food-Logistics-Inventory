@@ -150,6 +150,14 @@ public class ProductService {
             product.changeStatus(updateProduct.status());
         }
 
+        if (updateProduct.imminentDays() != null) {
+            product.changeImminentDays(updateProduct.imminentDays());
+        }
+
+        if (updateProduct.minShippableDays() != null) {
+            product.changeMinShippableDays(updateProduct.minShippableDays());
+        }
+
         return ProductResponse.UpdateProduct.from(product);
     }
 
