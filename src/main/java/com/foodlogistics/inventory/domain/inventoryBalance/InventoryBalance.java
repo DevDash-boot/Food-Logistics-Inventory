@@ -1,0 +1,86 @@
+package com.foodlogistics.inventory.domain.inventoryBalance;
+
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Getter
+@Entity
+@Table(
+        name = "inventory_balance_tb",
+        uniqueConstraints = {
+                @UniqueConstraint(
+                        name = "uk_inventory_balance_lot_location",
+                        columnNames = {
+                                "inventory_lot_id",
+                                "storage_location_id"
+                        }
+                )
+        }
+)
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+
+//특정 LOT가 특정 보관 위치에 어떤 상태로 몇 개 존재하는지 관리하는 엔티티.
+public class InventoryBalance {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "inventory_lot_id", nullable = false)
+    private InventoryLot inventoryLot; // 상품의 생산분 및 유통기한 식별
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "storage_location_id", nullable = false)
+    private StorageLocation storageLocation; // 실제 보관 위치 식별
+
+    @Column(name = "available_quantity", nullable = false)
+    private int availableQuantity; // 가용 재고 수량
+
+    @Column(name = "allocated_quantity", nullable = false)
+    private int allocatedQuantity; // 	출고를 위해 확보한 재고 수량
+
+    @Column(name = "quarantined_quantity", nullable = false)
+    private int quarantinedQuantity; // 품질 등의 이유로 격리한 수량
+
+    @Version // 낙관적 락
+    @Column(nullable = false)
+    private Long version; // 동시 수정 충돌 감지
+
+    @Builder
+    private InventoryBalance(
+            InventoryLot inventoryLot,
+            StorageLocation storageLocation
+    ) {
+        this.inventoryLot = inventoryLot;
+        this.storageLocation = storageLocation;
+    }
+
+    public void increaseAvailable(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+//        오버플로우 검사
+        this.availableQuantity = Math.addExact(this.availableQuantity, quantity);
+    }
+
+    public void decreaseAvailable(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        if (this.availableQuantity < quantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE);
+        }
+
+        this.availableQuantity -= quantity;
+    }
+}

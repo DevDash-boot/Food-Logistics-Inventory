@@ -1,0 +1,114 @@
+package com.foodlogistics.inventory.domain.inventoryBalance;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+public interface InventoryBalanceRepository extends JpaRepository<InventoryBalance, Long> {
+    Optional<InventoryBalance> findByInventoryLotIdAndStorageLocationId(
+            Long inventoryLotId,
+            Long storageLocationId
+    );
+
+    @Query(
+            value = """
+                SELECT b
+                FROM InventoryBalance b
+                JOIN FETCH b.inventoryLot l
+                JOIN FETCH l.product p
+                JOIN FETCH b.storageLocation s
+                JOIN FETCH s.warehouse w
+                WHERE p.organization.id = :organizationId
+                AND w.organization.id = :organizationId
+                AND (:quarantinedOnly = false OR b.quarantinedQuantity > 0)
+                AND (:expiredBefore IS NULL OR (
+                    l.expirationDate < :expiredBefore
+                    AND (b.availableQuantity > 0
+                         OR b.allocatedQuantity > 0
+                         OR b.quarantinedQuantity > 0)
+                ))
+                """,
+            countQuery = """
+                SELECT COUNT(b)
+                FROM InventoryBalance b
+                JOIN b.inventoryLot l
+                JOIN l.product p
+                JOIN b.storageLocation s
+                JOIN s.warehouse w
+                WHERE p.organization.id = :organizationId
+                AND w.organization.id = :organizationId
+                AND (:quarantinedOnly = false OR b.quarantinedQuantity > 0)
+                AND (:expiredBefore IS NULL OR (
+                    l.expirationDate < :expiredBefore
+                    AND (b.availableQuantity > 0
+                         OR b.allocatedQuantity > 0
+                         OR b.quarantinedQuantity > 0)
+                ))
+                """)
+    Page<InventoryBalance> findByOrganizationId(
+            @Param("organizationId") Long organizationId,
+            @Param("quarantinedOnly") boolean quarantinedOnly,
+            @Param("expiredBefore") LocalDate expiredBefore,
+            Pageable pageable
+    );
+
+    @Query("""
+            SELECT b
+            FROM InventoryBalance b
+            JOIN FETCH b.storageLocation s
+            JOIN FETCH s.warehouse w
+            WHERE b.inventoryLot.id = :inventoryLotId
+            AND b.inventoryLot.product.organization.id = :organizationId
+            AND w.organization.id = :organizationId
+            ORDER BY w.code ASC, s.code ASC
+            """)
+    List<InventoryBalance>  findAllByLotIdAndOrganizationId(
+            @Param("inventoryLotId") Long inventoryLotId,
+            @Param("organizationId") Long organizationId
+    );
+
+    @Query(
+            value = """
+                SELECT b
+                FROM InventoryBalance b
+                JOIN FETCH b.inventoryLot l
+                JOIN FETCH l.product p
+                JOIN FETCH b.storageLocation s
+                JOIN FETCH s.warehouse w
+                WHERE p.organization.id = :organizationId
+                AND w.organization.id = :organizationId
+                AND l.expirationDate >= :today
+                AND l.expirationDate <= timestampadd(day, p.imminentDays, :today)
+                AND (b.availableQuantity > 0
+                     OR b.allocatedQuantity > 0
+                     OR b.quarantinedQuantity > 0)
+                ORDER BY l.expirationDate ASC, b.id ASC
+                """,
+            countQuery = """
+                SELECT COUNT(b)
+                FROM InventoryBalance b
+                JOIN b.inventoryLot l
+                JOIN l.product p
+                JOIN b.storageLocation s
+                JOIN s.warehouse w
+                WHERE p.organization.id = :organizationId
+                AND w.organization.id = :organizationId
+                AND l.expirationDate >= :today
+                AND l.expirationDate <= timestampadd(day, p.imminentDays, :today)
+                AND (b.availableQuantity > 0
+                     OR b.allocatedQuantity > 0
+                     OR b.quarantinedQuantity > 0)
+                """
+    )
+    Page<InventoryBalance> findExpiringInventory(
+            @Param("organizationId") Long organizationId,
+            @Param("today") LocalDate today,
+            Pageable pageable
+    );
+}

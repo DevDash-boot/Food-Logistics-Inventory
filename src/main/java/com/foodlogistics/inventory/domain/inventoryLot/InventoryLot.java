@@ -1,4 +1,4 @@
-package com.foodlogistics.inventory.domain;
+package com.foodlogistics.inventory.domain.inventoryLot;
 
 
 import com.foodlogistics.inventory.domain.product.Product;
