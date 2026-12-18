@@ -9,6 +9,9 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.outbound.picking.PickingRepository;
+import com.foodlogistics.outbound.picking.PickingStatus;
+import com.foodlogistics.outbound.picking.PickingTask;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +63,8 @@ class OutboundOrderSummaryApiTest {
     CustomerRepository customerRepository;
     @Autowired
     OutboundOrderRepository outboundOrderRepository;
+    @Autowired
+    PickingRepository pickingRepository;
 
     private Organization organization;
     private Customer customer;
@@ -109,6 +114,84 @@ class OutboundOrderSummaryApiTest {
         for (OutboundStatus status : OutboundStatus.values()) {
             result.andExpect(jsonPath("$.data.statusCounts." + status).value(0));
         }
+    }
+
+    // ---------- 긴급 대기 건수 ----------
+
+    @Test
+    void 긴급_대기_건수는_출고_완료와_취소를_뺀_상_우선순위_요청이다() throws Exception {
+        order(OutboundStatus.REQUESTED, OutboundPriority.HIGH, TODAY);
+        order(OutboundStatus.WAITING_STOCK, OutboundPriority.HIGH, TODAY);
+        order(OutboundStatus.PICKING, OutboundPriority.HIGH, TODAY);
+        order(OutboundStatus.SHIPPED, OutboundPriority.HIGH, TODAY);
+        order(OutboundStatus.CANCELLED, OutboundPriority.HIGH, TODAY);
+        // 중·하 우선순위는 세지 않는다
+        order(OutboundStatus.REQUESTED, OutboundPriority.NORMAL, TODAY);
+        order(OutboundStatus.REQUESTED, OutboundPriority.LOW, TODAY);
+
+        summary().andExpect(jsonPath("$.data.urgentPending").value(3));
+    }
+
+    @Test
+    void 긴급_대기_건수는_출고일과_상관없이_센다() throws Exception {
+        order(OutboundStatus.REQUESTED, OutboundPriority.HIGH, TODAY.minusDays(5));
+        order(OutboundStatus.ALLOCATED, OutboundPriority.HIGH, TODAY.plusDays(10));
+
+        summary()
+                .andExpect(jsonPath("$.data.urgentPending").value(2))
+                // 오늘 출고 예정에는 들어가지 않는다
+                .andExpect(jsonPath("$.data.todayScheduled").value(0));
+    }
+
+    @Test
+    void 다른_조직의_긴급_요청은_세지_않는다() throws Exception {
+        Organization other = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
+        Customer otherCustomer = customerRepository.save(Customer.create(other, "C001", "다른 출고처", null));
+        order(other, otherCustomer, OutboundStatus.REQUESTED, OutboundPriority.HIGH, TODAY);
+        order(OutboundStatus.REQUESTED, OutboundPriority.HIGH, TODAY);
+
+        summary().andExpect(jsonPath("$.data.urgentPending").value(1));
+    }
+
+    // ---------- 오늘 완료한 피킹 ----------
+
+    @Test
+    void 오늘_완료한_피킹만_센다_0시는_포함하고_어제와_내일_0시는_제외한다() throws Exception {
+        pickingTask(order(OutboundStatus.INSPECTING, TODAY), PickingStatus.COMPLETED, TODAY.minusSeconds(1));
+        pickingTask(order(OutboundStatus.INSPECTING, TODAY), PickingStatus.COMPLETED, TODAY);
+        pickingTask(order(OutboundStatus.INSPECTING, TODAY), PickingStatus.COMPLETED, TODAY.plusDays(1).minusSeconds(1));
+        pickingTask(order(OutboundStatus.INSPECTING, TODAY), PickingStatus.COMPLETED, TODAY.plusDays(1));
+
+        summary().andExpect(jsonPath("$.data.todayPickingCompleted").value(2));
+    }
+
+    @Test
+    void 완료하지_않았거나_시각이_없는_피킹은_세지_않는다() throws Exception {
+        pickingTask(order(OutboundStatus.ALLOCATED, TODAY), PickingStatus.PENDING, null);
+        pickingTask(order(OutboundStatus.PICKING, TODAY), PickingStatus.IN_PROGRESS, null);
+        // 시각 기록 전에 완료된 기존 작업
+        pickingTask(order(OutboundStatus.INSPECTING, TODAY), PickingStatus.COMPLETED, null);
+        pickingTask(order(OutboundStatus.INSPECTING, TODAY), PickingStatus.COMPLETED, TODAY.plusHours(9));
+
+        summary().andExpect(jsonPath("$.data.todayPickingCompleted").value(1));
+    }
+
+    @Test
+    void 다른_조직의_피킹은_세지_않는다() throws Exception {
+        Organization other = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
+        Customer otherCustomer = customerRepository.save(Customer.create(other, "C001", "다른 출고처", null));
+        pickingTask(order(other, otherCustomer, OutboundStatus.INSPECTING, OutboundPriority.NORMAL, TODAY),
+                PickingStatus.COMPLETED, TODAY.plusHours(9));
+        pickingTask(order(OutboundStatus.INSPECTING, TODAY), PickingStatus.COMPLETED, TODAY.plusHours(9));
+
+        summary().andExpect(jsonPath("$.data.todayPickingCompleted").value(1));
+    }
+
+    @Test
+    void 요청이_없으면_긴급_대기와_오늘_완료_피킹도_0이다() throws Exception {
+        summary()
+                .andExpect(jsonPath("$.data.urgentPending").value(0))
+                .andExpect(jsonPath("$.data.todayPickingCompleted").value(0));
     }
 
     // ---------- 오늘 출고 예정 ----------
@@ -167,11 +250,29 @@ class OutboundOrderSummaryApiTest {
 
     // ---------- 준비 ----------
 
-    private void order(OutboundStatus status, LocalDateTime requestedDate) {
-        OutboundOrder order = OutboundOrder.create(organization, customer, requestedDate);
+    private OutboundOrder order(OutboundStatus status, LocalDateTime requestedDate) {
+        return order(organization, customer, status, OutboundPriority.NORMAL, requestedDate);
+    }
+
+    private OutboundOrder order(OutboundStatus status, OutboundPriority priority, LocalDateTime requestedDate) {
+        return order(organization, customer, status, priority, requestedDate);
+    }
+
+    private OutboundOrder order(Organization org, Customer orderCustomer, OutboundStatus status,
+                                OutboundPriority priority, LocalDateTime requestedDate) {
+        OutboundOrder order = OutboundOrder.create(org, orderCustomer, requestedDate);
         order.addLine(product, 10);
+        order.changePriority(priority);
         ReflectionTestUtils.setField(order, "status", status);
-        outboundOrderRepository.save(order);
+        return outboundOrderRepository.save(order);
+    }
+
+    // 피킹 작업을 만들고 상태와 완료 시각을 정한다 (시각 기록은 엔터티 메서드로만 되어 직접 지정한다)
+    private void pickingTask(OutboundOrder order, PickingStatus status, LocalDateTime completedAt) {
+        PickingTask task = PickingTask.create(order);
+        ReflectionTestUtils.setField(task, "status", status);
+        ReflectionTestUtils.setField(task, "completedAt", completedAt);
+        pickingRepository.save(task);
     }
 
     private void login(Long organizationId, String role) {

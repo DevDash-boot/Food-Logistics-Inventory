@@ -15,6 +15,7 @@ import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,17 +27,20 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -305,6 +309,341 @@ class PickingFlowApiTest {
         expectNotFound(start(task));
         expectNotFound(complete(task, line(task, 0, 6, null), line(task, 1, 4, null)));
         expectNotFound(inspect("PASSED", null));
+    }
+
+    // ---------- 보관 위치 순서 ----------
+
+    @Test
+    void 피킹_라인은_위치_코드순으로_정렬되고_순서가_1부터_매겨진다() throws Exception {
+        // 라인 저장 순서는 balance 1, 2 이지만 위치 코드는 반대로 준다
+        stock.locationCode(1, "B-01-01");
+        stock.locationCode(2, "A-01-01");
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.content[0].lines[0].inventoryBalanceId").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[0].pickSequence").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].locationCode").value("B-01-01"))
+                .andExpect(jsonPath("$.data.content[0].lines[1].inventoryBalanceId").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].pickSequence").value(2));
+    }
+
+    @Test
+    void 위치_코드가_없는_라인은_맨_뒤로_간다() throws Exception {
+        // balance 1(먼저 저장된 라인)은 위치 코드가 없고, balance 2만 있다
+        stock.locationCode(2, "A-01-01");
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].inventoryBalanceId").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.content[0].lines[1].inventoryBalanceId").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].locationCode").isEmpty())
+                .andExpect(jsonPath("$.data.content[0].lines[1].pickSequence").value(2));
+    }
+
+    @Test
+    void 위치_코드가_모두_없으면_저장_순서를_유지하고_순서가_연속이다() throws Exception {
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].inventoryBalanceId").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[0].pickSequence").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].inventoryBalanceId").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[1].pickSequence").value(2));
+    }
+
+    @Test
+    void 시작과_완료_응답도_같은_위치_순서를_쓴다() throws Exception {
+        stock.locationCode(1, "B-01-01");
+        stock.locationCode(2, "A-01-01");
+        PickingTask task = allocateTwoLots();
+
+        start(task)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.lines[0].pickSequence").value(1));
+
+        // 정렬은 응답에서만 한다: 입력은 저장 순서(line 0=6개, line 1=4개) 그대로 받는다
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.lines[0].quantity").value(4))
+                .andExpect(jsonPath("$.data.lines[1].locationCode").value("B-01-01"))
+                .andExpect(jsonPath("$.data.lines[1].quantity").value(6));
+    }
+
+    // ---------- 생산성 ----------
+
+    @Test
+    void 시작과_완료_시각이_기록되고_재피킹하면_비워진다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        assertThat(task.getStartedAt()).isNull();
+        assertThat(task.getCompletedAt()).isNull();
+
+        start(task).andExpect(status().isOk());
+        assertThat(task.getStartedAt()).isNotNull();
+        assertThat(task.getCompletedAt()).isNull();
+
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        assertThat(task.getCompletedAt()).isNotNull();
+        assertThat(task.getCompletedAt()).isAfterOrEqualTo(task.getStartedAt());
+
+        inspect("FAILED", "수량 불일치").andExpect(status().isCreated());
+        assertThat(task.getStartedAt()).isNull();
+        assertThat(task.getCompletedAt()).isNull();
+    }
+
+    @Test
+    void 작업자별_건수와_평균_시간과_부족_피킹률을_돌려준다() throws Exception {
+        PickingTask task = startedTask();
+        complete(task, line(task, 0, 5, "파손 1개"), line(task, 1, 4, null)).andExpect(status().isOk());
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 10, 0, 0), LocalDateTime.of(2026, 1, 10, 10, 0, 30));
+
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].assigneeId").value(userId))
+                .andExpect(jsonPath("$.data[0].assigneeName").value("피킹 테스트"))
+                .andExpect(jsonPath("$.data[0].completedCount").value(1))
+                .andExpect(jsonPath("$.data[0].averageSeconds").value(30))
+                .andExpect(jsonPath("$.data[0].shortRate").value(0.5));
+    }
+
+    @Test
+    void 부족한_라인이_없으면_부족_피킹률은_0이다() throws Exception {
+        PickingTask task = completedTask();
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 10, 0, 0), LocalDateTime.of(2026, 1, 10, 10, 1, 0));
+
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(jsonPath("$.data[0].averageSeconds").value(60))
+                .andExpect(jsonPath("$.data[0].shortRate").value(0.0));
+    }
+
+    @Test
+    void 기간은_완료일_기준이고_종료일까지_포함한다() throws Exception {
+        PickingTask task = completedTask();
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 23, 0, 0), LocalDateTime.of(2026, 1, 10, 23, 59, 59));
+
+        productivity("2026-01-10", "2026-01-10").andExpect(jsonPath("$.data.length()").value(1));
+        productivity("2026-01-01", null).andExpect(jsonPath("$.data.length()").value(1));
+        productivity(null, "2026-01-10").andExpect(jsonPath("$.data.length()").value(1));
+        productivity("2026-01-11", null).andExpect(jsonPath("$.data.length()").value(0));
+        productivity(null, "2026-01-09").andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void 완료되지_않은_작업과_시각이_없는_기존_작업은_집계하지_않는다() throws Exception {
+        PickingTask task = startedTask();
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        // 시각 컬럼 추가 전에 완료된 작업은 시각이 null이다
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        ReflectionTestUtils.setField(task, "startedAt", null);
+        ReflectionTestUtils.setField(task, "completedAt", null);
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void 시작일이_종료일보다_늦으면_400이다() throws Exception {
+        expectValidationFailed(productivity("2026-01-11", "2026-01-10"));
+    }
+
+    @Test
+    void 생산성_조회는_출고_담당과_관리자만_되고_다른_조직_작업은_집계하지_않는다() throws Exception {
+        PickingTask task = completedTask();
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 10, 0, 0), LocalDateTime.of(2026, 1, 10, 10, 0, 30));
+
+        login(organization.getId(), "ROLE_INBOUND_STAFF");
+        expectForbidden(productivity(null, null));
+        login(organization.getId(), "ROLE_ORG_ADMIN");
+        productivity(null, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
+        login(organization.getId() + 1000, "ROLE_OUTBOUND_STAFF");
+        productivity(null, null).andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    private ResultActions productivity(String from, String to) throws Exception {
+        var request = get("/api/picking-tasks/productivity");
+        if (from != null) {
+            request.param("from", from);
+        }
+        if (to != null) {
+            request.param("to", to);
+        }
+        return mockMvc.perform(request);
+    }
+
+    // 실제 시계 대신 값을 고정해 평균 시간을 검증한다
+    private void recordTimes(PickingTask task, LocalDateTime startedAt, LocalDateTime completedAt) {
+        ReflectionTestUtils.setField(task, "startedAt", startedAt);
+        ReflectionTestUtils.setField(task, "completedAt", completedAt);
+    }
+
+    // ---------- 출고 우선순위 변경 ----------
+
+    @Test
+    void 우선순위를_바꾸면_저장되고_기본값은_중이다() throws Exception {
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.NORMAL);
+
+        changePriority("HIGH").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.priority").value("HIGH"));
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.HIGH);
+
+        changePriority("LOW").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.priority").value("LOW"));
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.LOW);
+    }
+
+    @Test
+    void 피킹_응답에_출고_요청의_우선순위가_담긴다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(jsonPath("$.data.content[0].priority").value("NORMAL"));
+
+        changePriority("HIGH").andExpect(status().isOk());
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(jsonPath("$.data.content[0].priority").value("HIGH"));
+        start(task).andExpect(status().isOk()).andExpect(jsonPath("$.data.priority").value("HIGH"));
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.priority").value("HIGH"));
+    }
+
+    @Test
+    void 할당된_뒤와_피킹_중에도_우선순위를_바꿀_수_있다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        changePriority("HIGH").andExpect(status().isOk());
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.HIGH);
+
+        start(task).andExpect(status().isOk());
+        changePriority("LOW").andExpect(status().isOk());
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.LOW);
+        // 할당은 그대로 유지된다
+        expectAllocationStatus("ALLOCATED");
+    }
+
+    @Test
+    void 취소된_요청의_우선순위는_바꿀_수_없다() throws Exception {
+        mockMvc.perform(post(ORDER + "/cancel", orderId)).andExpect(status().isOk());
+
+        expectInvalidState(changePriority("HIGH"));
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.NORMAL);
+    }
+
+    @Test
+    void 우선순위가_없거나_잘못된_값이면_400이다() throws Exception {
+        expectValidationFailed(changePriorityRaw("{}"));
+        expectValidationFailed(changePriorityRaw("{\"priority\":null}"));
+        // 없는 enum 값은 요청 본문을 읽지 못한 오류로 처리된다 (공통 예외 처리)
+        changePriorityRaw("{\"priority\":\"URGENT\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.NORMAL);
+    }
+
+    @Test
+    void 우선순위_변경은_출고_담당과_관리자만_되고_다른_조직은_404다() throws Exception {
+        login(organization.getId(), "ROLE_INBOUND_STAFF");
+        expectForbidden(changePriority("HIGH"));
+
+        login(organization.getId(), "ROLE_ORG_ADMIN");
+        changePriority("HIGH").andExpect(status().isOk());
+
+        login(organization.getId() + 1000, "ROLE_OUTBOUND_STAFF");
+        expectNotFound(changePriority("LOW"));
+        assertThat(priorityOf()).isEqualTo(OutboundPriority.HIGH);
+    }
+
+    private ResultActions changePriority(String priority) throws Exception {
+        return changePriorityRaw("{\"priority\":\"" + priority + "\"}");
+    }
+
+    private ResultActions changePriorityRaw(String body) throws Exception {
+        return mockMvc.perform(patch(ORDER + "/priority", orderId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private OutboundPriority priorityOf() {
+        return outboundOrderRepository.findById(orderId).orElseThrow().getPriority();
+    }
+
+    // ---------- 우선순위 정렬 ----------
+
+    @Test
+    void 피킹_목록은_우선순위_높은_순_납기_빠른_순으로_정렬된다() throws Exception {
+        Long low = allocatedOrder(OutboundPriority.LOW, 3, 10);
+        Long high = allocatedOrder(OutboundPriority.HIGH, 9, 20);
+        Long normalLate = allocatedOrder(OutboundPriority.NORMAL, 5, 30);
+        Long normalSoon = allocatedOrder(OutboundPriority.NORMAL, 2, 40);
+
+        // 상 → 중(납기 빠른 순) → 하. 생성 순서(low, high, normalLate, normalSoon)와 다르다
+        expectPickingOrder(high, normalSoon, normalLate, low);
+    }
+
+    @Test
+    void 우선순위와_납기가_같으면_작업_번호순이다() throws Exception {
+        Long first = allocatedOrder(OutboundPriority.NORMAL, 4, 10);
+        Long second = allocatedOrder(OutboundPriority.NORMAL, 4, 20);
+
+        expectPickingOrder(first, second);
+    }
+
+    @Test
+    void 우선순위를_바꾸면_목록_순서가_바뀐다() throws Exception {
+        Long first = allocatedOrder(OutboundPriority.NORMAL, 2, 10);
+        Long second = allocatedOrder(OutboundPriority.NORMAL, 3, 20);
+        expectPickingOrder(first, second);
+
+        orderId = second;
+        changePriority("HIGH").andExpect(status().isOk());
+        expectPickingOrder(second, first);
+
+        orderId = first;
+        changePriority("HIGH").andExpect(status().isOk());
+        // 둘 다 상이면 납기 빠른 순
+        expectPickingOrder(first, second);
+    }
+
+    @Test
+    void 상태로_걸러도_우선순위_순서를_따르고_sort를_보내도_바뀌지_않는다() throws Exception {
+        Long low = allocatedOrder(OutboundPriority.LOW, 2, 10);
+        Long high = allocatedOrder(OutboundPriority.HIGH, 3, 20);
+
+        mockMvc.perform(get("/api/picking-tasks").param("status", "PENDING").param("sort", "id,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.content[0].outboundOrderId").value(high))
+                .andExpect(jsonPath("$.data.content[1].outboundOrderId").value(low));
+    }
+
+    // 목록의 출고 요청 순서가 기대와 같은지 확인한다
+    private void expectPickingOrder(Long... orderIds) throws Exception {
+        ResultActions actions = mockMvc.perform(get("/api/picking-tasks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(orderIds.length));
+        for (int i = 0; i < orderIds.length; i++) {
+            actions.andExpect(jsonPath("$.data.content[" + i + "].outboundOrderId").value(orderIds[i]));
+        }
+    }
+
+    // 우선순위와 납기(오늘부터 며칠 뒤)를 정해 출고 요청을 만들고 전부 할당해 피킹 작업을 만든다
+    private Long allocatedOrder(OutboundPriority priority, int daysLater, long stockId) throws Exception {
+        Customer customer = customerRepository.save(Customer.create(organization, "P" + stockId, "정렬 출고처 " + stockId, null));
+        OutboundOrder order = OutboundOrder.create(organization, customer, LocalDateTime.now().plusDays(daysLater));
+        order.addLine(product, 10);
+        order.changePriority(priority);
+        Long id = outboundOrderRepository.save(order).getId();
+        stock.addLot(stockId, stockId, product.getId(), LocalDate.now().plusDays(60), 10);
+        mockMvc.perform(post(ORDER + "/allocate", id)).andExpect(status().isOk());
+        return id;
     }
 
     // ---------- 준비 ----------

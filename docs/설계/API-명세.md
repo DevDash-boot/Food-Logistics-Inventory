@@ -56,7 +56,9 @@
 | API | 허용 필드 |
 |---|---|
 | `GET /api/inbound-orders` | `id`, `expectedDate`, `createdAt` |
-| `GET /api/outbound-orders` | `requestedDate`, `id` |
+| `GET /api/inbound-orders/quality-holds` | `id`, `createdAt`, `quantity`, `remainingQuantity` |
+| `GET /api/inbound-orders/return-to-supplier` | `id`, `returnQuantity`, `processedAt` |
+| `GET /api/outbound-orders` | `requestedDate`, `id`, `priority` (`priority,asc`는 상→중→하, `desc`는 하→중→상이고 같으면 납기·요청 번호순) |
 | `GET /api/customers` | `name`, `code`, `id` |
 
 ## 에러 응답 형식
@@ -188,14 +190,19 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 |---|---|---|---|
 | POST | `/api/users` | `ORG_ADMIN` | 적용 |
 | POST | `/api/outbound-orders/**` (등록·취소·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
-| PATCH | `/api/outbound-orders/**` (수량 수정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/outbound-orders/**` (수량 수정, 우선순위 변경) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/picking-tasks/**` (시작·완료) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/picking-tasks/productivity` (작업자 생산성) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/picking-tasks/productivity/daily` (생산성 일자별 추이) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/picking-tasks/stalled`, `/api/picking-tasks/slow` (소요 시간 이상 감지) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/picking-tasks/short-reasons` (부족 사유 통계) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/picking-tasks/{id}/assignee` (담당자 변경) | `ORG_ADMIN` | 적용 |
 | POST | `/api/lot-recalls/**` (LOT 리콜 등록·해제) | `ORG_ADMIN` | 적용 |
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
-| GET | `/api/inbound-orders`, `/api/inbound-orders/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
-| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/inbound-orders`, `/api/inbound-orders/{id}`, `/api/inbound-orders/quality-holds`, `/api/inbound-orders/return-to-supplier` | 로그인 사용자, 본인 조직만 조회 | 적용 |
+| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
@@ -317,15 +324,16 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 
 식품 WMS 기능 논의로 추가한 요청·응답 항목이다. 필드·경로 이름은 **제안**이며, 담당 파트가 이미 진행 중인 구현(브랜치·PR·코드)에서 다른 이름을 쓰고 있으면 그 이름을 기준으로 이 문서와 [ERD](ERD.md)를 고친다. 고칠 때는 관련 이슈에도 바뀐 이름을 적는다.
 
-입고 검수의 측정 온도는 `inspectionLines[].temperature`로 구현했다. [입고·검수](#입고검수)에 판정 조건과 요청 예시를 정리했다.
+입고 검수의 측정 온도는 `inspectionLines[].lots[].temperature`로 구현했다. [입고·검수](#입고검수)에 판정 조건과 요청 예시를 정리했다.
 
-상품 등록·수정(`POST /api/products`, `PATCH /api/products/{id}`, #5)에 유통기한 정책값을 더한다.
+상품별 유통기한 정책(#5)은 상품 등록·수정 시 아래 필드로 지정한다. 다음은 `PATCH /api/products/{id}`로 두 값을 변경하는 예시다.
 
 ```json
 { "imminentDays": 7, "minShippableDays": 3 }
 ```
 
-- 둘 다 0 이상의 정수이고, 보내지 않으면 기본값을 쓴다. 기본값은 #5에서 정한다.
+- 두 필드는 0 이상의 정수다. 등록 시 생략하면 `imminentDays`는 7일, `minShippableDays`는 1일이다. 수정 시 생략하거나 `null`을 보낸 필드는 기존 값을 유지한다. 등록·목록·상세·수정 응답에 두 값을 포함한다.
+- `imminentDays`는 임박 재고 조회에 적용한다. 0이면 유통기한이 오늘인 재고만 임박 목록에 포함한다.
 - `minShippableDays`의 출고 적용(출고 요청일 기준 판정)은 #6에서 한다.
 
 출고 요청 등록의 출고처(`customerId`, 필수)와 출고처 등록·검색 API는 구현되어 위 구현 예시에 반영했다(#8).
@@ -372,10 +380,10 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | GET | `/api/suppliers` | 거래처 목록 |
 | PATCH | `/api/suppliers/{id}` | 거래처 이름·상태 수정 |
 | DELETE | `/api/suppliers/{id}` | 거래처 논리 삭제 |
-| POST | `/api/products` | 상품 등록 및 카테고리 지정 |
+| POST | `/api/products` | 상품 등록 및 카테고리·유통기한 정책 지정 |
 | GET | `/api/products` | 상품 목록 |
 | GET | `/api/products/{id}` | 상품 상세 |
-| PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리 수정 |
+| PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리·유통기한 정책 수정 |
 | DELETE | `/api/products/{id}` | 상품 논리 삭제 |
 | POST | `/api/warehouses` | 물류센터 등록 |
 | GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 20건 |
@@ -410,7 +418,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 
 ### 입고·검수
 
-입고 API 호출과 검증을 위한 #2 구현 기준이다(2026-12-17 확인). 경로의 `{id}`에는 입고 요청 번호 `inboundOrderId`를 쓴다. 수정·검수 본문에는 최신 조회 응답의 각 `inboundLineId`를 사용한다.
+입고 화면 개발자와 검수 담당자를 위한 #2·#3 API 호출 및 검증 기준이다(2026-12-18 확인). 경로의 `{id}`에는 입고 요청 번호 `inboundOrderId`를 쓴다. 수정·검수 본문에는 최신 조회 응답의 각 `inboundLineId`를 사용한다.
 
 | Method | Path | 설명 |
 |---|---|---|
@@ -419,10 +427,11 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | GET | `/api/inbound-orders/{id}` | 200 · 상품별 검수 결과와 LOT 조회 |
 | PATCH | `/api/inbound-orders/{id}` | 200 · 검수 전 거래처·예정일 변경 및 품목 추가·수정·삭제 |
 | POST | `/api/inbound-orders/{id}/cancel` | 200 · 검수 전 입고 요청 취소 |
-| POST | `/api/inbound-orders/{id}/inspection` | 200 · 전체 상세항목 검수 및 수량·온도 기록 |
-| POST | `/api/inbound-orders/{id}/confirm` | 200 · 합격분의 LOT 생성 및 적치 대기 전환 |
-| POST | `/api/inbound-orders/{id}/reject` | #3 예정 · 불합격 수량 격리(`QualityHold` 생성) |
-| POST | `/api/inbound-orders/{id}/return-to-supplier` | #3 예정 · 격리된 불합격 수량 거래처 반송 확정 |
+| POST | `/api/inbound-orders/{id}/inspection` | 200 · LOT별 검수 및 LOT 생성, 불합격 수량 자동 격리 |
+| POST | `/api/inbound-orders/{id}/confirm` | 200 · 합격분만 적치 대기 전환 |
+| GET | `/api/inbound-orders/quality-holds` | 200 · 입고 불합격 격리 잔량 조회 |
+| POST | `/api/inbound-orders/{id}/return-to-supplier` | 200 · 거래처 부분·전량 반송 즉시 확정 |
+| GET | `/api/inbound-orders/return-to-supplier` | 200 · 거래처 반송 기록 조회 |
 
 #### 등록 및 조회
 
@@ -441,7 +450,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 
 - 등록 응답의 `data`에는 `inboundOrderId`, `supplierId`, `supplierName`, `expectedDate`, `status`(`REQUESTED`), `lines`가 있다. 각 항목은 `inboundLineId`, `productId`, `productName`, `expectedQuantity`, `receivedQuantity`(초기 `null`)를 담는다.
 - 목록 예시인 `GET /api/inbound-orders?status=REQUESTED&supplierId=1&page=0&size=10&sort=id,desc`에서 모든 조건은 선택 사항이다. 기본값은 0페이지, 20건, 입고 번호 내림차순이다. `data.content[]`에 `inboundOrderId`, `supplierName`, `status`, `expectedDate`, `createdAt`, `lineCount`(상세항목 수)를 반환한다.
-- 상세 응답은 주문 정보와 `createdAt`, `lineDetailRes[]`를 반환한다. 각 항목은 등록 시 상품 정보에 `inspectionId`, `inspectorId`, `inspectorName`, `passQuantity`, `failQuantity`, `result`, `temperature`, `manufactureDate`, `expirationDate`, `reason`, `lotId`, `lotNumber`를 더한다. 검수 전에는 검수 정보가, 확정 전에는 LOT 정보가 `null`이다.
+- 상세 응답은 주문 정보와 `createdAt`, `lineDetailRes[]`를 반환한다. 각 항목은 등록 시 상품 정보에 `inspectionId`, `inspectorId`, `inspectorName`, `passQuantity`, `failQuantity`, `result`, `temperature`, `manufactureDate`, `expirationDate`, `reason`, `lotId`, `lotNumber`를 더한다. 검수 전에는 검수 정보와 LOT 정보가 `null`이다. 검수 후에는 LOT마다 한 행을 반환한다. `lotReceivedQuantity`는 해당 LOT 실수량이고 `receivedQuantity`는 같은 상세항목의 전체 실수량으로 각 행에 반복된다.
 
 #### 검수 전 수정·취소
 
@@ -471,28 +480,38 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 {
   "inspectionLines": [
     {
-      "inboundLineId": 3, "receivedQuantity": 100, "passQuantity": 0, "failQuantity": 100,
-      "temperature": 15, "reason": null,
-      "manufactureDate": "2026-12-10T09:00:00", "expirationDate": "2027-01-10T23:59:59"
+      "inboundLineId": 3,
+      "lots": [
+        {
+          "receivedQuantity": 100, "passQuantity": 0, "failQuantity": 100,
+          "temperature": 15, "reason": null,
+          "manufactureDate": "2026-12-10T09:00:00", "expirationDate": "2027-01-10T23:59:59"
+        }
+      ]
     },
     {
-      "inboundLineId": 4, "receivedQuantity": 50, "passQuantity": 50, "failQuantity": 0,
-      "temperature": -20, "reason": null,
-      "manufactureDate": "2026-12-01T09:00:00", "expirationDate": "2027-06-01T23:59:59"
+      "inboundLineId": 4,
+      "lots": [
+        {
+          "receivedQuantity": 50, "passQuantity": 50, "failQuantity": 0,
+          "temperature": -20, "reason": null,
+          "manufactureDate": "2026-12-01T09:00:00", "expirationDate": "2027-06-01T23:59:59"
+        }
+      ]
     }
   ]
 }
 ```
 
-- 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한, 이미 지난 소비기한은 거부한다.
+- `inspectionLines[].lots`에 한 개 이상의 LOT를 보낸다. 같은 상세항목 내 제조일과 소비기한의 날짜 조합은 중복될 수 없다. LOT별 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한은 거부한다. 소비기한이 지난 상품은 전량 불합격으로만 검수할 수 있다.
 - 측정 온도(℃)는 정수부 최대 두 자리, 소수부 최대 두 자리다. 냉장(0~10℃ 포함)과 냉동(-18℃ 이하)은 입력이 필수이고, 상온은 선택이다. 범위를 벗어나면 합격 수량이 0이어야 한다.
-- 사유는 최대 1,000자다. 전량 합격이면 `null`로 저장한다. 불합격 수량이 있으면 사유가 필요하다. 단, 온도 이탈로 전량 불합격한 경우 직원이 입력한 사유를 유지하고, 사유가 없거나 공백이면 `온도불량`을 저장한다.
+- 사유는 최대 1,000자다. 전량 합격이면 `null`로 저장한다. 불합격 수량이 있으면 사유가 필요하다. 온도 이탈 또는 소비기한 만료로 전량 불합격하면 입력한 사유를 우선한다. 공백이거나 누락되면 `온도불량`, `소비기한 만료`, 두 조건 모두 해당하면 `소비기한 만료 , 온도불량`으로 기록한다.
 - 응답의 `data`는 `inboundOrderId`, `status`, `inspections[]`로 구성된다. 각 검수 기록에는 상세항목 ID, 상품명, 검수 ID·검수자·검수 시각(`inspectedAt`), 수량, 판정, 온도, 제조일시, 소비기한, 사유가 포함된다.
-- 항목별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 예시는 부분 합격 주문이다.
+- LOT별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 예시는 부분 합격 주문이다.
 
 #### 입고 확정
 
-`POST /api/inbound-orders/2/confirm`은 본문이 없다. 전체·부분 합격 주문에서 합격 수량이 있는 검수 건마다 LOT 하나를 생성한다. 아래는 위 예시를 확정한 응답의 `data` 부분이다.
+`POST /api/inbound-orders/2/confirm`은 본문이 없다. 전체·부분 합격 주문에서 이미 생성된 LOT별 합격 수량만 확정한다. 아래는 위 예시를 확정한 응답의 `data` 부분이다.
 
 ```json
 {
@@ -507,7 +526,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 }
 ```
 
-LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번은 전량 불합격이므로 확정 후에도 LOT가 없다. 4번은 합격한 50개만 적치 대기 상태가 된다. 가용 재고 반영은 #27의 적치 완료 시점이다.
+LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번의 LOT는 전량 격리되어 확정 응답에 포함되지 않는다. 4번은 합격한 50개만 적치 대기 상태가 된다. 가용 재고 반영은 #27의 적치 완료 시점이다.
 
 | 오류 | 발생 조건 |
 |---|---|
@@ -515,6 +534,56 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | `401 UNAUTHORIZED` / `403 FORBIDDEN` | 인증 누락 또는 입고 변경 권한 부족 |
 | `404 NOT_FOUND` | 대상이 없거나 다른 조직의 입고 요청·거래처·상품에 접근 |
 | `409 INVALID_STATE` | 비활성·삭제 상품이나 거래처, 중복 검수, 검수 전·전량 불합격 후 확정, 중복 확정. `message`에서 구체적인 사유를 확인한다. |
+
+#### 격리 재고 조회
+
+검수 중 불합격 수량이 있으면 같은 트랜잭션에서 격리한다. 별도 `/reject` 호출은 없다. 아래 두 목록은 로그인 사용자의 조직 내에서만 조회할 수 있고 `page`, `size`, `sort`와 공통 페이지 응답을 사용한다.
+
+`GET /api/inbound-orders/quality-holds?size=20&sort=remainingQuantity,desc`는 입고 출처(`INBOUND`)에서 격리 중(`HELD`)이고 잔량이 양수인 기록을 반환한다. 기본 정렬은 격리 시각, ID 내림차순이다. 다음은 부분 합격한 별도 주문의 `data.content[]` 예시다.
+
+```json
+{
+  "qualityHoldId": 1, "orderId": 1, "lotNumber": "LOT-20260101-1",
+  "reason": "파손", "productName": "우유", "supplierName": "거래처",
+  "handledByStaffName": "검수자", "quantity": 30, "remainingQuantity": 30,
+  "createdAt": "2026-12-18T16:22:40.219969"
+}
+```
+
+#### 거래처 반송
+
+입고 담당자 또는 조직 관리자가 `POST /api/inbound-orders/1/return-to-supplier`를 호출한다. 경로에는 격리 목록의 `orderId`를 넣는다. 아래 네 필드는 모두 필수다. `remainingQuantity`는 화면에서 마지막으로 조회한 **반송 전 잔량**이다. `returnQuantity`는 1 이상 잔량 이하의 정수이며 `reason`은 공백만으로 구성할 수 없고 최대 1,000자다.
+
+```json
+{"qualityHoldId": 1, "returnQuantity": 10, "remainingQuantity": 30, "reason": "납품처 회수"}
+```
+
+성공 시 `200`과 함께 아래 `data`를 반환한다. 응답의 `remainingQuantity`는 **반송 후 잔량**이다. 처리자는 로그인한 사용자로 기록한다. 잔량이 0이면 격리 목록에서 빠지고 반송 기록은 유지된다.
+
+```json
+{"returnToSupplierId": 1, "processedByStaffId": 2, "returnQuantity": 10, "remainingQuantity": 20}
+```
+
+| 오류 | 발생 조건 |
+|---|---|
+| `400 VALIDATION_FAILED` | 필드 누락, 공백 사유, 수량이 0 이하이거나 실제 잔량 초과 |
+| `403 FORBIDDEN` | 반송 권한 없음 |
+| `404 NOT_FOUND` | 해당 조직·입고 주문에 속하는 격리 기록 없음 |
+| `409 CONFLICT` | 잠금 후 확인한 잔량과 요청 잔량 불일치. 목록과 반송 이력을 다시 확인하고 중복 전송 방지 |
+| `409 INVALID_STATE` | 격리 중인 입고 불합격 건만 반송 가능 |
+
+#### 반송 기록 조회
+
+`GET /api/inbound-orders/return-to-supplier?page=0&size=10`은 확정 건마다 한 행을 반환한다. 기본 정렬은 처리 시각, ID 내림차순이다. 한 격리 건을 나눠 반송하면 동일한 `qualityHoldId`로 여러 기록이 남는다. `reason`은 반송 사유다. 다음은 `data.content[]` 예시다.
+
+```json
+{
+  "returnToSupplierId": 1, "orderId": 1, "qualityHoldId": 1,
+  "lotNumber": "LOT-20260101-1", "productName": "우유", "supplierName": "거래처",
+  "reason": "납품처 회수", "processorName": "반송자", "returnQuantity": 10,
+  "processedAt": "2026-12-18T16:23:00"
+}
+```
 
 ### 적치
 
@@ -530,7 +599,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 
 | Method | Path | 설명 |
 |---|---|---|
-| GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED`로 격리 재고 조회) |
+| GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED` 격리, `status=EXPIRED` 만료) |
 | GET | `/api/inventory/locations/{locationId}` | 특정 위치의 LOT별 재고 조회(#29) |
 | GET | `/api/inventory/expiring` | 유통기한 임박 재고 조회(상품의 `imminentDays` 기준, #5) |
 | GET | `/api/inventory/lots/{lotNumber}` | LOT 상세 재고 조회 |
@@ -543,29 +612,99 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | POST | `/api/inventory/adjustments` | 재고 조정 |
 | GET | `/api/inventory/transactions` | 재고 거래 이력 조회 |
 
+#### 재고 조회 기준 (#5)
+
+- 로그인한 사용자는 자기 조직의 재고를 조회한다. 상품과 창고가 모두 로그인 조직에 속해야 하고, 거래 이력은 처리자도 같은 조직이어야 한다. 목록과 전체 건수에 같은 조건을 적용한다.
+- 재고·임박·거래 이력 목록은 공통 페이징 응답을 사용한다. `page`는 0부터 시작하며 기본값은 0이다. 음수이면 `400 INVALID_REQUEST`다. 세 목록 모두 페이지당 20건으로 고정하고 `size`와 `sort`는 받지 않는다. LOT 상세는 페이징하지 않는다.
+- 날짜는 서울 시간(`Asia/Seoul`) 기준이다. 임박·만료 조회는 가용·할당·격리 중 하나라도 수량이 양수인 위치만 포함한다.
+
+| 요청 예시 | 조회 조건 | 정렬 |
+|---|---|---|
+| `GET /api/inventory?page=0` | 상태 필터 없이 조회한다. 수량이 모두 0인 행도 포함한다. | 재고 ID 오름차순 |
+| `GET /api/inventory?status=QUARANTINED` | 격리 수량이 0보다 큰 행을 조회한다. 만료된 격리 재고도 포함한다. | 재고 ID 오름차순 |
+| `GET /api/inventory?status=EXPIRED` | 유통기한이 오늘보다 이른 재고를 조회한다. 오늘 만료되는 재고는 제외한다. | 재고 ID 오름차순 |
+| `GET /api/inventory/expiring?page=0` | 오늘부터 오늘 + 상품별 `imminentDays`까지 양쪽 경계일을 포함한다. | 유통기한, 재고 ID 오름차순 |
+| `GET /api/inventory/lots/LOT-001` | LOT 전체 수량과 위치별 수량을 함께 반환한다. | 창고 코드, 위치 코드 오름차순 |
+| `GET /api/inventory/transactions?page=0` | 재고 변경 한 건당 이력 한 행을 반환한다. | 처리 시각, 거래 ID 내림차순 |
+
+재고·임박 목록의 `data.content[]` 예시
+
+```json
+{
+  "id": 21, "sku": "YOGURT-001", "productName": "플레인 요거트",
+  "lotNumber": "LOT-001", "expirationDate": "2026-12-23",
+  "warehouseName": "서울 물류센터", "locationCode": "A-01",
+  "availableQuantity": 30, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 30
+}
+```
+
+- `id`는 LOT·위치별 재고 ID다. `totalQuantity`는 가용·할당·격리 수량의 합이다. `availableQuantity`는 저장된 가용 수량이며, 출고 허용 잔여 일수를 적용한 출고 가능 수량은 #6에서 판정한다.
+- LOT 번호는 상품 안에서만 유일하다. 로그인 조직에서 일치하는 LOT가 없으면 `404 NOT_FOUND`, 여러 상품에 같은 LOT 번호가 있으면 `409 CONFLICT`다. LOT는 있지만 아직 적치하지 않았다면 `200`과 빈 `locations`, 수량 합계 0을 반환한다.
+
+LOT 상세의 `data` 예시
+
+```json
+{
+  "lotId": 7, "lotNumber": "LOT-001", "sku": "YOGURT-001", "productName": "플레인 요거트",
+  "manufacturedDate": "2026-12-10", "expirationDate": "2026-12-23",
+  "availableQuantity": 50, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 50,
+  "locations": [
+    {
+      "inventoryBalanceId": 21, "warehouseName": "서울 물류센터", "locationCode": "A-01",
+      "availableQuantity": 30, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 30
+    },
+    {
+      "inventoryBalanceId": 22, "warehouseName": "서울 물류센터", "locationCode": "A-02",
+      "availableQuantity": 20, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 20
+    }
+  ]
+}
+```
+
+거래 이력의 `data.content[]` 예시
+
+```json
+{
+  "id": 81, "inventoryBalanceId": 21, "sku": "YOGURT-001", "productName": "플레인 요거트",
+  "lotNumber": "LOT-001", "warehouseName": "서울 물류센터", "locationCode": "A-01",
+  "type": "PUTAWAY", "availableDelta": 30, "allocatedDelta": 0, "quarantinedDelta": 0,
+  "referenceType": "PUTAWAY_LINE", "referenceId": 101,
+  "createdById": 3, "createdByName": "김관리", "createdAt": "2026-12-18T09:30:00"
+}
+```
+
+세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 반영은 #27 완료 처리에서 호출할 내부 서비스이며 #5에 별도 등록 API는 없다.
+
 ### 출고·FEFO·피킹
 
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 필수, #8) |
-| GET | `/api/outbound-orders` | 출고 요청 목록 |
+| GET | `/api/outbound-orders?status=&priority=&from=&to=&page=&size=` | 출고 요청 목록. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. 없는 값은 400 `INVALID_REQUEST`(#9) |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
 | PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
+| PATCH | `/api/outbound-orders/{id}/priority` | 출고 우선순위 변경(#9). 본문 `{ "priority": "HIGH" }`. 할당·피킹 중에도 가능하고 취소·출고 완료는 409 `INVALID_STATE`. 값이 없으면 400 `VALIDATION_FAILED`, 없는 값이면 400 `INVALID_REQUEST` |
 | POST | `/api/outbound-orders/{id}/cancel` | 출고 요청 취소(할당 전만) |
 | GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
-| GET | `/api/outbound-orders/summary` | 출고 현황 요약(상태별 건수, 오늘 출고 예정 건수, #8) |
+| GET | `/api/outbound-orders/summary` | 출고 현황 요약(#8, #9). `statusCounts`(상태별 건수), `todayScheduled`(오늘 출고 예정), `urgentPending`(우선순위 `HIGH`이고 출고 완료·취소가 아닌 요청 수, 출고일 무관), `todayPickingCompleted`(오늘 완료한 피킹 작업 수) |
 | POST | `/api/lot-recalls` | LOT 리콜 등록(`ORG_ADMIN`, `201`, #8) |
 | POST | `/api/lot-recalls/{id}/release` | LOT 리콜 해제(`ORG_ADMIN`, `200`, #8) |
 | GET | `/api/lot-recalls` | 리콜 중인 LOT 목록(#8) |
 | POST | `/api/customers` | 출고처 등록(#8) |
 | GET | `/api/customers` | 출고처 검색·목록(#8) |
-| GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9) |
+| GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9). 우선순위 높은 순(상→중→하), 납기(`requestedDate`) 빠른 순, 작업 번호순으로 고정되고 `sort`는 순서에 영향이 없다 |
+| GET | `/api/picking-tasks/productivity?from=&to=` | 작업자별 피킹 생산성(#9). 완료일 기준 기간(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `assigneeId`, `assigneeName`, `completedCount`, `averageSeconds`(시작→완료 평균 초), `shortRate`(부족 라인/전체 라인, 0.0~1.0). `from`이 `to`보다 늦으면 400 |
+| GET | `/api/picking-tasks/productivity/daily?from=&to=&assigneeId=` | 생산성 일자별 추이(#9). `from`·`to`(`yyyy-MM-dd`)는 필수이고 둘 다 포함, 최대 92일. `assigneeId`는 선택(특정 작업자만). 응답 `[{ date, completedCount, averageSeconds, shortRate }]`를 날짜 오름차순으로 주며 작업이 없는 날은 0으로 채운다. 기간 누락·역전·92일 초과는 400 `VALIDATION_FAILED` |
+| GET | `/api/picking-tasks/stalled?minutes=60` | 오래 방치된 진행 중 작업(#9). 시작한 지 `minutes`분(기본 60, 1 이상)이 넘은 `IN_PROGRESS` 작업을 오래된 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, startedAt, elapsedMinutes }]`. 담당자 재배정(`PATCH .../assignee`)과 이어 쓴다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |
+| GET | `/api/picking-tasks/slow?from=&to=&factor=2.0` | 평균보다 오래 걸려 완료한 작업(#9). 완료일 기준 기간(`yyyy-MM-dd`, 필수, 최대 92일)의 조직 전체 평균 소요 시간의 `factor`배(기본 2.0, 1.0 초과)를 넘긴 작업을 소요 시간이 긴 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, completedAt, durationSeconds, averageSeconds }]`. 기간 누락·역전·92일 초과·`factor` 1.0 이하는 400 `VALIDATION_FAILED` |
+| GET | `/api/picking-tasks/short-reasons?from=&to=` | 부족 사유별 통계(#9). 완료된 작업의 부족 라인만 집계하고 기간은 완료일 기준(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `[{ reason, lineCount, shortQuantity }]`, 건수 많은 순(같으면 사유순). 사유는 입력 그대로 묶는다. `from`이 `to`보다 늦으면 400 `VALIDATION_FAILED` |
 | POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9) |
 | POST | `/api/picking-tasks/{id}/complete` | 피킹 완료(`IN_PROGRESS`만, 라인별 `quantity`, 부족하면 `shortReason` 필수, #9) |
+| PATCH | `/api/picking-tasks/{id}/assignee` | 피킹 담당자 변경(#9). 본문 `{ "assigneeId": 7 }`. `IN_PROGRESS`만 가능(아니면 409 `INVALID_STATE`), 시작 시각은 유지. 같은 조직의 활성 사용자만 가능하며 없거나 다른 조직·비활성이면 404 `NOT_FOUND_USER`, 현재 담당자와 같거나 `assigneeId` 누락이면 400 `VALIDATION_FAILED`. 감사 로그 `PICKING_REASSIGNED` |
 | POST | `/api/outbound-orders/{id}/inspection` | 출고 검수(`result`, 불합격이면 `reason` 필수, `201`, #9) |
 | POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감(요청 본문 없음, `200`, #10) |
 
@@ -575,6 +714,9 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 - 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
 - 피킹 완료와 출고 검수는 감사 로그(`PICKING_COMPLETED`, `OUTBOUND_INSPECTED`)를 남긴다. 피킹 시작은 남기지 않는다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
+- 출고 우선순위 `priority`는 `HIGH`(상, 화면에는 긴급으로 표시), `NORMAL`(중, 기본값), `LOW`(하)다. 출고 요청 등록 본문에 선택 값으로 보낼 수 있고, 출고 요청과 피킹 작업 응답에 포함된다(#9).
+- 피킹 라인 응답에는 보관 위치 코드 `locationCode`(없으면 null)와 피킹 순서 `pickSequence`(1부터)가 있다. 라인은 위치 코드 오름차순, 위치 없는 라인은 맨 뒤로 정렬된다(#9).
+- 시작·완료 시각을 기록하며, 재피킹하면 비운다. 시각이 없는 기존 작업은 생산성 집계에서 제외한다(#9).
 - 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
 
 출고 확정(`POST /api/outbound-orders/{id}/confirm`, #10) 응답 `data`:

@@ -1,0 +1,449 @@
+/* 메인 3D 화면 스타일. 3D 위에 얹는 어두운 카드는 이 화면에서만 쓴다. */
+.hub {
+  --hub-card: rgba(15, 23, 42, 0.84);
+  --hub-line: rgba(255, 255, 255, 0.12);
+  --hub-text: #f1f5f9;
+  --hub-muted: #94a3b8;
+  --hub-blue: #3b82f6;
+  --hub-green: #22c55e;
+  --hub-amber: #f59e0b;
+  --hub-purple: #a855f7;
+  --hub-rack: #2f6fd6;
+
+  position: relative;
+  flex: 1;
+  min-height: 600px;
+  overflow: hidden;
+  background: #c9d3dd;
+  color: var(--hub-text);
+}
+
+/* 이 화면은 틀의 여백과 하단 표시를 쓰지 않는다 */
+main:has(.hub) {
+  display: flex;
+  max-width: none;
+  padding: 0;
+}
+
+.app:has(.hub) .app-footer {
+  display: none;
+}
+
+.app:has(.hub-public) .app-header {
+  display: none;
+}
+
+.hub-scene {
+  position: absolute;
+  inset: 0;
+}
+
+.hub-scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hub-card {
+  border: 1px solid var(--hub-line);
+  border-radius: 12px;
+  background: var(--hub-card);
+  backdrop-filter: blur(6px);
+}
+
+.hub-card h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+}
+
+.hub-top {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  right: var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  pointer-events: none;
+}
+
+.hub-top > * {
+  pointer-events: auto;
+}
+
+.hub-brand {
+  margin-right: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 10px;
+  background: var(--hub-card);
+  font-size: 1.1rem;
+}
+
+.hub-demo,
+.hub-top time {
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  background: var(--hub-card);
+  font-size: 0.85rem;
+}
+
+.hub-demo {
+  color: var(--hub-amber);
+}
+
+.hub-login {
+  padding: var(--space-2) var(--space-4);
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.hub-login:hover {
+  filter: brightness(1.15);
+}
+
+.hub-login:focus-visible {
+  outline: 2px solid var(--hub-text);
+  outline-offset: 2px;
+}
+
+.hub-kpis {
+  position: absolute;
+  top: 64px;
+  left: var(--space-3);
+  display: flex;
+  gap: var(--space-2);
+}
+
+.hub-kpi {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 150px;
+  padding: var(--space-3);
+}
+
+.hub-kpi small {
+  display: block;
+  color: var(--hub-muted);
+}
+
+.hub-kpi strong {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-kpi em {
+  color: var(--hub-muted);
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.hub-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.hub-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+.hub-icon.hub-amber {
+  background: rgba(245, 158, 11, 0.2);
+  color: var(--hub-amber);
+}
+
+.hub-icon.hub-green {
+  background: rgba(34, 197, 94, 0.2);
+  color: var(--hub-green);
+}
+
+.hub-icon.hub-blue {
+  background: rgba(59, 130, 246, 0.2);
+  color: var(--hub-blue);
+}
+
+.hub-icon.hub-purple {
+  background: rgba(168, 85, 247, 0.2);
+  color: var(--hub-purple);
+}
+
+.hub-side {
+  position: absolute;
+  top: 64px;
+  right: var(--space-3);
+  bottom: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 300px;
+  overflow: hidden;
+}
+
+.hub-side .hub-card {
+  padding: var(--space-3);
+}
+
+.hub-feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.hub-feed li {
+  display: grid;
+  grid-template-columns: 8px 84px 1fr;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.hub-feed time {
+  white-space: nowrap;
+  color: var(--hub-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-feed small {
+  display: block;
+  color: var(--hub-muted);
+}
+
+.hub-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+}
+
+.hub-dot.hub-blue {
+  background: var(--hub-blue);
+}
+
+.hub-dot.hub-green {
+  background: var(--hub-green);
+}
+
+.hub-dot.hub-amber {
+  background: var(--hub-amber);
+}
+
+.hub-dot.hub-purple {
+  background: var(--hub-purple);
+}
+
+.hub-dot.hub-rack {
+  background: var(--hub-rack);
+}
+
+.hub-dot.hub-truck {
+  background: #e5e7eb;
+}
+
+.hub-dot.hub-frozen {
+  background: #38bdf8;
+}
+
+.hub-dot.hub-chilled {
+  background: #2dd4bf;
+}
+
+.hub-dot.hub-idle {
+  background: var(--hub-muted);
+}
+
+.hub-docks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.hub-docks li {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.hub-docks small {
+  margin-left: var(--space-2);
+  color: var(--hub-muted);
+}
+
+.hub-docks b {
+  font-weight: 600;
+}
+
+.hub-rings {
+  display: flex;
+  justify-content: space-between;
+}
+
+.hub-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.hub-ring svg {
+  width: 72px;
+  height: 72px;
+}
+
+.hub-ring text {
+  fill: var(--hub-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.hub-ring-bg {
+  fill: none;
+  stroke: var(--hub-line);
+  stroke-width: 6;
+}
+
+.hub-ring-bar {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.hub-ring-bar.hub-blue {
+  stroke: var(--hub-blue);
+}
+
+.hub-ring-bar.hub-green {
+  stroke: var(--hub-green);
+}
+
+.hub-ring-bar.hub-purple {
+  stroke: var(--hub-purple);
+}
+
+.hub-legend {
+  position: absolute;
+  bottom: var(--space-3);
+  left: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  font-size: 0.85rem;
+}
+
+.hub-legend .hub-dot {
+  margin: 0 var(--space-2) 1px 0;
+}
+
+.hub-map {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--hub-card);
+}
+
+.hub-map canvas {
+  display: block;
+  border-radius: 6px;
+  background: #0b1220;
+}
+
+@media (max-width: 1199px) {
+  .hub-kpis {
+    flex-wrap: wrap;
+    width: calc(100% - 340px);
+  }
+}
+
+/* 좁은 화면은 장면을 위에 두고 카드를 아래로 쌓는다 */
+@media (max-width: 899px) {
+  .hub {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+    padding: 0 var(--space-3) var(--space-3);
+    overflow: visible;
+    background: var(--color-surface);
+  }
+
+  .hub-scene,
+  .hub-top,
+  .hub-kpis,
+  .hub-side,
+  .hub-legend,
+  .hub-map {
+    position: static;
+    width: auto;
+  }
+
+  .hub-scene {
+    order: 1;
+    height: 52vh;
+    min-height: 300px;
+    margin: 0 calc(var(--space-3) * -1);
+  }
+
+  .hub-top {
+    order: 0;
+    flex-wrap: wrap;
+    padding-top: var(--space-3);
+    color: var(--color-text);
+  }
+
+  .hub-brand,
+  .hub-demo,
+  .hub-top time {
+    background: var(--hub-card);
+    color: var(--hub-text);
+  }
+
+  .hub-kpis {
+    order: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hub-side {
+    order: 3;
+    gap: var(--space-2);
+  }
+
+  .hub-legend {
+    order: 4;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .hub-map {
+    order: 5;
+  }
+
+  .hub-map canvas {
+    max-width: 100%;
+  }
+}
+
+.hub-empty {
+  color: var(--hub-muted);
+}

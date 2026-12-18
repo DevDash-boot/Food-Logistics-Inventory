@@ -1,9 +1,9 @@
 package com.foodlogistics.outbound.outboundOrder;
 
-import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.outbound.customer.Customer;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -39,6 +39,11 @@ public class OutboundOrder {
     @Column(nullable = false)
     private LocalDateTime requestedDate;    // 요청일
 
+    // 출고 우선순위. 기본 NORMAL
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private OutboundPriority priority;
+
     @OneToMany(mappedBy = "outboundOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OutboundLine> lines = new ArrayList<>();
 
@@ -49,6 +54,7 @@ public class OutboundOrder {
         this.customer = customer;
         this.requestedDate = requestedDate;
         this.status = OutboundStatus.REQUESTED;
+        this.priority = OutboundPriority.NORMAL;
     }
 
     // 출고 요청 생성
@@ -136,6 +142,17 @@ public class OutboundOrder {
     public void cancel() {
         validateModifiable();
         this.status = OutboundStatus.CANCELLED;
+    }
+
+    // 우선순위 변경
+    public void changePriority(OutboundPriority priority) {
+        if (priority == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "우선순위는 필수입니다.");
+        }
+        if (status == OutboundStatus.CANCELLED || status == OutboundStatus.SHIPPED) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "취소되었거나 출고 완료된 요청의 우선순위는 바꿀 수 없습니다.");
+        }
+        this.priority = priority;
     }
 
     // 라인 요청 수량 변경

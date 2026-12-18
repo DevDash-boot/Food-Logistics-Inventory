@@ -60,6 +60,7 @@ erDiagram
   InventoryLot ||--o{ InventoryBalance : stocked
   StorageLocation ||--o{ InventoryBalance : stores
   InventoryBalance ||--o{ InventoryTransaction : changes
+  User ||--o{ InventoryTransaction : records
   InventoryLot ||--o{ InventoryMovement : moves
   StorageLocation ||--o{ InventoryMovement : source
   StorageLocation ||--o{ InventoryMovement : destination
@@ -77,8 +78,10 @@ erDiagram
   OutboundOrder ||--o{ ShippingInspection : inspected
   ReturnOrder ||--|{ ReturnLine : includes
   ReturnOrder ||--o{ ReturnInspection : inspected
-  ReturnOrder ||--o{ QualityHold : may_hold
-  InboundOrder ||--o{ QualityHold : may_hold
+  ReturnOrder |o--o{ QualityHold : may_hold
+  InboundOrder |o--o{ QualityHold : may_hold
+  User |o--o{ QualityHold : records
+  User ||--o{ ReturnToSupplier : processes
   InventoryLot ||--o{ QualityHold : held
   InboundOrder ||--o{ ReturnToSupplier : may_return
   QualityHold ||--o{ ReturnToSupplier : released_by
@@ -200,7 +203,7 @@ erDiagram
     string sku
     string name
     string storage_type
-    boolean active
+    string status
     int imminent_days
     int min_shippable_days
     string category_group
@@ -217,6 +220,7 @@ erDiagram
     bigint organization_id FK
     string code
     string name
+    string status
   }
   StorageLocation {
     bigint id PK
@@ -225,7 +229,7 @@ erDiagram
     string storage_type
     int capacity
     int used_capacity
-    boolean active
+    string status
   }
   InboundOrder {
     bigint id PK
@@ -291,7 +295,9 @@ erDiagram
     bigint id PK
     bigint inventory_balance_id FK
     string type
-    int quantity_delta
+    int available_delta
+    int allocated_delta
+    int quarantined_delta
     string reference_type
     bigint reference_id
     bigint created_by FK
@@ -408,19 +414,19 @@ erDiagram
     bigint return_order_id FK
     bigint inventory_lot_id FK
     int quantity
+    int remaining_quantity
     string reason
     string status
-    bigint handled_by FK
-    datetime handled_at
+    bigint processor FK
+    datetime created_at
   }
   ReturnToSupplier {
     bigint id PK
     bigint inbound_order_id FK
     bigint quality_hold_id FK
-    int quantity
+    int return_quantity
     string reason
-    string status
-    bigint processed_by FK
+    bigint processor FK
     datetime processed_at
   }
   DisposalRecord {
@@ -507,16 +513,18 @@ erDiagram
 
 ### 입고 ERD
 
-입고 구현과 리뷰 시 사용하는 #2 기준 모델이다(2026-12-16 확인). 검수 기록은 주문의 각 상세항목에 연결된다. 검수와 입고 확정은 별도 요청이며, 적치 작업(#27)과 격리·반송(#3)은 후속 설계로 함께 표시한다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)를 참고한다.
+입고 개발자와 리뷰어를 위한 #2·#3 구현 기준이다(2026-12-18 확인). 검수 시 LOT와 불합격 격리를 생성하고 별도 요청으로 합격분만 확정한다. 적치 작업(#27)은 후속 설계다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)를 참고한다.
 
 | 테이블 | 관계와 수량 규칙 |
 |---|---|
 | `inbound_order_tb` | 조직·거래처별 입고 요청이다. 예정일은 `DATE`, 등록 시각은 `DATETIME(6)`이다. |
 | `inbound_line_tb` | 상품별 예정 수량을 저장한다. 실입고 수량은 검수 전까지 `NULL`이고 검수 시 기록한다. |
-| `receiving_inspection_tb` | `inbound_line_id`로 상세항목을, `inspector`로 검수자를 참조한다. DB는 상세항목당 복수 기록을 허용하지만 #2 서비스는 주문 잠금과 상태 검사로 한 번만 검수한다. |
-| `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 입고 확정 시 합격 수량이 양수인 검수 건마다 LOT 하나를 만들고 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 검수 일시에서 날짜만 사용한다. |
+| `receiving_inspection_tb` | `inbound_line_id`로 상세항목을, `inspector`로 검수자를 참조한다. 주문별 검수는 한 번만 허용하며 상세항목 하나에 LOT별로 여러 검수 행을 저장한다. |
+| `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 검수 저장 후 검수 ID로 LOT 번호를 만들고 같은 트랜잭션에서 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 날짜만 사용한다. |
+| `quality_hold_tb` | 입고 불합격 LOT당 한 행을 생성한다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `processor`는 입고 검수자이며 공용 테이블에서는 NULL을 허용한다. |
+| `return_to_supplier_tb` | 반송 확정 요청마다 한 행을 저장한다. `processor`는 실제 반송 직원이며 필수다. `processed_at`은 생성 시 기록한다. |
 
-검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 확정 수량의 근거는 검수의 `pass_quantity`다. 전량 불합격이면 LOT 참조는 계속 `NULL`이며 부분 합격이면 같은 검수 기록에 불합격 수량도 남긴다. 적치 완료 전에는 합격분도 가용 재고에 포함하지 않는다.
+검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 확정 수량의 근거는 검수의 `pass_quantity`다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 적치 완료 전에는 합격분도 가용 재고에 포함하지 않는다.
 
 ```mermaid
 erDiagram
@@ -534,7 +542,11 @@ erDiagram
   PutawayTask ||--|{ PutawayLine : includes
   InventoryLot ||--o{ PutawayLine : moved
   StorageLocation ||--o{ PutawayLine : target
-  InboundOrder ||--o{ QualityHold : may_hold
+  InboundOrder |o--o{ QualityHold : may_hold
+  User |o--o{ QualityHold : records
+  User ||--o{ ReturnToSupplier : processes
+  InventoryLot ||--o{ QualityHold : held
+  QualityHold ||--o{ ReturnToSupplier : released_by
   InboundOrder ||--o{ ReturnToSupplier : may_return
 
   Supplier {
@@ -603,9 +615,25 @@ erDiagram
   }
   QualityHold {
     bigint id PK
+    string source_type
+    bigint inbound_order_id FK
+    bigint return_order_id FK
+    bigint inventory_lot_id FK
+    int quantity
+    int remaining_quantity
+    string reason
+    string status
+    bigint processor FK
+    datetime created_at
   }
   ReturnToSupplier {
     bigint id PK
+    bigint inbound_order_id FK
+    bigint quality_hold_id FK
+    int return_quantity
+    string reason
+    bigint processor FK
+    datetime processed_at
   }
   Organization {
     bigint id PK
@@ -615,6 +643,22 @@ erDiagram
 ### 재고·창고 ERD
 
 재고는 상품·LOT·보관 위치 단위의 `InventoryBalance`로 추적한다. 수량이 바뀔 때마다 `InventoryTransaction`을 남긴다.
+
+| 테이블 | 저장 기준 (#5) |
+|---|---|
+| `product` | `imminent_days`는 기본 7일, `min_shippable_days`는 기본 1일이다. 두 컬럼 모두 필수이며 0 이상이다. |
+| `inventory_lot_tb` | `(product_id, lot_number)` 조합이 유일하다. 동일 LOT를 여러 위치에 나누어 적치할 수 있다. |
+| `storage_location` | `capacity`는 최대 수량, `used_capacity`는 위치에서 사용 중인 수량이다. 적치 시 상품 한 단위당 사용량을 1씩 늘린다. |
+| `inventory_balance_tb` | `(inventory_lot_id, storage_location_id)` 조합이 유일하다. 가용·할당·격리 수량은 각각 기본 0이며 음수를 허용하지 않는다. 합계는 조회 시 계산한다. `version`은 낙관적 락에 사용한다. |
+| `inventory_transaction_tb` | `inventory_balance_id`로 LOT와 위치를 식별한다. 상태별 증감량, 거래 유형, 참조 업무 종류·ID, 처리자(`created_by` → `user_tb.id`)와 처리 시각을 기록한다. |
+
+**적치 완료 시 재고 반영 (#5·#27)**
+
+1. `InventoryChangeService.putaway()`는 양수인 수량과 적치 상세 ID를 받고 처리자·LOT의 상품·보관 위치의 창고가 같은 조직인지 확인한다. 창고와 위치가 모두 `ACTIVE`이고 상품과 위치의 보관 유형이 일치해야 한다.
+2. 보관 위치를 먼저 잠그고 남은 용량을 확인한다. 사용량을 늘린 뒤 LOT·위치별 재고를 잠금 조회한다. 두 조회 모두 비관적 쓰기 락을 사용한다. 재고 행이 없으면 생성하고, 있으면 같은 행의 가용 수량을 늘린다.
+3. 적치 수량이 30개이면 `PUTAWAY` 이력의 가용·할당·격리 증감량은 각각 `+30`, `0`, `0`이다. `reference_type`은 `PUTAWAY_LINE`, `reference_id`는 적치 상세 ID다. 위치 사용량·재고·이력은 한 트랜잭션에서 반영한다.
+
+**#27 연동 주의사항**: 적치 완료 처리와 재고 반영을 같은 쓰기 트랜잭션에서 호출한다. 중복 완료는 #27에서 차단해야 한다. 참조 ID만으로 중복을 차단하지 않는다. 상위 트랜잭션이 같은 `InventoryBalance`를 미리 로딩하면 다른 요청의 커밋 후 버전 충돌이 발생할 수 있으므로 재고 조회는 적치 서비스에 맡긴다.
 
 ```mermaid
 erDiagram
@@ -628,6 +672,7 @@ erDiagram
   InventoryLot ||--o{ InventoryBalance : stocked
   StorageLocation ||--o{ InventoryBalance : stores
   InventoryBalance ||--o{ InventoryTransaction : changes
+  User ||--o{ InventoryTransaction : records
   InventoryLot ||--o{ InventoryMovement : moves
   StorageLocation ||--o{ InventoryMovement : source
   StorageLocation ||--o{ InventoryMovement : destination
@@ -642,7 +687,7 @@ erDiagram
     string sku
     string name
     string storage_type
-    boolean active
+    string status
     int imminent_days
     int min_shippable_days
     string category_group
@@ -659,6 +704,7 @@ erDiagram
     bigint organization_id FK
     string code
     string name
+    string status
   }
   StorageLocation {
     bigint id PK
@@ -667,7 +713,7 @@ erDiagram
     string storage_type
     int capacity
     int used_capacity
-    boolean active
+    string status
   }
   InventoryLot {
     bigint id PK
@@ -689,7 +735,9 @@ erDiagram
     bigint id PK
     bigint inventory_balance_id FK
     string type
-    int quantity_delta
+    int available_delta
+    int allocated_delta
+    int quarantined_delta
     string reference_type
     bigint reference_id
     bigint created_by FK
@@ -838,8 +886,10 @@ erDiagram
   ReturnOrder ||--|{ ReturnLine : includes
   Product ||--o{ ReturnLine : returned
   ReturnOrder ||--o{ ReturnInspection : inspected
-  ReturnOrder ||--o{ QualityHold : may_hold
-  InboundOrder ||--o{ QualityHold : may_hold
+  ReturnOrder |o--o{ QualityHold : may_hold
+  InboundOrder |o--o{ QualityHold : may_hold
+  User |o--o{ QualityHold : records
+  User ||--o{ ReturnToSupplier : processes
   InventoryLot ||--o{ QualityHold : held
   QualityHold ||--o{ ReturnToSupplier : released_by
   InboundOrder ||--o{ ReturnToSupplier : may_return
@@ -870,14 +920,20 @@ erDiagram
     bigint return_order_id FK
     bigint inventory_lot_id FK
     int quantity
+    int remaining_quantity
+    string reason
     string status
+    bigint processor FK
+    datetime created_at
   }
   ReturnToSupplier {
     bigint id PK
     bigint inbound_order_id FK
     bigint quality_hold_id FK
-    int quantity
-    string status
+    int return_quantity
+    string reason
+    bigint processor FK
+    datetime processed_at
   }
   DisposalRecord {
     bigint id PK
@@ -1009,7 +1065,7 @@ erDiagram
 | 엔터티 | 추가 내용 | 담당·이슈 |
 |---|---|---|
 | `ReceivingInspection` | #2 구현 필드 `temperature`는 측정 온도(℃, DECIMAL(5,2))다. 허용 범위를 벗어난 경우 전량 불합격만 허용한다. | A, #2·#3 |
-| `Product` | `imminent_days`(임박 기준 일수), `min_shippable_days`(출고 허용 최소 잔여 일수). 값이 없으면 기본값을 쓴다 | B, #5 (출고 적용은 C, #6) |
+| `Product` | `imminent_days`(임박 기준, 기본 7일), `min_shippable_days`(출고 허용 최소 잔여 일수, 기본 1일). 두 컬럼 모두 구현했다. | B, #5 (출고 적용은 C, #6) |
 | `Product` | `category_group` 필수. 미선택 기본값 및 기존 상품 초기화 값은 `UNCATEGORIZED`. 상세 선택 시 같은 조직의 `product_category_id`를 사용하며, 상세 미선택 시 FK는 NULL | B, #4 |
 | `ProductCategory` | 물리 테이블 `product_category`. `organization_id`는 소유 조직 FK, `category_group`은 공통 대분류 코드. `(organization_id, category_group, name)`은 복합 UNIQUE. 상품이 참조 중이면 상세 카테고리 삭제를 제한 | B, #4 |
 | `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓰지 않고 별도 엔터티로 구현했다 | C, #8 |
@@ -1028,7 +1084,9 @@ erDiagram
 | 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
 | BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함) | #124 |
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
-| 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
+| 입고 검수 추가 컬럼 | 입고·검수 구현 현황 참조 | #2 |
+| Product 유통기한 정책, InventoryLot | 구현됨(상품별 정책값 및 LOT 조회) | #5 |
+| InventoryBalance, InventoryTransaction | 구현됨(위치별 잔량·이력 조회 및 적치 반영 서비스). 적치 완료 API 연동은 #27에서 진행 | #5 #27 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
@@ -1038,7 +1096,7 @@ erDiagram
 - `Role.roleCode`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
 
 - `InboundOrder`는 `REQUESTED`에서 `INSPECTING`을 거쳐 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 취소는 `CANCELLED`다.
-- `ReceivingInspection.result`는 상세항목별로 `PASSED`, `PARTIAL_PASS`, `FAILED`를 사용한다.
+- `ReceivingInspection.result`는 LOT별로 `PASSED`, `PARTIAL_PASS`, `FAILED`를 사용한다.
 - `PutawayTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`, `CANCELLED`
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
@@ -1051,8 +1109,9 @@ erDiagram
 - `InventoryMovement`: `REQUESTED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.
-- `ReturnToSupplier`: `REQUESTED`, `COMPLETED`, `CANCELLED`
-- `ReceivingInspection.reason`은 최대 1,000자의 사유다. 전량 합격은 `NULL`로 저장한다. 허용 온도 밖에서 전량 불합격하면 직원이 쓴 사유를 유지하고, 없거나 공백일 때만 `온도불량`을 저장한다.
+- `ReturnToSupplier`는 확정된 반송 이력이다. 별도 상태 컬럼은 없다. `QualityHold.quantity`는 최초 불합격 수량이며, `remaining_quantity`는 최초 수량에서 해당 격리의 반송 수량 합계를 뺀 값이다. 부분 반송 시 `HELD`를 유지하고 잔량이 0이면 `RETURNED_TO_SUPPLIER`로 전환한다.
+- 반송 시 격리 행을 잠그고 요청 잔량과 DB 잔량의 일치를 확인한 뒤 차감과 이력 저장을 같은 트랜잭션에서 처리한다. 두 테이블의 직원 컬럼은 `V20261218_2`에서 `processor`로 통일했다.
+- `ReceivingInspection.reason`은 최대 1,000자의 사유다. 전량 합격은 `NULL`로 저장한다. 전량 불합격 시 입력한 사유를 우선하고 빈 사유는 온도 이탈·소비기한 만료에 따라 자동 기록한다.
 - `BoardPost.post_type`: `NOTICE`, `HANDOVER`
 - `BoardPost.category`: `INBOUND`, `INVENTORY`, `OUTBOUND`, `QUALITY` (인수인계만)
 - `BoardPost.status`: `OPEN`, `DONE` (인수인계만)
@@ -1062,4 +1121,4 @@ erDiagram
 - `Payment`: `READY`, `PAID`, `FAILED`, `PARTIAL_REFUNDED`, `REFUNDED`
 - `InventoryTransaction.type`: `RECEIPT`, `PUTAWAY`, `ALLOCATION`, `RELEASE`, `SHIPMENT`, `RETURN`, `QUARANTINE`, `SUPPLIER_RETURN`, `ADJUSTMENT`, `DISPOSAL`, `MOVE_OUT`, `MOVE_IN`
   - 위치 이동은 출발 위치 `MOVE_OUT`과 도착 위치 `MOVE_IN` 두 건으로 기록한다.
-  - 수량은 `quantity_delta`(증가 `+`, 감소 `-`)로 남기고, 원인 문서는 `reference_type`·`reference_id`로 연결한다.
+  - 가용·할당·격리 증감량을 `available_delta`·`allocated_delta`·`quarantined_delta`에 각각 기록한다. 증가량은 양수, 감소량은 음수, 변동이 없으면 0이다. 예를 들어 10개 할당은 한 행에 `-10`, `+10`, `0`으로 기록한다. 원인 문서는 `reference_type`·`reference_id`로 연결한다.

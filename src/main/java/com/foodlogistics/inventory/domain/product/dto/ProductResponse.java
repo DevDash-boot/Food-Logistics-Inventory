@@ -16,7 +16,9 @@ public class ProductResponse {
             InventoryStatus status,
             ProductCategoryGroup categoryGroup,
             Long categoryId,
-            String categoryName
+            String categoryName,
+            int imminentDays,
+            int minShippableDays
     ) {
         public static AddProduct from(Product product) {
             ProductCategory category = product.getCategory();
@@ -29,7 +31,9 @@ public class ProductResponse {
                     product.getStatus(),
                     product.getCategoryGroup(),
                     category == null ? null : category.getId(),
-                    category == null ? null : category.getName()
+                    category == null ? null : category.getName(),
+                    product.getImminentDays(),
+                    product.getMinShippableDays()
             );
         }
     }
@@ -42,7 +46,9 @@ public class ProductResponse {
             InventoryStatus status,
             ProductCategoryGroup categoryGroup,
             Long categoryId,
-            String categoryName
+            String categoryName,
+            int imminentDays,
+            int minShippableDays
 
     ) {
         public static ListProducts from(Product product) {
@@ -55,7 +61,9 @@ public class ProductResponse {
                     product.getStatus(),
                     product.getCategoryGroup(),
                     category == null ? null : category.getId(),
-                    category == null ? null : category.getName()
+                    category == null ? null : category.getName(),
+                    product.getImminentDays(),
+                    product.getMinShippableDays()
             );
         }
     }
@@ -67,7 +75,9 @@ public class ProductResponse {
             InventoryStatus status,
             ProductCategoryGroup categoryGroup,
             Long categoryId,
-            String categoryName
+            String categoryName,
+            int imminentDays,
+            int minShippableDays
     ) {
         public static UpdateProduct from(Product product) {
             ProductCategory category = product.getCategory();
@@ -79,7 +89,9 @@ public class ProductResponse {
                     product.getStatus(),
                     product.getCategoryGroup(),
                     category == null ? null : category.getId(),
-                    category == null ? null : category.getName()
+                    category == null ? null : category.getName(),
+                    product.getImminentDays(),
+                    product.getMinShippableDays()
             );
         }
     }

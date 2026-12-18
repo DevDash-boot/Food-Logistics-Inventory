@@ -5,7 +5,7 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inbound.inbound_order.InboundOrder;
 import com.foodlogistics.inbound.inbound_order.ReceivingInspection;
-import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.returnquality.returnorder.ReturnOrder;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -55,8 +55,8 @@ public class QualityHold {
     private QualityHoldStatus status;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "handled_by_staff")
-    private User handledByStaff; // 격리 기록한 직원. 불합격시 처음 격리는 자동이므로 직원 null 허용.
+    @JoinColumn(name = "processor")
+    private User processor; // 격리 기록한 직원. 불합격시 처음 격리는 자동이므로 직원 null 허용.
 
     @CreationTimestamp
     @Column(nullable = false)
@@ -80,7 +80,7 @@ public class QualityHold {
         this.quantity = quantity;
         this.reason = reason;
         this.remainingQuantity = quantity;
-        this.handledByStaff = inspector;
+        this.processor = inspector;
         this.status = QualityHoldStatus.HELD;
     }
 

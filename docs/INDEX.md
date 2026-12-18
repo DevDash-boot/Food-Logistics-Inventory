@@ -352,9 +352,11 @@ docs:
 
 - path: docs/가이드/React-개발-가이드.md
   title: React 개발 가이드·frontend 사용 방법과 주의사항
-  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일을 정리한다
+  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일, three.js 설치, 로그인 전 메인 3D 시연 화면과 로그인 후 실시간 값 연결을 정리한다
   keywords:
   - React
+  - three.js
+  - 3D 창고
   - frontend
   - Vite
   - React Router

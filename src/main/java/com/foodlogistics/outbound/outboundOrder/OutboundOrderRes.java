@@ -8,10 +8,9 @@ import java.util.List;
 import java.util.Map;
 
 public class OutboundOrderRes {
-
     // 출고 요청 응답
     public record OrderDto(Long id, OutboundStatus status, LocalDateTime requestedDate,
-                           Long customerId, String customerName, List<LineDto> lines) {
+                           Long customerId, String customerName, List<LineDto> lines, OutboundPriority priority) {
         public OrderDto(OutboundOrder order) {
             this(order, order.getLines().stream().map(LineDto::new).toList());
         }
@@ -25,7 +24,7 @@ public class OutboundOrderRes {
 
         private OrderDto(OutboundOrder order, List<LineDto> lines) {
             this(order.getId(), order.getStatus(), order.getRequestedDate(),
-                    order.getCustomer().getId(), order.getCustomer().getName(), lines);
+                    order.getCustomer().getId(), order.getCustomer().getName(), lines, order.getPriority());
         }
     }
 
@@ -43,7 +42,8 @@ public class OutboundOrderRes {
     }
 
     // 출고 현황 요약 응답
-    public record SummaryDto(Map<OutboundStatus, Long> statusCounts, long todayScheduled) { }
+    public record SummaryDto(Map<OutboundStatus, Long> statusCounts, long todayScheduled,
+                             long urgentPending, long todayPickingCompleted) { }
 
     // 재고 확인 상품별 결과
     public record StockCheckLineDto(Long lineId, Long productId, Integer requestedQuantity,
