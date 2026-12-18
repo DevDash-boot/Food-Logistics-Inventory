@@ -326,13 +326,14 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 
 입고 검수의 측정 온도는 `inspectionLines[].lots[].temperature`로 구현했다. [입고·검수](#입고검수)에 판정 조건과 요청 예시를 정리했다.
 
-상품 등록·수정(`POST /api/products`, `PATCH /api/products/{id}`, #5)에 유통기한 정책값을 더한다.
+상품별 유통기한 정책(#5)은 상품 등록·수정 시 아래 필드로 지정한다. 다음은 `PATCH /api/products/{id}`로 두 값을 변경하는 예시다.
 
 ```json
 { "imminentDays": 7, "minShippableDays": 3 }
 ```
 
-- 둘 다 0 이상의 정수이고, 보내지 않으면 기본값을 쓴다. 기본값은 #5에서 정한다.
+- 두 필드는 0 이상의 정수다. 등록 시 생략하면 `imminentDays`는 7일, `minShippableDays`는 1일이다. 수정 시 생략하거나 `null`을 보낸 필드는 기존 값을 유지한다. 등록·목록·상세·수정 응답에 두 값을 포함한다.
+- `imminentDays`는 임박 재고 조회에 적용한다. 0이면 유통기한이 오늘인 재고만 임박 목록에 포함한다.
 - `minShippableDays`의 출고 적용(출고 요청일 기준 판정)은 #6에서 한다.
 
 출고 요청 등록의 출고처(`customerId`, 필수)와 출고처 등록·검색 API는 구현되어 위 구현 예시에 반영했다(#8).
@@ -379,10 +380,10 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | GET | `/api/suppliers` | 거래처 목록 |
 | PATCH | `/api/suppliers/{id}` | 거래처 이름·상태 수정 |
 | DELETE | `/api/suppliers/{id}` | 거래처 논리 삭제 |
-| POST | `/api/products` | 상품 등록 및 카테고리 지정 |
+| POST | `/api/products` | 상품 등록 및 카테고리·유통기한 정책 지정 |
 | GET | `/api/products` | 상품 목록 |
 | GET | `/api/products/{id}` | 상품 상세 |
-| PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리 수정 |
+| PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리·유통기한 정책 수정 |
 | DELETE | `/api/products/{id}` | 상품 논리 삭제 |
 | POST | `/api/warehouses` | 물류센터 등록 |
 | GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 20건 |
@@ -598,7 +599,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 
 | Method | Path | 설명 |
 |---|---|---|
-| GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED`로 격리 재고 조회) |
+| GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED` 격리, `status=EXPIRED` 만료) |
 | GET | `/api/inventory/locations/{locationId}` | 특정 위치의 LOT별 재고 조회(#29) |
 | GET | `/api/inventory/expiring` | 유통기한 임박 재고 조회(상품의 `imminentDays` 기준, #5) |
 | GET | `/api/inventory/lots/{lotNumber}` | LOT 상세 재고 조회 |
@@ -610,6 +611,69 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | POST | `/api/stocktakes/{id}/complete` | 실사 완료 및 차이 계산 |
 | POST | `/api/inventory/adjustments` | 재고 조정 |
 | GET | `/api/inventory/transactions` | 재고 거래 이력 조회 |
+
+#### 재고 조회 기준 (#5)
+
+- 로그인한 사용자는 자기 조직의 재고를 조회한다. 상품과 창고가 모두 로그인 조직에 속해야 하고, 거래 이력은 처리자도 같은 조직이어야 한다. 목록과 전체 건수에 같은 조건을 적용한다.
+- 재고·임박·거래 이력 목록은 공통 페이징 응답을 사용한다. `page`는 0부터 시작하며 기본값은 0이다. 음수이면 `400 INVALID_REQUEST`다. 세 목록 모두 페이지당 20건으로 고정하고 `size`와 `sort`는 받지 않는다. LOT 상세는 페이징하지 않는다.
+- 날짜는 서울 시간(`Asia/Seoul`) 기준이다. 임박·만료 조회는 가용·할당·격리 중 하나라도 수량이 양수인 위치만 포함한다.
+
+| 요청 예시 | 조회 조건 | 정렬 |
+|---|---|---|
+| `GET /api/inventory?page=0` | 상태 필터 없이 조회한다. 수량이 모두 0인 행도 포함한다. | 재고 ID 오름차순 |
+| `GET /api/inventory?status=QUARANTINED` | 격리 수량이 0보다 큰 행을 조회한다. 만료된 격리 재고도 포함한다. | 재고 ID 오름차순 |
+| `GET /api/inventory?status=EXPIRED` | 유통기한이 오늘보다 이른 재고를 조회한다. 오늘 만료되는 재고는 제외한다. | 재고 ID 오름차순 |
+| `GET /api/inventory/expiring?page=0` | 오늘부터 오늘 + 상품별 `imminentDays`까지 양쪽 경계일을 포함한다. | 유통기한, 재고 ID 오름차순 |
+| `GET /api/inventory/lots/LOT-001` | LOT 전체 수량과 위치별 수량을 함께 반환한다. | 창고 코드, 위치 코드 오름차순 |
+| `GET /api/inventory/transactions?page=0` | 재고 변경 한 건당 이력 한 행을 반환한다. | 처리 시각, 거래 ID 내림차순 |
+
+재고·임박 목록의 `data.content[]` 예시
+
+```json
+{
+  "id": 21, "sku": "YOGURT-001", "productName": "플레인 요거트",
+  "lotNumber": "LOT-001", "expirationDate": "2026-12-23",
+  "warehouseName": "서울 물류센터", "locationCode": "A-01",
+  "availableQuantity": 30, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 30
+}
+```
+
+- `id`는 LOT·위치별 재고 ID다. `totalQuantity`는 가용·할당·격리 수량의 합이다. `availableQuantity`는 저장된 가용 수량이며, 출고 허용 잔여 일수를 적용한 출고 가능 수량은 #6에서 판정한다.
+- LOT 번호는 상품 안에서만 유일하다. 로그인 조직에서 일치하는 LOT가 없으면 `404 NOT_FOUND`, 여러 상품에 같은 LOT 번호가 있으면 `409 CONFLICT`다. LOT는 있지만 아직 적치하지 않았다면 `200`과 빈 `locations`, 수량 합계 0을 반환한다.
+
+LOT 상세의 `data` 예시
+
+```json
+{
+  "lotId": 7, "lotNumber": "LOT-001", "sku": "YOGURT-001", "productName": "플레인 요거트",
+  "manufacturedDate": "2026-12-10", "expirationDate": "2026-12-23",
+  "availableQuantity": 50, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 50,
+  "locations": [
+    {
+      "inventoryBalanceId": 21, "warehouseName": "서울 물류센터", "locationCode": "A-01",
+      "availableQuantity": 30, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 30
+    },
+    {
+      "inventoryBalanceId": 22, "warehouseName": "서울 물류센터", "locationCode": "A-02",
+      "availableQuantity": 20, "allocatedQuantity": 0, "quarantinedQuantity": 0, "totalQuantity": 20
+    }
+  ]
+}
+```
+
+거래 이력의 `data.content[]` 예시
+
+```json
+{
+  "id": 81, "inventoryBalanceId": 21, "sku": "YOGURT-001", "productName": "플레인 요거트",
+  "lotNumber": "LOT-001", "warehouseName": "서울 물류센터", "locationCode": "A-01",
+  "type": "PUTAWAY", "availableDelta": 30, "allocatedDelta": 0, "quarantinedDelta": 0,
+  "referenceType": "PUTAWAY_LINE", "referenceId": 101,
+  "createdById": 3, "createdByName": "김관리", "createdAt": "2026-12-18T09:30:00"
+}
+```
+
+세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 반영은 #27 완료 처리에서 호출할 내부 서비스이며 #5에 별도 등록 API는 없다.
 
 ### 출고·FEFO·피킹
 

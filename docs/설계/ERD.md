@@ -60,6 +60,7 @@ erDiagram
   InventoryLot ||--o{ InventoryBalance : stocked
   StorageLocation ||--o{ InventoryBalance : stores
   InventoryBalance ||--o{ InventoryTransaction : changes
+  User ||--o{ InventoryTransaction : records
   InventoryLot ||--o{ InventoryMovement : moves
   StorageLocation ||--o{ InventoryMovement : source
   StorageLocation ||--o{ InventoryMovement : destination
@@ -202,7 +203,7 @@ erDiagram
     string sku
     string name
     string storage_type
-    boolean active
+    string status
     int imminent_days
     int min_shippable_days
     string category_group
@@ -219,6 +220,7 @@ erDiagram
     bigint organization_id FK
     string code
     string name
+    string status
   }
   StorageLocation {
     bigint id PK
@@ -227,7 +229,7 @@ erDiagram
     string storage_type
     int capacity
     int used_capacity
-    boolean active
+    string status
   }
   InboundOrder {
     bigint id PK
@@ -293,7 +295,9 @@ erDiagram
     bigint id PK
     bigint inventory_balance_id FK
     string type
-    int quantity_delta
+    int available_delta
+    int allocated_delta
+    int quarantined_delta
     string reference_type
     bigint reference_id
     bigint created_by FK
@@ -640,6 +644,22 @@ erDiagram
 
 재고는 상품·LOT·보관 위치 단위의 `InventoryBalance`로 추적한다. 수량이 바뀔 때마다 `InventoryTransaction`을 남긴다.
 
+| 테이블 | 저장 기준 (#5) |
+|---|---|
+| `product` | `imminent_days`는 기본 7일, `min_shippable_days`는 기본 1일이다. 두 컬럼 모두 필수이며 0 이상이다. |
+| `inventory_lot_tb` | `(product_id, lot_number)` 조합이 유일하다. 동일 LOT를 여러 위치에 나누어 적치할 수 있다. |
+| `storage_location` | `capacity`는 최대 수량, `used_capacity`는 위치에서 사용 중인 수량이다. 적치 시 상품 한 단위당 사용량을 1씩 늘린다. |
+| `inventory_balance_tb` | `(inventory_lot_id, storage_location_id)` 조합이 유일하다. 가용·할당·격리 수량은 각각 기본 0이며 음수를 허용하지 않는다. 합계는 조회 시 계산한다. `version`은 낙관적 락에 사용한다. |
+| `inventory_transaction_tb` | `inventory_balance_id`로 LOT와 위치를 식별한다. 상태별 증감량, 거래 유형, 참조 업무 종류·ID, 처리자(`created_by` → `user_tb.id`)와 처리 시각을 기록한다. |
+
+**적치 완료 시 재고 반영 (#5·#27)**
+
+1. `InventoryChangeService.putaway()`는 양수인 수량과 적치 상세 ID를 받고 처리자·LOT의 상품·보관 위치의 창고가 같은 조직인지 확인한다. 창고와 위치가 모두 `ACTIVE`이고 상품과 위치의 보관 유형이 일치해야 한다.
+2. 보관 위치를 먼저 잠그고 남은 용량을 확인한다. 사용량을 늘린 뒤 LOT·위치별 재고를 잠금 조회한다. 두 조회 모두 비관적 쓰기 락을 사용한다. 재고 행이 없으면 생성하고, 있으면 같은 행의 가용 수량을 늘린다.
+3. 적치 수량이 30개이면 `PUTAWAY` 이력의 가용·할당·격리 증감량은 각각 `+30`, `0`, `0`이다. `reference_type`은 `PUTAWAY_LINE`, `reference_id`는 적치 상세 ID다. 위치 사용량·재고·이력은 한 트랜잭션에서 반영한다.
+
+**#27 연동 주의사항**: 적치 완료 처리와 재고 반영을 같은 쓰기 트랜잭션에서 호출한다. 중복 완료는 #27에서 차단해야 한다. 참조 ID만으로 중복을 차단하지 않는다. 상위 트랜잭션이 같은 `InventoryBalance`를 미리 로딩하면 다른 요청의 커밋 후 버전 충돌이 발생할 수 있으므로 재고 조회는 적치 서비스에 맡긴다.
+
 ```mermaid
 erDiagram
   Organization ||--o{ Product : owns
@@ -652,6 +672,7 @@ erDiagram
   InventoryLot ||--o{ InventoryBalance : stocked
   StorageLocation ||--o{ InventoryBalance : stores
   InventoryBalance ||--o{ InventoryTransaction : changes
+  User ||--o{ InventoryTransaction : records
   InventoryLot ||--o{ InventoryMovement : moves
   StorageLocation ||--o{ InventoryMovement : source
   StorageLocation ||--o{ InventoryMovement : destination
@@ -666,7 +687,7 @@ erDiagram
     string sku
     string name
     string storage_type
-    boolean active
+    string status
     int imminent_days
     int min_shippable_days
     string category_group
@@ -683,6 +704,7 @@ erDiagram
     bigint organization_id FK
     string code
     string name
+    string status
   }
   StorageLocation {
     bigint id PK
@@ -691,7 +713,7 @@ erDiagram
     string storage_type
     int capacity
     int used_capacity
-    boolean active
+    string status
   }
   InventoryLot {
     bigint id PK
@@ -713,7 +735,9 @@ erDiagram
     bigint id PK
     bigint inventory_balance_id FK
     string type
-    int quantity_delta
+    int available_delta
+    int allocated_delta
+    int quarantined_delta
     string reference_type
     bigint reference_id
     bigint created_by FK
@@ -1041,7 +1065,7 @@ erDiagram
 | 엔터티 | 추가 내용 | 담당·이슈 |
 |---|---|---|
 | `ReceivingInspection` | #2 구현 필드 `temperature`는 측정 온도(℃, DECIMAL(5,2))다. 허용 범위를 벗어난 경우 전량 불합격만 허용한다. | A, #2·#3 |
-| `Product` | `imminent_days`(임박 기준 일수), `min_shippable_days`(출고 허용 최소 잔여 일수). 값이 없으면 기본값을 쓴다 | B, #5 (출고 적용은 C, #6) |
+| `Product` | `imminent_days`(임박 기준, 기본 7일), `min_shippable_days`(출고 허용 최소 잔여 일수, 기본 1일). 두 컬럼 모두 구현했다. | B, #5 (출고 적용은 C, #6) |
 | `Product` | `category_group` 필수. 미선택 기본값 및 기존 상품 초기화 값은 `UNCATEGORIZED`. 상세 선택 시 같은 조직의 `product_category_id`를 사용하며, 상세 미선택 시 FK는 NULL | B, #4 |
 | `ProductCategory` | 물리 테이블 `product_category`. `organization_id`는 소유 조직 FK, `category_group`은 공통 대분류 코드. `(organization_id, category_group, name)`은 복합 UNIQUE. 상품이 참조 중이면 상세 카테고리 삭제를 제한 | B, #4 |
 | `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓰지 않고 별도 엔터티로 구현했다 | C, #8 |
@@ -1060,7 +1084,9 @@ erDiagram
 | 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
 | BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함) | #124 |
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
-| 식품 기능 추가 컬럼 | 설계(제안) | #2 #5 |
+| 입고 검수 추가 컬럼 | 입고·검수 구현 현황 참조 | #2 |
+| Product 유통기한 정책, InventoryLot | 구현됨(상품별 정책값 및 LOT 조회) | #5 |
+| InventoryBalance, InventoryTransaction | 구현됨(위치별 잔량·이력 조회 및 적치 반영 서비스). 적치 완료 API 연동은 #27에서 진행 | #5 #27 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
@@ -1095,4 +1121,4 @@ erDiagram
 - `Payment`: `READY`, `PAID`, `FAILED`, `PARTIAL_REFUNDED`, `REFUNDED`
 - `InventoryTransaction.type`: `RECEIPT`, `PUTAWAY`, `ALLOCATION`, `RELEASE`, `SHIPMENT`, `RETURN`, `QUARANTINE`, `SUPPLIER_RETURN`, `ADJUSTMENT`, `DISPOSAL`, `MOVE_OUT`, `MOVE_IN`
   - 위치 이동은 출발 위치 `MOVE_OUT`과 도착 위치 `MOVE_IN` 두 건으로 기록한다.
-  - 수량은 `quantity_delta`(증가 `+`, 감소 `-`)로 남기고, 원인 문서는 `reference_type`·`reference_id`로 연결한다.
+  - 가용·할당·격리 증감량을 `available_delta`·`allocated_delta`·`quarantined_delta`에 각각 기록한다. 증가량은 양수, 감소량은 음수, 변동이 없으면 0이다. 예를 들어 10개 할당은 한 행에 `-10`, `+10`, `0`으로 기록한다. 원인 문서는 `reference_type`·`reference_id`로 연결한다.

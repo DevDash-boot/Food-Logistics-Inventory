@@ -10,6 +10,7 @@ import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
 
 public class ProductRequest {
@@ -19,7 +20,13 @@ public class ProductRequest {
             @NotBlank(message = "상품명을 입력해주세요.") String name,
             @NotNull(message = "보관 유형을 선택해 주세요.") StorageType storageType,
             ProductCategoryGroup categoryGroup,
-            @Positive(message = "카테고리 ID는 1 이상이여야합니다.") Long categoryId
+            @Positive(message = "카테고리 ID는 1 이상이여야합니다.") Long categoryId,
+
+            @PositiveOrZero(message = "유통기한 임박 기준 일수는 0 이상이어야 합니다.")
+            Integer imminentDays,
+
+            @PositiveOrZero(message = "출고 허용 최소 잔여 일수는 0 이상이어야 합니다.")
+            Integer minShippableDays
     ) {
         public Product toEntity(
                 Organization organization,
@@ -27,22 +34,42 @@ public class ProductRequest {
                 ProductCategoryGroup resolvedGroup,
                 ProductCategory resolvedCategory
         ) {
-            return Product.builder()
+            Product.ProductBuilder builder = Product.builder()
                     .organization(organization)
                     .sku(normalizedSku)
                     .name(name)
                     .storageType(storageType)
                     .categoryGroup(resolvedGroup)
-                    .category(resolvedCategory)
-                    .build();
+                    .category(resolvedCategory);
+
+            if (imminentDays != null) {
+                builder.imminentDays(imminentDays);
+            }
+
+            if (minShippableDays != null) {
+                builder.minShippableDays(minShippableDays);
+            }
+
+            return builder.build();
         }
     }
 
-//    TODO - sku 관리자검토로 수정 생각중
+    //    TODO - sku 관리자검토로 수정 생각중
     public record UpdateProduct(
             String name,
             InventoryStatus status,
             ProductCategoryGroup categoryGroup,
-            @Positive(message = "카테고리 Id는 1 이상이여야 합니다.") Long categoryId
-    ) {}
+
+            @Positive(message = "카테고리 ID는 1 이상이어야 합니다.")
+            Long categoryId,
+
+//            음수 불가능
+            @PositiveOrZero(message = "유통기한 임박 기준 일수는 0 이상이어야 합니다.")
+            Integer imminentDays,
+
+//            음수 불가능
+            @PositiveOrZero(message = "출고 허용 최소 잔여 일수는 0 이상이어야 합니다.")
+            Integer minShippableDays
+    ) {
+    }
 }

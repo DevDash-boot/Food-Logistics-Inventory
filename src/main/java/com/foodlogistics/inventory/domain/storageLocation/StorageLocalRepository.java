@@ -4,6 +4,7 @@ import com.foodlogistics.inventory.domain.InventoryStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
@@ -19,4 +20,11 @@ public interface StorageLocalRepository extends JpaRepository<StorageLocation, L
     Optional<StorageLocation> findForUpdateByIdAndWarehouseId(Long id, Long warehouseId);
 
     boolean existsByWarehouseIdAndStatusNot(Long warehouseId, InventoryStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @EntityGraph(attributePaths = {"warehouse"})
+    Optional<StorageLocation> findForUpdateByIdAndWarehouseOrganizationId(
+            Long id,
+            Long organizationId
+    );
 }

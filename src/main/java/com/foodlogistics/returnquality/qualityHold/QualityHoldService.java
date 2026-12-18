@@ -6,7 +6,7 @@ import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.inbound.inbound_order.InboundOrder;
 import com.foodlogistics.inbound.inbound_order.ReceivingInspection;
-import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;

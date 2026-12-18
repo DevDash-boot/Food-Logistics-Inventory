@@ -5,7 +5,7 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inbound.inbound_order.InboundOrder;
 import com.foodlogistics.inbound.inbound_order.ReceivingInspection;
-import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.returnquality.returnorder.ReturnOrder;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
