@@ -29,6 +29,10 @@ public class PickingRes {
         }
     }
 
+    // 작업자별 피킹 생산성: averageSeconds는 (완료-시작) 평균 초, shortRate는 0.0 ~ 1.0
+    public record ProductivityDto(Long assigneeId, String assigneeName, long completedCount,
+                                  long averageSeconds, double shortRate) {}
+
     // 피킹 라인 응답 (quantity는 피킹 전에는 null)
     public record PickingLineDto(Long id, Long allocationId, Long inventoryBalanceId, Long inventoryLotId,
                                  int allocatedQuantity, Integer quantity, String shortReason, String locationCode,

@@ -25,6 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -364,6 +365,115 @@ class PickingFlowApiTest {
                 .andExpect(jsonPath("$.data.lines[0].quantity").value(4))
                 .andExpect(jsonPath("$.data.lines[1].locationCode").value("B-01-01"))
                 .andExpect(jsonPath("$.data.lines[1].quantity").value(6));
+    }
+
+    // ---------- 생산성 ----------
+
+    @Test
+    void 시작과_완료_시각이_기록되고_재피킹하면_비워진다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        assertThat(task.getStartedAt()).isNull();
+        assertThat(task.getCompletedAt()).isNull();
+
+        start(task).andExpect(status().isOk());
+        assertThat(task.getStartedAt()).isNotNull();
+        assertThat(task.getCompletedAt()).isNull();
+
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        assertThat(task.getCompletedAt()).isNotNull();
+        assertThat(task.getCompletedAt()).isAfterOrEqualTo(task.getStartedAt());
+
+        inspect("FAILED", "수량 불일치").andExpect(status().isCreated());
+        assertThat(task.getStartedAt()).isNull();
+        assertThat(task.getCompletedAt()).isNull();
+    }
+
+    @Test
+    void 작업자별_건수와_평균_시간과_부족_피킹률을_돌려준다() throws Exception {
+        PickingTask task = startedTask();
+        complete(task, line(task, 0, 5, "파손 1개"), line(task, 1, 4, null)).andExpect(status().isOk());
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 10, 0, 0), LocalDateTime.of(2026, 1, 10, 10, 0, 30));
+
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].assigneeId").value(userId))
+                .andExpect(jsonPath("$.data[0].assigneeName").value("피킹 테스트"))
+                .andExpect(jsonPath("$.data[0].completedCount").value(1))
+                .andExpect(jsonPath("$.data[0].averageSeconds").value(30))
+                .andExpect(jsonPath("$.data[0].shortRate").value(0.5));
+    }
+
+    @Test
+    void 부족한_라인이_없으면_부족_피킹률은_0이다() throws Exception {
+        PickingTask task = completedTask();
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 10, 0, 0), LocalDateTime.of(2026, 1, 10, 10, 1, 0));
+
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(jsonPath("$.data[0].averageSeconds").value(60))
+                .andExpect(jsonPath("$.data[0].shortRate").value(0.0));
+    }
+
+    @Test
+    void 기간은_완료일_기준이고_종료일까지_포함한다() throws Exception {
+        PickingTask task = completedTask();
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 23, 0, 0), LocalDateTime.of(2026, 1, 10, 23, 59, 59));
+
+        productivity("2026-01-10", "2026-01-10").andExpect(jsonPath("$.data.length()").value(1));
+        productivity("2026-01-01", null).andExpect(jsonPath("$.data.length()").value(1));
+        productivity(null, "2026-01-10").andExpect(jsonPath("$.data.length()").value(1));
+        productivity("2026-01-11", null).andExpect(jsonPath("$.data.length()").value(0));
+        productivity(null, "2026-01-09").andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void 완료되지_않은_작업과_시각이_없는_기존_작업은_집계하지_않는다() throws Exception {
+        PickingTask task = startedTask();
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        // 시각 컬럼 추가 전에 완료된 작업은 시각이 null이다
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        ReflectionTestUtils.setField(task, "startedAt", null);
+        ReflectionTestUtils.setField(task, "completedAt", null);
+        mockMvc.perform(get("/api/picking-tasks/productivity"))
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void 시작일이_종료일보다_늦으면_400이다() throws Exception {
+        expectValidationFailed(productivity("2026-01-11", "2026-01-10"));
+    }
+
+    @Test
+    void 생산성_조회는_출고_담당과_관리자만_되고_다른_조직_작업은_집계하지_않는다() throws Exception {
+        PickingTask task = completedTask();
+        recordTimes(task, LocalDateTime.of(2026, 1, 10, 10, 0, 0), LocalDateTime.of(2026, 1, 10, 10, 0, 30));
+
+        login(organization.getId(), "ROLE_INBOUND_STAFF");
+        expectForbidden(productivity(null, null));
+        login(organization.getId(), "ROLE_ORG_ADMIN");
+        productivity(null, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
+        login(organization.getId() + 1000, "ROLE_OUTBOUND_STAFF");
+        productivity(null, null).andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    private ResultActions productivity(String from, String to) throws Exception {
+        var request = get("/api/picking-tasks/productivity");
+        if (from != null) {
+            request.param("from", from);
+        }
+        if (to != null) {
+            request.param("to", to);
+        }
+        return mockMvc.perform(request);
+    }
+
+    // 실제 시계 대신 값을 고정해 평균 시간을 검증한다
+    private void recordTimes(PickingTask task, LocalDateTime startedAt, LocalDateTime completedAt) {
+        ReflectionTestUtils.setField(task, "startedAt", startedAt);
+        ReflectionTestUtils.setField(task, "completedAt", completedAt);
     }
 
     // ---------- 준비 ----------

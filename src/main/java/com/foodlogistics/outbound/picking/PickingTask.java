@@ -10,6 +10,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,11 @@ public class PickingTask {
     @JoinColumn(name = "assignee_id")
     private User assignee;
 
+    // 작업 시작·완료 시각. 시작·완료 전에는 null (생산성 집계에 쓴다)
+    private LocalDateTime startedAt;
+
+    private LocalDateTime completedAt;
+
     @OneToMany(mappedBy = "pickingTask", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<PickingLine> lines = new ArrayList<>();
 
@@ -51,16 +57,17 @@ public class PickingTask {
         return new PickingTask(outboundOrder);
     }
 
-    public void start(User assignee) {
+    public void start(User assignee, LocalDateTime now) {
         if (this.status != PickingStatus.PENDING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "대기 중인 피킹 작업만 시작할 수 있습니다.");
         }
         this.assignee = assignee;
+        this.startedAt = now;
         this.status = PickingStatus.IN_PROGRESS;
     }
 
     // 작업 완료
-    public void complete(Map<Long, PickingReq.LineDto> inputs) {
+    public void complete(Map<Long, PickingReq.LineDto> inputs, LocalDateTime now) {
         if (this.status != PickingStatus.IN_PROGRESS) {
             throw new ApiException(ErrorCode.INVALID_STATE, "진행 중인 피킹 작업만 완료할 수 있습니다.");
         }
@@ -73,6 +80,7 @@ public class PickingTask {
             pickingLine.pick(lineDto.quantity(), lineDto.shortReason());
             pickingLine.getAllocation().markPicked();
         }
+        this.completedAt = now;
         this.status = PickingStatus.COMPLETED;
     }
 
@@ -86,6 +94,8 @@ public class PickingTask {
             pickingLine.getAllocation().unpick();
         }
         this.assignee = null;
+        this.startedAt = null;
+        this.completedAt = null;
         this.status = PickingStatus.PENDING;
     }
 

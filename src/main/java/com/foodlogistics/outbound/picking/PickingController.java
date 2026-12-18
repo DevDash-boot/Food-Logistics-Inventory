@@ -5,7 +5,10 @@ import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.common.web.AllowedSort;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +31,15 @@ public class PickingController {
         PageResponse<PickingRes.PickingTaskDto> res = pickingService
                 .search(principal.organizationId(), status, outboundOrderId, pageable);
         return ApiResponse.ok(res);
+    }
+
+    // 작업자별 피킹 생산성 (완료일 기준 기간, 선택)
+    @GetMapping("/api/picking-tasks/productivity")
+    public ResponseEntity<ApiResponse<List<PickingRes.ProductivityDto>>> productivity(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ApiResponse.ok(pickingService.productivity(principal.organizationId(), from, to));
     }
 
     // 피킹 시작

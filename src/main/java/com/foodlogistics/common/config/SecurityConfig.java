@@ -128,6 +128,8 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/lot-recalls/**")
                                 .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/picking-tasks/productivity")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/picking-tasks/**")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/customers")

@@ -19,6 +19,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -32,6 +36,7 @@ public class PickingService {
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final AllocationStockPort allocationStockPort;
+    private final Clock outboundClock;
 
     // 할당 결과로 피킹 작업 생성 (할당 1건당 라인 1건)
     @Transactional
@@ -103,7 +108,7 @@ public class PickingService {
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
-        pickingTask.start(user);
+        pickingTask.start(user, LocalDateTime.now(outboundClock));
         pickingTask.getOutboundOrder().startPicking();
         return toDto(organizationId, pickingTask);
     }
@@ -119,7 +124,7 @@ public class PickingService {
             }
         }
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
-        pickingTask.complete(inputs);
+        pickingTask.complete(inputs, LocalDateTime.now(outboundClock));
         pickingTask.getOutboundOrder().finishPicking();
 
         eventPublisher.publishEvent(new AuditLogEvent(
@@ -131,6 +136,31 @@ public class PickingService {
                 "피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
         ));
         return toDto(organizationId, pickingTask);
+    }
+
+    // 작업자별 피킹 생산성 (완료 시각 기준 기간, from·to 모두 포함. 둘 다 선택)
+    public List<PickingRes.ProductivityDto> productivity(Long organizationId, LocalDate from, LocalDate to) {
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일은 종료일보다 늦을 수 없습니다.");
+        }
+        LocalDateTime fromTime = from == null ? null : from.atStartOfDay();
+        LocalDateTime toExclusive = to == null ? null : to.plusDays(1).atStartOfDay();
+        Map<Long, List<PickingRepository.ProductivityRow>> byAssignee = pickingRepository
+                .findProductivityRows(organizationId, fromTime, toExclusive).stream()
+                .collect(Collectors.groupingBy(PickingRepository.ProductivityRow::assigneeId,
+                        LinkedHashMap::new, Collectors.toList()));
+        return byAssignee.values().stream()
+                .map(rows -> {
+                    long totalSeconds = rows.stream()
+                            .mapToLong(r -> Duration.between(r.startedAt(), r.completedAt()).getSeconds()).sum();
+                    long lineCount = rows.stream().mapToLong(PickingRepository.ProductivityRow::lineCount).sum();
+                    long shortCount = rows.stream().mapToLong(PickingRepository.ProductivityRow::shortLineCount).sum();
+                    return new PickingRes.ProductivityDto(rows.get(0).assigneeId(), rows.get(0).assigneeName(),
+                            rows.size(), Math.round((double) totalSeconds / rows.size()),
+                            lineCount == 0 ? 0.0 : (double) shortCount / lineCount);
+                })
+                .sorted(Comparator.comparing(PickingRes.ProductivityDto::assigneeId))
+                .toList();
     }
 
     // 검수 불합격: 피킹 작업과 출고 요청을 재피킹 상태로 되돌린다

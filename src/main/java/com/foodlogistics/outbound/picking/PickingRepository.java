@@ -8,12 +8,38 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 public interface PickingRepository extends JpaRepository<PickingTask, Long> {
 
     // 출고 요청의 피킹 작업 조회 (요청 1건당 작업 1건)
     Optional<PickingTask> findByOutboundOrderId(Long outboundOrderId);
+
+    // 작업자 생산성 집계용 한 행: 완료 작업 1건의 작업자·시각과 전체/부족 라인 수
+    record ProductivityRow(Long assigneeId, String assigneeName, LocalDateTime startedAt,
+                           LocalDateTime completedAt, long lineCount, long shortLineCount) {}
+
+    // 완료된 작업(작업자·시작·완료 시각이 모두 있는 것)을 완료 시각 기간으로 조회
+    @Query("""
+            select new com.foodlogistics.outbound.picking.PickingRepository$ProductivityRow(
+                pt.assignee.id, pt.assignee.name, pt.startedAt, pt.completedAt,
+                (select count(l) from PickingLine l where l.pickingTask = pt),
+                (select count(l) from PickingLine l
+                    where l.pickingTask = pt and l.quantity < l.allocation.quantity))
+            from PickingTask pt
+            where pt.outboundOrder.organization.id = :organizationId
+            and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+            and pt.assignee is not null
+            and pt.startedAt is not null
+            and pt.completedAt is not null
+            and (:from is null or pt.completedAt >= :from)
+            and (:toExclusive is null or pt.completedAt < :toExclusive)
+            """)
+    List<ProductivityRow> findProductivityRows(@Param("organizationId") Long organizationId,
+                                               @Param("from") LocalDateTime from,
+                                               @Param("toExclusive") LocalDateTime toExclusive);
 
     // 목록 검색
     @Query("""
