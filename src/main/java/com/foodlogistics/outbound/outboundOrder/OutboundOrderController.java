@@ -23,7 +23,7 @@ public class OutboundOrderController {
     public ResponseEntity<ApiResponse<PageResponse<OrderDto>>> search(
             @AuthenticationPrincipal JwtPrincipal principal,
             @ParameterObject @ModelAttribute OutboundOrderReq.SearchDto searchDto,
-            @ParameterObject @AllowedSort({"requestedDate", "id"}) Pageable pageable) {
+            @ParameterObject @AllowedSort({"requestedDate", "id", "priority"}) Pageable pageable) {
         PageResponse<OrderDto> res = outboundOrderService.search(principal.organizationId(), searchDto, pageable);
         return ApiResponse.ok(res);
     }

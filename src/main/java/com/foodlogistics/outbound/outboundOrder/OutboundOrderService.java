@@ -17,7 +17,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -114,8 +116,18 @@ public class OutboundOrderService {
         // 날짜 조건(LocalDate)을 하루 단위 범위로 바꾼다: from은 그날 0시부터, to는 다음 날 0시 미만
         LocalDateTime from = searchDto.from() == null ? null : searchDto.from().atStartOfDay();
         LocalDateTime toExclusive = searchDto.to() == null ? null : searchDto.to().plusDays(1).atStartOfDay();
-        Page<OutboundOrder> pages = outboundOrderRepository.search(organizationId, searchDto.status(),
-                from, toExclusive, pageable);
+        Sort.Order priorityOrder = pageable.getSort().getOrderFor("priority");
+        Page<OutboundOrder> pages;
+        if (priorityOrder != null) {
+            // 우선순위 정렬은 쿼리 안에 있어서 Pageable의 sort는 비워서 넘긴다 (남으면 order by 뒤에 덧붙는다)
+            Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+            int sign = priorityOrder.isAscending() ? 1 : -1;
+            pages = outboundOrderRepository.searchOrderedByPriority(organizationId, searchDto.status(),
+                    from, toExclusive, searchDto.priority(), sign, unsorted);
+        } else {
+            pages = outboundOrderRepository.search(organizationId, searchDto.status(),
+                    from, toExclusive, searchDto.priority(), pageable);
+        }
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }
 

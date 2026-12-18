@@ -31,12 +31,14 @@ public class OutboundOrderReq {
             @NotNull(message = "요청 수량은 필수입니다.")
             @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
 
-    // 검색 조건
+    // 검색 조건 (priority: 선택, 보내지 않으면 전체. 잘못된 값은 공통 예외 처리가 400으로 돌려준다)
     @Schema(name = "OutboundOrderSearchDto")
     public record SearchDto(
             OutboundStatus status,
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {}
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Schema(description = "출고 우선순위(HIGH 상, NORMAL 중, LOW 하). 생략하면 전체")
+            OutboundPriority priority) {}
 
     // 출고 요청 상품 수량 수정
     @Schema(name = "OutboundOrderChangeQuantityDto")

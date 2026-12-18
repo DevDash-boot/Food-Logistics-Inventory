@@ -307,7 +307,7 @@ class OutboundOrderServiceTest {
 
         PageResponse<OrderDto> all = outboundOrderService.search(
                 orgId,
-                new OutboundOrderReq.SearchDto(null, null, null),
+                new OutboundOrderReq.SearchDto(null, null, null, null),
                 PageRequest.of(0, 20)
         );
 
@@ -410,7 +410,7 @@ class OutboundOrderServiceTest {
 
         PageResponse<OrderDto> all = outboundOrderService.search(
                 orgId,
-                new OutboundOrderReq.SearchDto(null, null, null),
+                new OutboundOrderReq.SearchDto(null, null, null, null),
                 PageRequest.of(0, 20)
         );
 
@@ -418,6 +418,7 @@ class OutboundOrderServiceTest {
                 orgId,
                 new OutboundOrderReq.SearchDto(
                         OutboundStatus.WAITING_STOCK,
+                        null,
                         null,
                         null
                 ),
@@ -429,7 +430,8 @@ class OutboundOrderServiceTest {
                 new OutboundOrderReq.SearchDto(
                         null,
                         LocalDate.now(BUSINESS_ZONE).plusDays(5),
-                        LocalDate.now(BUSINESS_ZONE).plusDays(10)
+                        LocalDate.now(BUSINESS_ZONE).plusDays(10),
+                        null
                 ),
                 PageRequest.of(0, 20)
         );
