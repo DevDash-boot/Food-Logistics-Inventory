@@ -25,7 +25,7 @@ public class InboundLine {
     private Product product;
 
     @Column(nullable = false)
-    private int expectedQuantity;
+    private Integer expectedQuantity;
 
     // 입고요청등록 할때 InboundLine을 입력해야하는데 이 컬럼은 실제 입고됐을때의 실제 수량을 적는 컬럼이므로
     // 이 컬럼에 값을 넣는시점보다 앞선 입고요청등록할때 null 허용을 위해 Integer.
@@ -38,5 +38,12 @@ public class InboundLine {
         this.expectedQuantity = expectedQuantity;
     }
 
+    /// ------------------------------------------ 편의 메서드 ------------------------------------------
+
     public void recordReceivedQuantity(int receivedQuantity) {this.receivedQuantity = receivedQuantity;}
+
+    public void updateExpectedQuantity(int expectedQuantity) {
+        inboundOrder.validateForUpdate("수정");
+        this.expectedQuantity = expectedQuantity;
+    }
 }

@@ -50,6 +50,8 @@ public class InboundOrder {
         this.status = InboundStatus.REQUESTED;
     }
 
+    /// ------------------------------------------ 편의 메서드 ------------------------------------------
+
     public void startInspection(){
         if (status != InboundStatus.REQUESTED) {
             String message = switch (status) {
@@ -57,22 +59,16 @@ public class InboundOrder {
                 case CANCELLED -> "취소된 입고 건은 검수할 수 없습니다.";
                 default -> "이미 검수가 완료된 입고 건입니다. 입고 상세에서 검수 결과를 확인해 주세요.";
             };
-            throw new ApiException(ErrorCode.INVALID_STATE, message);
+            throw new ApiException(ErrorCode.INVALID_STATE , message);
         }
         this.status = InboundStatus.INSPECTING;
     }
 
-    public void setPassed(){
-        finishInspection(InboundStatus.PASSED);
-    }
+    public void setPassed() {finishInspection(InboundStatus.PASSED);}
 
-    public void setPartialPassed(){
-        finishInspection(InboundStatus.PARTIAL_PASSED);
-    }
+    public void setPartialPassed() {finishInspection(InboundStatus.PARTIAL_PASSED);}
 
-    public void setFailed(){
-        finishInspection(InboundStatus.FAILED);
-    }
+    public void setFailed() {finishInspection(InboundStatus.FAILED);}
 
     private void finishInspection(InboundStatus result) {
         if (status != InboundStatus.INSPECTING) {
@@ -93,4 +89,27 @@ public class InboundOrder {
             case CANCELLED -> throw new ApiException(ErrorCode.INVALID_STATE, "취소된 입고 건은 확정할 수 없습니다.");
         }
     }
+
+    // 거래처 , 입고예정일 수정.
+    public void update(Supplier supplier , LocalDate expectedDate) {
+        validateForUpdate("수정");
+        if(supplier != null) this.supplier = supplier;
+        if(expectedDate != null) this.expectedDate = expectedDate;
+    }
+
+    // 입고 요청 자체를 취소.
+    public void cancel() {
+        validateForUpdate("취소");
+        this.status = InboundStatus.CANCELLED;
+    }
+
+    public void validateForUpdate(String action) {
+        if (this.status == InboundStatus.CANCELLED){
+            throw new ApiException(ErrorCode.INVALID_STATE , "이미 취소된 입고요청입니다");
+        }
+        if (this.status != InboundStatus.REQUESTED) {
+            throw new ApiException(ErrorCode.INVALID_STATE , "검수가 이미 시작된 입고건은 %s 불가합니다".formatted(action));
+        }
+    }
+
 }
