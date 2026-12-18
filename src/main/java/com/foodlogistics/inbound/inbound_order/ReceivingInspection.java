@@ -64,10 +64,10 @@ public class ReceivingInspection {
     @OneToOne(fetch = FetchType.LAZY)
     private InventoryLot inventoryLot; // 검수 한건당 Lot 하나 생성.
 
-    // Lot
+    // Lot 저장.
     public void assignLot(InventoryLot inventoryLot) {
         if(this.inventoryLot != null) throw new ApiException(ErrorCode.INVALID_STATE , "이미 LOT가 생성된 검수항목입니다");
-        if(this.passQuantity <= 0) throw new ApiException(ErrorCode.INVALID_STATE , "합격상품이 없는 검수항목입니다");
+        if(this.receivedQuantity <= 0) throw new ApiException(ErrorCode.INVALID_STATE , "실제 입고된 상품이 없습니다");
         this.inventoryLot = inventoryLot;
     }
 

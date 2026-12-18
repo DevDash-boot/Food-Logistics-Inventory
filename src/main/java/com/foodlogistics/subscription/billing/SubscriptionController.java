@@ -33,4 +33,25 @@ public class SubscriptionController {
         SubscriptionRes result = subscriptionService.findCurrent(principal.organizationId());
         return ApiResponse.ok(result);
     }
+
+    @PostMapping("/{subscriptionId}/cancel")
+    public ResponseEntity<ApiResponse<SubscriptionRes>> cancel(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long subscriptionId
+    ) {
+        return ApiResponse.ok(subscriptionService.cancel(subscriptionId, principal.organizationId(), principal.userId()));
+    }
+
+    @PostMapping("/{subscriptionId}/resume")
+    public ResponseEntity<ApiResponse<SubscriptionRes>> resume(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long subscriptionId
+    ) {
+        SubscriptionRes result = subscriptionService.resume(
+                subscriptionId,
+                principal.organizationId(),
+                principal.userId()
+        );
+        return ApiResponse.ok(result);
+    }
 }

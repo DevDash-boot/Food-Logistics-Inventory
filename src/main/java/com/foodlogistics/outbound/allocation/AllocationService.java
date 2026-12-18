@@ -3,6 +3,7 @@ package com.foodlogistics.outbound.allocation;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.outbound.lotRecall.LotRecallRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
@@ -16,11 +17,12 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -30,12 +32,12 @@ public class AllocationService {
     private final AllocationRepository allocationRepository;
     private final OutboundOrderRepository outboundOrderRepository;
     private final AllocationStockPort allocationStockPort;
-    private final Clock outboundClock;
     private final FefoAllocator fefoAllocator = new FefoAllocator();
     private final PickingService pickingService;
     private final ShippingInspectionService shippingInspectionService;
     private final ShippabilityChecker shippabilityChecker;
     private final ApplicationEventPublisher eventPublisher;
+    private final LotRecallRepository lotRecallRepository;
 
     // 할당 실행: 유통기한이 빠른 LOT부터 할당한다. (FEFO)
     @Transactional
@@ -56,15 +58,23 @@ public class AllocationService {
         LocalDate baseDate = outboundOrder.getRequestedDate().toLocalDate();    // 만료 판정일 = 출고 요청일
         List<OutboundLine> lines = outboundOrder.getLines().stream()
                 .sorted(Comparator.comparing(OutboundLine::getProductId)).toList();
+        // 리콜 중인 LOT는 후보에서 뺀다
+        Set<Long> recalledLotIds = lotRecallRepository
+                .findActive(organizationId).stream()
+                .map(recall -> recall.getInventoryLot().getId())
+                .collect(Collectors.toSet());
         List<Allocation> allocations = new ArrayList<>();
         boolean fullyAllocated = true;
         for (OutboundLine line : lines) {
             // 4-1. 후보 재고를 잠금과 함께 조회
             AllocationStockPort.StockCandidates stockCandidates = allocationStockPort
                     .getCandidatesForUpdate(organizationId, line.getProductId());
+            List<FefoAllocator.Candidate> candidates = stockCandidates.candidates().stream()
+                    .filter(candidate -> !recalledLotIds.contains(candidate.inventoryLotId()))
+                    .toList();
             // 4-2. FEFO 계산: LOT별 배정 수량(picks)과 부족 수량(shortage)
             FefoAllocator.Result result = fefoAllocator.allocate(line.getRequestedQuantity(),
-                    stockCandidates.candidates(), baseDate, stockCandidates.minShippableDays());
+                    candidates, baseDate, stockCandidates.minShippableDays());
             // 4-3. 재고 반영 + Allocation 생성
             for (FefoAllocator.Pick pick : result.picks()) {
                 allocationStockPort.allocate(organizationId, userId, pick.inventoryBalanceId(), pick.quantity());
@@ -77,7 +87,7 @@ public class AllocationService {
         // 5. 저장하고 출고 요청 상태 변경 (전부 할당 ALLOCATED, 부족 WAITING_STOCK)
         List<Allocation> saved = allocationRepository.saveAll(allocations);
         // 전부 할당되면 피킹 작업 생성
-        if(fullyAllocated){
+        if (fullyAllocated) {
             pickingService.createTask(outboundOrder, saved);
         }
         outboundOrder.applyAllocationResult(fullyAllocated);
