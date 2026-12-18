@@ -11,6 +11,7 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.subscription.plan.SubscriptionPlan;
 import com.foodlogistics.subscription.plan.SubscriptionPlanRepository;
 import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
+import com.foodlogistics.common.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -64,6 +65,9 @@ class SubscriptionServiceTest {
 
     @Autowired
     private BillingKeyRepository billingKeyRepository;
+
+    @Autowired
+    private PaymentRefundService paymentRefundService;
 
     @Test
     void retryRequestRateLimitKeepsPaymentReady() {
@@ -383,6 +387,363 @@ class SubscriptionServiceTest {
                 new byte[0],
                 StandardCharsets.UTF_8
         );
+    }
+
+    @Test
+    void cancelSchedulesActiveSubscriptionAndRecordsAuditLog() {
+        RecoveryFixture fixture = createRecoveryFixture("cancel");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        SubscriptionRes result = subscriptionService.cancel(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId()
+        );
+
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+        assertThat(fixture.subscription().getCancelRequestedAt()).isNotNull();
+
+        var logs = auditLogRepository
+                .searchByOrganization(fixture.organization().getId(), PageRequest.of(0, 20))
+                .getContent();
+
+        assertThat(logs)
+                .extracting(AuditLog::getAction)
+                .contains("SUBSCRIPTION_CANCEL_SCHEDULED");
+    }
+
+    @Test
+    void resumeRestoresActiveSubscriptionAndRecordsAuditLog() {
+        RecoveryFixture fixture = createRecoveryFixture("resume");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        subscriptionService.cancel(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId()
+        );
+
+        SubscriptionRes result = subscriptionService.resume(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId()
+        );
+
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(fixture.subscription().getCancelRequestedAt()).isNull();
+
+        var logs = auditLogRepository
+                .searchByOrganization(fixture.organization().getId(), PageRequest.of(0, 20))
+                .getContent();
+
+        assertThat(logs)
+                .extracting(AuditLog::getAction)
+                .contains("SUBSCRIPTION_CANCEL_SCHEDULED", "SUBSCRIPTION_CANCEL_RESUMED");
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED
+    )
+    void concurrentRefundRequestsAreNotProcessedTwice() throws Exception {
+        RecoveryFixture fixture = createRecoveryFixture("refund-concurrent");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+        paymentRepository.saveAndFlush(fixture.payment());
+        subscriptionRepository.saveAndFlush(fixture.subscription());
+
+        String reason = "동시 환불 테스트";
+        java.util.concurrent.CountDownLatch firstLookupReachedPortOne =
+                new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseFirstLookup =
+                new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch secondRequestStarted =
+                new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger lookupCount =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willAnswer(invocation -> {
+                    if (lookupCount.incrementAndGet() == 1) {
+                        firstLookupReachedPortOne.countDown();
+                        if (!releaseFirstLookup.await(
+                                10, java.util.concurrent.TimeUnit.SECONDS
+                        )) {
+                            throw new IllegalStateException("환불 동시 요청 대기 시간 초과");
+                        }
+                    }
+                    return new PortOnePaymentGateway.PaymentDetails(
+                            fixture.paymentId(),
+                            "PAID",
+                            fixture.amount(),
+                            paidAt
+                    );
+                });
+
+        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), reason))
+                .willReturn(new PortOnePaymentGateway.CancellationDetails("REQUESTED"));
+
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+
+        try {
+            var first = executor.submit(() -> paymentRefundService.refund(
+                    fixture.payment().getId(),
+                    fixture.organization().getId(),
+                    fixture.user().getId(),
+                    reason
+            ));
+
+            assertThat(firstLookupReachedPortOne.await(
+                    10, java.util.concurrent.TimeUnit.SECONDS
+            )).isTrue();
+
+            var second = executor.submit(() -> {
+                secondRequestStarted.countDown();
+                return paymentRefundService.refund(
+                        fixture.payment().getId(),
+                        fixture.organization().getId(),
+                        fixture.user().getId(),
+                        reason
+                );
+            });
+
+            assertThat(secondRequestStarted.await(
+                    10, java.util.concurrent.TimeUnit.SECONDS
+            )).isTrue();
+
+            releaseFirstLookup.countDown();
+
+            assertThat(first.get(15, java.util.concurrent.TimeUnit.SECONDS).status())
+                    .isEqualTo(PaymentStatus.REFUND_PENDING);
+
+            assertThatThrownBy(() -> second.get(15, java.util.concurrent.TimeUnit.SECONDS))
+                    .isInstanceOfSatisfying(
+                            java.util.concurrent.ExecutionException.class,
+                            exception -> assertThat(exception.getCause())
+                                    .isInstanceOfSatisfying(ApiException.class, apiException ->
+                                            assertThat(apiException.getErrorCode())
+                                                    .isEqualTo(ErrorCode.DUPLICATE_REQUEST)
+                                    )
+                    );
+        } finally {
+            releaseFirstLookup.countDown();
+            executor.shutdownNow();
+        }
+
+        assertThat(paymentRepository.findById(fixture.payment().getId())
+                .orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.REFUND_PENDING);
+
+        org.mockito.Mockito.verify(portOnePaymentGateway, org.mockito.Mockito.times(1))
+                .cancelPayment(fixture.paymentId(), reason);
+    }
+
+    @Test
+    void refundCompletesWhenPortOneCancellationSucceeds() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-success");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(
+                        new PortOnePaymentGateway.PaymentDetails(
+                                fixture.paymentId(), "PAID", fixture.amount(), paidAt
+                        ),
+                        new PortOnePaymentGateway.PaymentDetails(
+                                fixture.paymentId(), "CANCELLED", fixture.amount(), paidAt
+                        )
+                );
+        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), "테스트 환불"))
+                .willReturn(new PortOnePaymentGateway.CancellationDetails("SUCCEEDED"));
+
+        PaymentRes result = paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "테스트 환불"
+        );
+
+        assertThat(result.status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(fixture.payment().getRefundedAmount())
+                .isEqualByComparingTo(fixture.amount());
+        assertThat(fixture.subscription().getStatus())
+                .isEqualTo(SubscriptionStatus.CANCELLED);
+
+        verify(portOnePaymentGateway).cancelPayment(fixture.paymentId(), "테스트 환불");
+    }
+
+    @Test
+    void refundedPaymentCannotBeRefundedAgain() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-repeat");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(
+                        new PortOnePaymentGateway.PaymentDetails(
+                                fixture.paymentId(), "PAID", fixture.amount(), paidAt
+                        ),
+                        new PortOnePaymentGateway.PaymentDetails(
+                                fixture.paymentId(), "CANCELLED", fixture.amount(), paidAt
+                        )
+                );
+        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), "재환불 테스트"))
+                .willReturn(new PortOnePaymentGateway.CancellationDetails("SUCCEEDED"));
+
+        paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "재환불 테스트"
+        );
+
+        assertThatThrownBy(() -> paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "재환불 테스트"
+        ))
+                .isInstanceOfSatisfying(ApiException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.CONFLICT));
+
+        verify(portOnePaymentGateway, times(1))
+                .cancelPayment(fixture.paymentId(), "재환불 테스트");
+    }
+
+    @Test
+    void refundForAnotherOrganizationIsNotFound() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-other-org");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        Organization otherOrganization = organizationRepository.save(
+                new Organization("other-refund-org-" + UUID.randomUUID())
+        );
+
+        assertThatThrownBy(() -> paymentRefundService.refund(
+                fixture.payment().getId(),
+                otherOrganization.getId(),
+                fixture.user().getId(),
+                "다른 조직 환불 테스트"
+        ))
+                .isInstanceOfSatisfying(ApiException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+
+        verifyNoInteractions(portOnePaymentGateway);
+    }
+
+    @Test
+    void alreadyScheduledSubscriptionCannotBeCancelledAgain() {
+        RecoveryFixture fixture = createRecoveryFixture("cancel-invalid-state");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        subscriptionService.cancel(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId()
+        );
+
+        assertThatThrownBy(() -> subscriptionService.cancel(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId()
+        ))
+                .isInstanceOfSatisfying(ApiException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_STATE));
+    }
+
+    @Test
+    void activeSubscriptionCannotBeResumed() {
+        RecoveryFixture fixture = createRecoveryFixture("resume-invalid-state");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        assertThatThrownBy(() -> subscriptionService.resume(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId()
+        ))
+                .isInstanceOfSatisfying(ApiException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_STATE));
+    }
+
+    @Test
+    void refundRemainsPendingWhenPortOneCancellationIsRequested() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-pending");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        fixture.paymentId(), "PAID", fixture.amount(), paidAt
+                ));
+        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), "테스트 환불"))
+                .willReturn(new PortOnePaymentGateway.CancellationDetails("REQUESTED"));
+
+        PaymentRes result = paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "테스트 환불"
+        );
+
+        assertThat(result.status()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        assertThat(fixture.subscription().getStatus())
+                .isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Test
+    void refundIsRejectedAfterSevenDays() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-expired");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now().minusDays(8);
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        assertThatThrownBy(() -> paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "기간 초과 환불 테스트"
+        )).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void refundIsRejectedAfterBusinessUse() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-used");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+        fixture.subscription().recordBusinessMutation(paidAt.plusSeconds(1));
+
+        assertThatThrownBy(() -> paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "사용 후 환불 테스트"
+        )).isInstanceOf(ApiException.class);
     }
 
     private RecoveryFixture createRecoveryFixture(String prefix) {

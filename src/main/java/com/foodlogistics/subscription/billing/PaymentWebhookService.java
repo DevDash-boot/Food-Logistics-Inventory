@@ -21,6 +21,7 @@ public class PaymentWebhookService {
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentCompletionService paymentCompletionService;
+    private final PaymentRefundService paymentRefundService;
 
     public void process(String eventId, PortOneWebhookPayload payload) {
         if (eventId == null || eventId.isBlank() || payload == null || payload.type() == null) {
@@ -80,6 +81,10 @@ public class PaymentWebhookService {
         }
         if ("PAID".equals(verifiedPayment.status())) {
             paymentCompletionService.completePaidPayment(paymentId, verifiedPayment);
+            return;
+        }
+        if ("CANCELLED".equals(verifiedPayment.status())) {
+            paymentRefundService.completePendingRefund(paymentId, verifiedPayment);
             return;
         }
         Payment payment = paymentRepository.findByPaymentIdForUpdate(paymentId).orElse(null);
