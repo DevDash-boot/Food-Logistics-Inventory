@@ -23,7 +23,7 @@ public class OutboundOrderController {
     public ResponseEntity<ApiResponse<PageResponse<OrderDto>>> search(
             @AuthenticationPrincipal JwtPrincipal principal,
             @ParameterObject @ModelAttribute OutboundOrderReq.SearchDto searchDto,
-            @ParameterObject @AllowedSort({"requestedDate", "id"}) Pageable pageable) {
+            @ParameterObject @AllowedSort({"requestedDate", "id", "priority"}) Pageable pageable) {
         PageResponse<OrderDto> res = outboundOrderService.search(principal.organizationId(), searchDto, pageable);
         return ApiResponse.ok(res);
     }
@@ -79,6 +79,17 @@ public class OutboundOrderController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id) {
         OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id);
+        return ApiResponse.ok(res);
+    }
+
+    // 출고 우선순위 변경
+    @PatchMapping("/api/outbound-orders/{id}/priority")
+    public ResponseEntity<ApiResponse<OrderDto>> changePriority(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody OutboundOrderReq.ChangePriorityDto changePriorityDto) {
+        OrderDto res = outboundOrderService.changePriority(principal.organizationId(), principal.userId(), id,
+                changePriorityDto.priority());
         return ApiResponse.ok(res);
     }
 }

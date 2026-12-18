@@ -51,6 +51,9 @@ class OutboundOrderServiceTest {
     OutboundOrderService outboundOrderService;
 
     @Autowired
+    OutboundOrderRepository outboundOrderRepository;
+
+    @Autowired
     OrganizationRepository organizationRepository;
 
     @Autowired
@@ -130,7 +133,7 @@ class OutboundOrderServiceTest {
             LocalDateTime date,
             OutboundOrderReq.LineDto... lines
     ) {
-        return new OutboundOrderReq.CreateDto(date, customerId, List.of(lines));
+        return new OutboundOrderReq.CreateDto(date, customerId, List.of(lines), null);
     }
 
     @Test
@@ -164,8 +167,7 @@ class OutboundOrderServiceTest {
         return outboundOrderService.create(
                 targetOrganizationId,
                 userIdFor(targetOrganizationId),
-                request
-        );
+                request);
     }
 
     private OrderDto create(Long targetOrganizationId, int quantity) {
@@ -211,6 +213,29 @@ class OutboundOrderServiceTest {
         assertThat(logs.get(0).getOrganization().getId()).isEqualTo(orgId);
         assertThat(logs.get(0).getUser().getId()).isEqualTo(userId);
         assertThat(logs.get(0).getTargetId()).isEqualTo(res.id());
+    }
+
+    // ---------- 우선순위 ----------
+
+    @Test
+    void 우선순위를_생략하면_NORMAL로_등록된다() {
+        OrderDto res = create(orgId, 20);
+
+        assertThat(res.priority()).isEqualTo(OutboundPriority.NORMAL);
+        assertThat(outboundOrderRepository.findById(res.id()).orElseThrow().getPriority())
+                .isEqualTo(OutboundPriority.NORMAL);
+    }
+
+    @Test
+    void 등록할_때_지정한_우선순위가_저장된다() {
+        for (OutboundPriority priority : OutboundPriority.values()) {
+            OrderDto res = createOrder(orgId, new OutboundOrderReq.CreateDto(
+                    futureAt(7), customerId, List.of(line(productId, 10)), priority));
+
+            assertThat(res.priority()).isEqualTo(priority);
+            assertThat(outboundOrderRepository.findById(res.id()).orElseThrow().getPriority())
+                    .isEqualTo(priority);
+        }
     }
 
     // ---------- 출고처 ----------
@@ -282,7 +307,7 @@ class OutboundOrderServiceTest {
 
         PageResponse<OrderDto> all = outboundOrderService.search(
                 orgId,
-                new OutboundOrderReq.SearchDto(null, null, null),
+                new OutboundOrderReq.SearchDto(null, null, null, null),
                 PageRequest.of(0, 20)
         );
 
@@ -385,7 +410,7 @@ class OutboundOrderServiceTest {
 
         PageResponse<OrderDto> all = outboundOrderService.search(
                 orgId,
-                new OutboundOrderReq.SearchDto(null, null, null),
+                new OutboundOrderReq.SearchDto(null, null, null, null),
                 PageRequest.of(0, 20)
         );
 
@@ -393,6 +418,7 @@ class OutboundOrderServiceTest {
                 orgId,
                 new OutboundOrderReq.SearchDto(
                         OutboundStatus.WAITING_STOCK,
+                        null,
                         null,
                         null
                 ),
@@ -404,7 +430,8 @@ class OutboundOrderServiceTest {
                 new OutboundOrderReq.SearchDto(
                         null,
                         LocalDate.now(BUSINESS_ZONE).plusDays(5),
-                        LocalDate.now(BUSINESS_ZONE).plusDays(10)
+                        LocalDate.now(BUSINESS_ZONE).plusDays(10),
+                        null
                 ),
                 PageRequest.of(0, 20)
         );

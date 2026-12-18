@@ -8,8 +8,12 @@ import java.util.List;
 
 public class PickingReq {
 
-    // 피킹 완료 요청 (수량 범위와 부족 사유 검사는 PickingLine.pick)
+    // 피킹 완료 요청
     public record CompleteDto(@NotEmpty List<@NotNull @Valid LineDto> lines) {
+    }
+
+    // 담당자 변경 요청
+    public record ReassignDto(@NotNull(message = "담당자는 필수입니다.") Long assigneeId) {
     }
 
     // 라인별 실제 피킹 수량

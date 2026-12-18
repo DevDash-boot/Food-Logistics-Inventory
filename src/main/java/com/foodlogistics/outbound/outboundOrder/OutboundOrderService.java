@@ -12,11 +12,14 @@ import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.allocation.AllocationStatus;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerService;
+import com.foodlogistics.outbound.picking.PickingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +31,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -42,6 +46,7 @@ public class OutboundOrderService {
     private final AllocationRepository allocationRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final ProductRepository productRepository;
+    private final PickingRepository pickingRepository;
 
     // 출고 요청 등록
     @Transactional
@@ -49,6 +54,9 @@ public class OutboundOrderService {
         Organization organization = organizationId == null ? null : findOrganization(organizationId);
         Customer customer = customerService.getActiveCustomer(organizationId, req.customerId());
         OutboundOrder order = OutboundOrder.create(organization, customer, req.requestedDate());
+        if (req.priority() != null) {
+            order.changePriority(req.priority());
+        }
         validateRequestedDate(req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
             order.addLine(findProduct(organizationId, lineDto.productId()), lineDto.requestedQuantity());
@@ -73,7 +81,7 @@ public class OutboundOrderService {
         return new OutboundOrderRes.OrderDto(order, getAvailableQuantities(organizationId, order));
     }
 
-    // 출고 현황 요약 (상태별 건수, 오늘 출고 예정 건수)
+    // 출고 현황 요약 (상태별 건수, 오늘 출고 예정 건수, 긴급 대기 건수, 오늘 완료한 피킹 건수)
     public OutboundOrderRes.SummaryDto summary(Long organizationId) {
         Map<OutboundStatus, Long> statusCounts = new EnumMap<>(OutboundStatus.class);
         for (OutboundStatus status : OutboundStatus.values()) {
@@ -84,10 +92,14 @@ public class OutboundOrderService {
         }
 
         LocalDateTime today = LocalDate.now(outboundClock).atStartOfDay();
+        Set<OutboundStatus> openStatuses = EnumSet.complementOf(EnumSet.of(OutboundStatus.SHIPPED, OutboundStatus.CANCELLED));
         long todayScheduled = outboundOrderRepository.countScheduled(organizationId, today, today.plusDays(1),
-                EnumSet.complementOf(EnumSet.of(OutboundStatus.SHIPPED, OutboundStatus.CANCELLED)));
+                openStatuses);
+        long urgentPending = outboundOrderRepository.countByPriorityAndStatusIn(organizationId,
+                OutboundPriority.HIGH, openStatuses);
+        long todayPickingCompleted = pickingRepository.countCompleted(organizationId, today, today.plusDays(1));
 
-        return new OutboundOrderRes.SummaryDto(statusCounts, todayScheduled);
+        return new OutboundOrderRes.SummaryDto(statusCounts, todayScheduled, urgentPending, todayPickingCompleted);
     }
 
     // 출고 요청 재고 확인 (조회 전용, 상태 변경 없음)
@@ -104,8 +116,18 @@ public class OutboundOrderService {
         // 날짜 조건(LocalDate)을 하루 단위 범위로 바꾼다: from은 그날 0시부터, to는 다음 날 0시 미만
         LocalDateTime from = searchDto.from() == null ? null : searchDto.from().atStartOfDay();
         LocalDateTime toExclusive = searchDto.to() == null ? null : searchDto.to().plusDays(1).atStartOfDay();
-        Page<OutboundOrder> pages = outboundOrderRepository.search(organizationId, searchDto.status(),
-                from, toExclusive, pageable);
+        Sort.Order priorityOrder = pageable.getSort().getOrderFor("priority");
+        Page<OutboundOrder> pages;
+        if (priorityOrder != null) {
+            // 우선순위 정렬은 쿼리 안에 있어서 Pageable의 sort는 비워서 넘긴다 (남으면 order by 뒤에 덧붙는다)
+            Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+            int sign = priorityOrder.isAscending() ? 1 : -1;
+            pages = outboundOrderRepository.searchOrderedByPriority(organizationId, searchDto.status(),
+                    from, toExclusive, searchDto.priority(), sign, unsorted);
+        } else {
+            pages = outboundOrderRepository.search(organizationId, searchDto.status(),
+                    from, toExclusive, searchDto.priority(), pageable);
+        }
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }
 
@@ -172,6 +194,25 @@ public class OutboundOrderService {
         return new OutboundOrderRes.OrderDto(order);
     }
 
+    // 출고 우선순위 변경: 할당·피킹 중에도 바꿀 수 있으므로 할당 여부는 검사하지 않는다(취소·출고 완료만 엔터티가 거부)
+    @Transactional
+    public OutboundOrderRes.OrderDto changePriority(Long organizationId, Long userId, Long id,
+                                                    OutboundPriority priority) {
+        OutboundOrder order = outboundOrderRepository.findForUpdate(id, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        OutboundPriority previousPriority = order.getPriority();
+        order.changePriority(priority);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "OUTBOUND_PRIORITY_CHANGED",
+                "OutboundOrder",
+                order.getId(),
+                "출고 우선순위: " + previousPriority + " -> " + order.getPriority()
+        ));
+        return new OutboundOrderRes.OrderDto(order);
+    }
+
     // 출고 요청일은 신청 시각 기준 가장 이른 출고일 이후여야 한다(오전 12시 이전 오늘, 이후 내일)
     private void validateRequestedDate(LocalDateTime requestedDate) {
         OutboundRequestDatePolicy.validate(requestedDate, LocalDateTime.now(outboundClock));
@@ -190,7 +231,7 @@ public class OutboundOrderService {
     }
 
     // 재고 충분 여부
-    // TODO 머지 후
+    // TODO 머지 후 B 재고 연동(#5) 후 임시 구현 교체
     private boolean hasEnoughStock(Long organizationId, OutboundOrder outboundOrder) {
         Map<Long, Integer> requested = new HashMap<>();
         for (OutboundLine line : outboundOrder.getLines()) {
