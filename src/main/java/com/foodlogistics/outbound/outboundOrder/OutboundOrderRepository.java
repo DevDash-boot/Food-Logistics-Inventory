@@ -77,4 +77,15 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                         @Param("from") LocalDateTime from,
                         @Param("to") LocalDateTime to,
                         @Param("statuses") Collection<OutboundStatus> statuses);
+
+    // 우선순위별 대기 건수
+    @Query("""
+            select count(o) from OutboundOrder o
+            where o.organization.id = :organizationId
+            and o.priority = :priority
+            and o.status in :statuses
+            """)
+    long countByPriorityAndStatusIn(@Param("organizationId") Long organizationId,
+                                    @Param("priority") OutboundPriority priority,
+                                    @Param("statuses") Collection<OutboundStatus> statuses);
 }

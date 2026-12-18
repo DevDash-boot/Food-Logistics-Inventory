@@ -75,4 +75,16 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
             and pt.outboundOrder.organization.id = :organizationId
             """)
     Optional<PickingTask> findForUpdate(@Param("id") Long id, @Param("organizationId") Long organizationId);
+
+    // 기간 안에 완료한 피킹 작업 수
+    @Query("""
+            select count(pt) from PickingTask pt
+            where pt.outboundOrder.organization.id = :organizationId
+            and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+            and pt.completedAt >= :from
+            and pt.completedAt < :toExclusive
+            """)
+    long countCompleted(@Param("organizationId") Long organizationId,
+                        @Param("from") LocalDateTime from,
+                        @Param("toExclusive") LocalDateTime toExclusive);
 }

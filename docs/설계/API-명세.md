@@ -559,7 +559,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
-| GET | `/api/outbound-orders/summary` | 출고 현황 요약(상태별 건수, 오늘 출고 예정 건수, #8) |
+| GET | `/api/outbound-orders/summary` | 출고 현황 요약(#8, #9). `statusCounts`(상태별 건수), `todayScheduled`(오늘 출고 예정), `urgentPending`(우선순위 `HIGH`이고 출고 완료·취소가 아닌 요청 수, 출고일 무관), `todayPickingCompleted`(오늘 완료한 피킹 작업 수) |
 | POST | `/api/lot-recalls` | LOT 리콜 등록(`ORG_ADMIN`, `201`, #8) |
 | POST | `/api/lot-recalls/{id}/release` | LOT 리콜 해제(`ORG_ADMIN`, `200`, #8) |
 | GET | `/api/lot-recalls` | 리콜 중인 LOT 목록(#8) |

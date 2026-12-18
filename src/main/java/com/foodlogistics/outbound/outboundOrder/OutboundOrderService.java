@@ -12,6 +12,7 @@ import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.allocation.AllocationStatus;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerService;
+import com.foodlogistics.outbound.picking.PickingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,6 +29,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -42,6 +44,7 @@ public class OutboundOrderService {
     private final AllocationRepository allocationRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final ProductRepository productRepository;
+    private final PickingRepository pickingRepository;
 
     // 출고 요청 등록
     @Transactional
@@ -76,7 +79,7 @@ public class OutboundOrderService {
         return new OutboundOrderRes.OrderDto(order, getAvailableQuantities(organizationId, order));
     }
 
-    // 출고 현황 요약 (상태별 건수, 오늘 출고 예정 건수)
+    // 출고 현황 요약 (상태별 건수, 오늘 출고 예정 건수, 긴급 대기 건수, 오늘 완료한 피킹 건수)
     public OutboundOrderRes.SummaryDto summary(Long organizationId) {
         Map<OutboundStatus, Long> statusCounts = new EnumMap<>(OutboundStatus.class);
         for (OutboundStatus status : OutboundStatus.values()) {
@@ -87,10 +90,14 @@ public class OutboundOrderService {
         }
 
         LocalDateTime today = LocalDate.now(outboundClock).atStartOfDay();
+        Set<OutboundStatus> openStatuses = EnumSet.complementOf(EnumSet.of(OutboundStatus.SHIPPED, OutboundStatus.CANCELLED));
         long todayScheduled = outboundOrderRepository.countScheduled(organizationId, today, today.plusDays(1),
-                EnumSet.complementOf(EnumSet.of(OutboundStatus.SHIPPED, OutboundStatus.CANCELLED)));
+                openStatuses);
+        long urgentPending = outboundOrderRepository.countByPriorityAndStatusIn(organizationId,
+                OutboundPriority.HIGH, openStatuses);
+        long todayPickingCompleted = pickingRepository.countCompleted(organizationId, today, today.plusDays(1));
 
-        return new OutboundOrderRes.SummaryDto(statusCounts, todayScheduled);
+        return new OutboundOrderRes.SummaryDto(statusCounts, todayScheduled, urgentPending, todayPickingCompleted);
     }
 
     // 출고 요청 재고 확인 (조회 전용, 상태 변경 없음)
@@ -212,7 +219,7 @@ public class OutboundOrderService {
     }
 
     // 재고 충분 여부
-    // TODO 머지 후
+    // TODO 머지 후 B 재고 연동(#5) 후 임시 구현 교체
     private boolean hasEnoughStock(Long organizationId, OutboundOrder outboundOrder) {
         Map<Long, Integer> requested = new HashMap<>();
         for (OutboundLine line : outboundOrder.getLines()) {
