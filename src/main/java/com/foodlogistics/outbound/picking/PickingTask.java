@@ -51,7 +51,6 @@ public class PickingTask {
         return new PickingTask(outboundOrder);
     }
 
-    // 작업 시작
     public void start(User assignee) {
         if (this.status != PickingStatus.PENDING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "대기 중인 피킹 작업만 시작할 수 있습니다.");

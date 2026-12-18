@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,6 +60,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
 
     private final Map<Long, Balance> balances = new LinkedHashMap<>();
     private final Map<Long, Integer> minShippableDaysByProduct = new HashMap<>();
+    private final Map<Long, String> locationCodes = new HashMap<>();
     private final ReentrantLock stockLock = new ReentrantLock();
     private int allocateCalls;
     private int failAtCall = -1;
@@ -69,6 +71,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     public void reset() {
         balances.clear();
         minShippableDaysByProduct.clear();
+        locationCodes.clear();
         allocateCalls = 0;
         failAtCall = -1;
     }
@@ -89,6 +92,11 @@ public class FakeAllocationStockPort implements AllocationStockPort {
 
     public Balance balance(long balanceId) {
         return balances.get(balanceId);
+    }
+
+    // 위치 코드 지정. 지정하지 않은 balanceId는 위치 코드가 없는 것으로 본다.
+    public void locationCode(long balanceId, String code) {
+        locationCodes.put(balanceId, code);
     }
 
     // ---------- AllocationStockPort ----------
@@ -130,6 +138,18 @@ public class FakeAllocationStockPort implements AllocationStockPort {
         }
         b.allocated -= quantity;
         b.available += quantity;
+    }
+
+    @Override
+    public Map<Long, String> getLocationCodes(Long organizationId, Collection<Long> inventoryBalanceIds) {
+        Map<Long, String> result = new HashMap<>();
+        for (Long balanceId : inventoryBalanceIds) {
+            String code = locationCodes.get(balanceId);
+            if (code != null) {
+                result.put(balanceId, code);
+            }
+        }
+        return result;
     }
 
     // ---------- 내부 ----------

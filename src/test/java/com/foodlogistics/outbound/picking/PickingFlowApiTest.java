@@ -300,6 +300,72 @@ class PickingFlowApiTest {
         expectNotFound(inspect("PASSED", null));
     }
 
+    // ---------- 보관 위치 순서 ----------
+
+    @Test
+    void 피킹_라인은_위치_코드순으로_정렬되고_순서가_1부터_매겨진다() throws Exception {
+        // 라인 저장 순서는 balance 1, 2 이지만 위치 코드는 반대로 준다
+        stock.locationCode(1, "B-01-01");
+        stock.locationCode(2, "A-01-01");
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.content[0].lines[0].inventoryBalanceId").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[0].pickSequence").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].locationCode").value("B-01-01"))
+                .andExpect(jsonPath("$.data.content[0].lines[1].inventoryBalanceId").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].pickSequence").value(2));
+    }
+
+    @Test
+    void 위치_코드가_없는_라인은_맨_뒤로_간다() throws Exception {
+        // balance 1(먼저 저장된 라인)은 위치 코드가 없고, balance 2만 있다
+        stock.locationCode(2, "A-01-01");
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].inventoryBalanceId").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.content[0].lines[1].inventoryBalanceId").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].locationCode").isEmpty())
+                .andExpect(jsonPath("$.data.content[0].lines[1].pickSequence").value(2));
+    }
+
+    @Test
+    void 위치_코드가_모두_없으면_저장_순서를_유지하고_순서가_연속이다() throws Exception {
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].inventoryBalanceId").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[0].pickSequence").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].inventoryBalanceId").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[1].pickSequence").value(2));
+    }
+
+    @Test
+    void 시작과_완료_응답도_같은_위치_순서를_쓴다() throws Exception {
+        stock.locationCode(1, "B-01-01");
+        stock.locationCode(2, "A-01-01");
+        PickingTask task = allocateTwoLots();
+
+        start(task)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.lines[0].pickSequence").value(1));
+
+        // 정렬은 응답에서만 한다: 입력은 저장 순서(line 0=6개, line 1=4개) 그대로 받는다
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines[0].locationCode").value("A-01-01"))
+                .andExpect(jsonPath("$.data.lines[0].quantity").value(4))
+                .andExpect(jsonPath("$.data.lines[1].locationCode").value("B-01-01"))
+                .andExpect(jsonPath("$.data.lines[1].quantity").value(6));
+    }
+
     // ---------- 준비 ----------
 
     private void login(Long organizationId, String role) {

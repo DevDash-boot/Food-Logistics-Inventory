@@ -7,6 +7,7 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.outbound.allocation.Allocation;
+import com.foodlogistics.outbound.allocation.AllocationStockPort;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
@@ -18,9 +19,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -31,6 +31,7 @@ public class PickingService {
     private final OutboundOrderRepository outboundOrderRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final AllocationStockPort allocationStockPort;
 
     // 할당 결과로 피킹 작업 생성 (할당 1건당 라인 1건)
     @Transactional
@@ -64,11 +65,27 @@ public class PickingService {
                 .orElse(List.of());
     }
 
+    // 응답 변환: 위치 코드를 한 번에 조회하고, 위치 코드순으로 정렬한 라인으로 응답을 만든다 (search/start/complete 공용)
+    private PickingRes.PickingTaskDto toDto(Long organizationId, PickingTask pickingTask) {
+        Set<Long> balanceIds = pickingTask.getLines().stream()
+                .map(pickingLine -> pickingLine.getAllocation().getInventoryBalanceId())
+                .collect(Collectors.toSet());
+        Map<Long, String> locationCodes = allocationStockPort.getLocationCodes(organizationId, balanceIds);
+        // todo 위치 코드가 같으면 LOT 유통기한 오름차순(FEFO)으로 정렬한다. 지금은 LOT 날짜를 알 수 없어 라인 ID로 대신한다.
+        Comparator<PickingLine> byLocation = Comparator
+                .comparing((PickingLine l) -> locationCodes.get(l.getAllocation().getInventoryBalanceId()),
+                        Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                .thenComparing(PickingLine::getId);
+        // 엔터티 컬렉션은 건드리지 않고 복사해서 정렬한다
+        List<PickingLine> sortedLines = pickingTask.getLines().stream().sorted(byLocation).toList();
+        return new PickingRes.PickingTaskDto(pickingTask, sortedLines, locationCodes);
+    }
+
     // 피킹 작업 목록
     public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
                                                           Long outboundOrderId, Pageable pageable) {
         Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, pageable);
-        return PageResponse.from(pages.map(PickingRes.PickingTaskDto::new));
+        return PageResponse.from(pages.map(pickingTask -> toDto(organizationId, pickingTask)));
     }
 
     // 출고 요청 → 작업 순서로 잠그고 조회
@@ -81,7 +98,6 @@ public class PickingService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "피킹 작업을 찾을 수 없습니다."));
     }
 
-    // 피킹 작업 시작
     @Transactional
     public PickingRes.PickingTaskDto start(Long organizationId, Long userId, Long taskId) {
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
@@ -89,7 +105,7 @@ public class PickingService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
         pickingTask.start(user);
         pickingTask.getOutboundOrder().startPicking();
-        return new PickingRes.PickingTaskDto(pickingTask);
+        return toDto(organizationId, pickingTask);
     }
 
     // 피킹 작업 완료
@@ -114,7 +130,7 @@ public class PickingService {
                 pickingTask.getId(),
                 "피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
         ));
-        return new PickingRes.PickingTaskDto(pickingTask);
+        return toDto(organizationId, pickingTask);
     }
 
     // 검수 불합격: 피킹 작업과 출고 요청을 재피킹 상태로 되돌린다
