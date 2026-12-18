@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ProductPolicyMySqlTest {
     private static final String HOST = "jdbc:mysql://127.0.0.1:46327/";
     private static final String OPTIONS = "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul";
+    private static final String PRE_ISSUE_FIVE_VERSION = "20261218.1";
     private static final String PRODUCT = "insert into product(organization_id,sku,name,storage_type,status,category_group) "
             + "select id, ?, 'Fixture', 'AMBIENT', 'ACTIVE', 'UNCATEGORIZED' from organization_tb where name='PolicyFixture'";
 
@@ -37,7 +38,7 @@ class ProductPolicyMySqlTest {
             statement.execute("create database " + schema);
         }
         String url = HOST + schema + OPTIONS;
-        Flyway.configure().dataSource(url, "root", pwd).target("20261216.2").load().migrate();
+        Flyway.configure().dataSource(url, "root", pwd).target(PRE_ISSUE_FIVE_VERSION).load().migrate();
         try (var c = DriverManager.getConnection(url, "root", pwd);
              var sql = c.createStatement(); var insert = c.prepareStatement(PRODUCT)) {
             sql.executeUpdate("insert into organization_tb(name,status) values ('PolicyFixture','ACTIVE')");
@@ -54,7 +55,7 @@ class ProductPolicyMySqlTest {
         assertThat(env.getActiveProfiles()).contains("local");
         assertThat(env.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success=1 "
-                + "and script='V20261217_1__add_product_expiration_policy.sql'", Integer.class)).isOne();
+                + "and script='V20261218_3__add_product_expiration_policy.sql'", Integer.class)).isOne();
         assertThat(jdbc.update(PRODUCT, "AFTER")).isOne();
         assertThat(jdbc.queryForObject("select count(*) from product where sku in ('BEFORE','AFTER') "
                 + "and imminent_days=7 and min_shippable_days=1", Integer.class)).isEqualTo(2);

@@ -6,6 +6,9 @@ import com.foodlogistics.inventory.domain.category.ProductCategory;
 import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
+import com.foodlogistics.subscription.billing.BillingKey;
+import com.foodlogistics.subscription.billing.Subscription;
+import com.foodlogistics.subscription.plan.SubscriptionPlan;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -16,6 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,12 +36,17 @@ class ProductPolicyApiTest {
     @Autowired JdbcTemplate db;
     @LocalServerPort int port;
 
-    private Organization admin(String key, String password) {
+    private Organization admin(String key, String password, SubscriptionPlan plan) {
         var org = new Organization("Policy" + key);
         em.persist(org);
         var user = new User(null, "policy-" + key, encoder.encode(password), "Tester", org, UserStatus.ACTIVE);
         em.persist(user);
         em.persist(new UserRole(user, roles.findByRoleCode(RoleCode.ORG_ADMIN)));
+        var billingKey = BillingKey.create(org, "policy-fixture-" + key, "Test card");
+        em.persist(billingKey);
+        var subscription = Subscription.create(org, plan, billingKey);
+        subscription.activate(LocalDateTime.now());
+        em.persist(subscription);
         return org;
     }
 
@@ -50,8 +60,10 @@ class ProductPolicyApiTest {
     void postmanAndDatabase() throws Exception {
         String password = UUID.randomUUID().toString().substring(0, 12);
         Long category = tx.execute(status -> {
-            var org = admin("a", password);
-            admin("b", password);
+            var plan = SubscriptionPlan.create("POLICY_TEST", "Policy fixture", BigDecimal.valueOf(1000), "KRW");
+            em.persist(plan);
+            var org = admin("a", password, plan);
+            admin("b", password, plan);
             var dairy = ProductCategory.builder().organization(org).categoryGroup(ProductCategoryGroup.DAIRY)
                     .name("Dairy").build();
             em.persist(dairy);

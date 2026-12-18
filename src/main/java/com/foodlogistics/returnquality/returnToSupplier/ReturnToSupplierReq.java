@@ -1,6 +1,5 @@
 package com.foodlogistics.returnquality.returnToSupplier;
 
-import com.foodlogistics.inventory.domain.InventoryLot;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;

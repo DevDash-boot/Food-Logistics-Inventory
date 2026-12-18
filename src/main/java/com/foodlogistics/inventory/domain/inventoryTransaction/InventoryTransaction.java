@@ -1,6 +1,8 @@
 package com.foodlogistics.inventory.domain.inventoryTransaction;
 
 import com.foodlogistics.account.user.User;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -73,5 +75,30 @@ public class InventoryTransaction {
         this.referenceType = referenceType;
         this.referenceId = referenceId;
         this.createdBy = createdBy;
+    }
+
+    public static InventoryTransaction putaway(
+            InventoryBalance inventoryBalance,
+            int quantity,
+            Long putawayLineId,
+            User createdBy
+    ) {
+        if (quantity <= 0) {
+            throw new ApiException(
+                    ErrorCode.INVALID_REQUEST,
+                    "적치 수량은 1 이상이어야 합니다."
+            );
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(inventoryBalance)
+                .type(InventoryTransactionType.PUTAWAY)
+                .availableDelta(quantity)
+                .allocatedDelta(0)
+                .quarantinedDelta(0)
+                .referenceType("PUTAWAY_LINE")
+                .referenceId(putawayLineId)
+                .createdBy(createdBy)
+                .build();
     }
 }
