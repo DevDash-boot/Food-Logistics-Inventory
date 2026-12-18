@@ -3,6 +3,7 @@ package com.foodlogistics.outbound.picking;
 import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -34,6 +35,9 @@ public class PickingRes {
     // 작업자별 피킹 생산성: averageSeconds는 (완료-시작) 평균 초, shortRate는 0.0 ~ 1.0
     public record ProductivityDto(Long assigneeId, String assigneeName, long completedCount,
                                   long averageSeconds, double shortRate) {}
+
+    // 생산성 일자별 추이: date는 완료일, 나머지 값의 의미는 ProductivityDto와 같다 (작업이 없는 날은 0)
+    public record DailyProductivityDto(LocalDate date, long completedCount, long averageSeconds, double shortRate) {}
 
     // 부족 사유별 통계: lineCount는 그 사유로 부족 처리된 피킹 라인 수, shortQuantity는 부족 수량 합계(할당 - 실제 피킹)
     public record ShortReasonDto(String reason, long lineCount, long shortQuantity) {}

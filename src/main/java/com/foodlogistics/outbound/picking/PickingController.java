@@ -42,6 +42,16 @@ public class PickingController {
         return ApiResponse.ok(pickingService.productivity(principal.organizationId(), from, to));
     }
 
+    // 생산성 일자별 추이 (완료일 기준 기간 필수, 작업자는 선택)
+    @GetMapping("/api/picking-tasks/productivity/daily")
+    public ResponseEntity<ApiResponse<List<PickingRes.DailyProductivityDto>>> dailyProductivity(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long assigneeId) {
+        return ApiResponse.ok(pickingService.dailyProductivity(principal.organizationId(), from, to, assigneeId));
+    }
+
     // 부족 사유 통계
     @GetMapping("/api/picking-tasks/short-reasons")
     public ResponseEntity<ApiResponse<List<PickingRes.ShortReasonDto>>> shortReason(

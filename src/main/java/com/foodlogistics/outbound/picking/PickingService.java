@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -38,6 +39,9 @@ public class PickingService {
     private final ApplicationEventPublisher eventPublisher;
     private final AllocationStockPort allocationStockPort;
     private final Clock outboundClock;
+
+    // 일자별 추이로 한 번에 조회할 수 있는 최대 일수
+    private static final int MAX_DAILY_DAYS = 92;
 
     // 할당 결과로 피킹 작업 생성 (할당 1건당 라인 1건)
     @Transactional
@@ -162,6 +166,41 @@ public class PickingService {
                 })
                 .sorted(Comparator.comparing(PickingRes.ProductivityDto::assigneeId))
                 .toList();
+    }
+
+    // 생산성 일자별 추이 (완료일 기준 기간, from·to 모두 포함하고 필수. 작업이 없는 날도 0으로 채운다)
+    public List<PickingRes.DailyProductivityDto> dailyProductivity(Long organizationId, LocalDate from, LocalDate to,
+                                                                   Long assigneeId) {
+        if (from == null || to == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일과 종료일은 필수입니다.");
+        }
+        if (from.isAfter(to)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일은 종료일보다 늦을 수 없습니다.");
+        }
+        if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_DAILY_DAYS) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 기간은 " + MAX_DAILY_DAYS + "일 이하여야 합니다.");
+        }
+        Map<LocalDate, List<PickingRepository.ProductivityRow>> byDate = pickingRepository
+                .findProductivityRows(organizationId, from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
+                .filter(row -> assigneeId == null || assigneeId.equals(row.assigneeId()))
+                .collect(Collectors.groupingBy(row -> row.completedAt().toLocalDate()));
+
+        List<PickingRes.DailyProductivityDto> result = new ArrayList<>();
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+            List<PickingRepository.ProductivityRow> rows = byDate.getOrDefault(date, List.of());
+            if (rows.isEmpty()) {
+                result.add(new PickingRes.DailyProductivityDto(date, 0, 0, 0.0));
+                continue;
+            }
+            long totalSeconds = rows.stream()
+                    .mapToLong(r -> Duration.between(r.startedAt(), r.completedAt()).getSeconds()).sum();
+            long lineCount = rows.stream().mapToLong(PickingRepository.ProductivityRow::lineCount).sum();
+            long shortCount = rows.stream().mapToLong(PickingRepository.ProductivityRow::shortLineCount).sum();
+            result.add(new PickingRes.DailyProductivityDto(date, rows.size(),
+                    Math.round((double) totalSeconds / rows.size()),
+                    lineCount == 0 ? 0.0 : (double) shortCount / lineCount));
+        }
+        return result;
     }
 
     // 부족 사유별 통계
