@@ -101,8 +101,9 @@ class InboundOrderQueryTest {
 
     private InboundOrderReq.InspectionReq inspection(Long lineId, int pass, String temperature, String reason) {
         var today = LocalDate.now().atStartOfDay();
-        return new InboundOrderReq.InspectionReq(lineId, 100, today.minusDays(1), today.plusDays(30),
+        var lot = new InboundOrderReq.LotInspectionReq(100, today.minusDays(1), today.plusDays(30),
                 reason, new BigDecimal(temperature), pass, 100 - pass);
+        return new InboundOrderReq.InspectionReq(lineId, List.of(lot));
     }
 
     @ParameterizedTest
@@ -147,9 +148,9 @@ class InboundOrderQueryTest {
         service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
         mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(as(staff))
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"inspectionLines":[{"inboundLineId":%d,"receivedQuantity":100,"passQuantity":100,
-                        "failQuantity":0,"temperature":5,"manufactureDate":"%s","expirationDate":"%s"}]}
-                        """.formatted(id, line.manufactureDate(), line.expirationDate())))
+                        {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":100,
+                        "failQuantity":0,"temperature":5,"manufactureDate":"%s","expirationDate":"%s"}]}]}
+                        """.formatted(id, line.lots().getFirst().manufactureDate(), line.lots().getFirst().expirationDate())))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_STATE"))
                 .andExpect(jsonPath("$.message").value(containsString("이미 검수가 완료")));
@@ -233,7 +234,7 @@ class InboundOrderQueryTest {
     }
 
     @Test
-    void 부분합격_확정_후_합격분만_LOT에_연결되고_전량불합격_항목도_조회된다() throws Exception {
+    void 검수시_불합격까지_LOT에_연결하고_합격분만_확정한다() throws Exception {
         var order = order(supplier, chilled, product("냉동상품", StorageType.FROZEN));
         Long id = order.inboundOrderId();
         var lines = order.lines();
@@ -246,7 +247,9 @@ class InboundOrderQueryTest {
                 .andExpect(jsonPath("$.data.status").value("PARTIAL_PASSED"))
                 .andExpect(jsonPath(FIRST + ".result").value("PARTIAL_PASS"))
                 .andExpect(jsonPath(FIRST + ".inspectorId").value(staff.userId()))
-                .andExpect(jsonPath(FIRST + ".lotId").value(nullValue()));
+                .andExpect(jsonPath(FIRST + ".lotReceivedQuantity").value(100))
+                .andExpect(jsonPath(FIRST + ".lotId").isNumber())
+                .andExpect(jsonPath("$.data.lineDetailRes[1].lotId").isNumber());
 
         mvc.perform(post(BASE + "/{id}/confirm", id).with(as(staff)))
                 .andExpect(status().isOk())
@@ -265,7 +268,7 @@ class InboundOrderQueryTest {
                 .andExpect(jsonPath(FIRST + ".lotNumber").isNotEmpty())
                 .andExpect(jsonPath("$.data.lineDetailRes[1].result").value("FAILED"))
                 .andExpect(jsonPath("$.data.lineDetailRes[1].reason").value("냉장 설비 고장"))
-                .andExpect(jsonPath("$.data.lineDetailRes[1].lotId").value(nullValue()));
+                .andExpect(jsonPath("$.data.lineDetailRes[1].lotId").isNumber());
     }
 
     @ParameterizedTest
@@ -302,8 +305,8 @@ class InboundOrderQueryTest {
         var today = LocalDate.now().atStartOfDay();
         mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(as(staff))
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"inspectionLines":[{"inboundLineId":%d,"receivedQuantity":100,"passQuantity":%d,
-                        "failQuantity":%d,"temperature":%s,"reason":"%s","manufactureDate":"%s","expirationDate":"%s"}]}
+                        {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":%d,
+                        "failQuantity":%d,"temperature":%s,"reason":"%s","manufactureDate":"%s","expirationDate":"%s"}]}]}
                         """.formatted(order.lines().getFirst().inboundLineId(), pass, 100 - pass,
                                 temperature, reason, today.minusDays(2), today.plusDays(expiryDays))))
                 .andExpect(status().isBadRequest())
