@@ -49,6 +49,9 @@ public class OutboundOrderService {
         Organization organization = organizationId == null ? null : findOrganization(organizationId);
         Customer customer = customerService.getActiveCustomer(organizationId, req.customerId());
         OutboundOrder order = OutboundOrder.create(organization, customer, req.requestedDate());
+        if (req.priority() != null) {
+            order.changePriority(req.priority());
+        }
         validateRequestedDate(req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
             order.addLine(findProduct(organizationId, lineDto.productId()), lineDto.requestedQuantity());
@@ -168,6 +171,25 @@ public class OutboundOrderService {
                 order.getId(),
                 "출고 요청 상태: " + previousStatus
                         + " -> " + order.getStatus()
+        ));
+        return new OutboundOrderRes.OrderDto(order);
+    }
+
+    // 출고 우선순위 변경: 할당·피킹 중에도 바꿀 수 있으므로 할당 여부는 검사하지 않는다(취소·출고 완료만 엔터티가 거부)
+    @Transactional
+    public OutboundOrderRes.OrderDto changePriority(Long organizationId, Long userId, Long id,
+                                                    OutboundPriority priority) {
+        OutboundOrder order = outboundOrderRepository.findForUpdate(id, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        OutboundPriority previousPriority = order.getPriority();
+        order.changePriority(priority);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "OUTBOUND_PRIORITY_CHANGED",
+                "OutboundOrder",
+                order.getId(),
+                "출고 우선순위: " + previousPriority + " -> " + order.getPriority()
         ));
         return new OutboundOrderRes.OrderDto(order);
     }

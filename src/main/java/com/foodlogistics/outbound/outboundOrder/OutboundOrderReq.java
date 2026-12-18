@@ -20,8 +20,9 @@ public class OutboundOrderReq {
     public record CreateDto(
             @NotNull(message = "출고일은 필수입니다.") LocalDateTime requestedDate,
             @NotNull(message = "출고처는 필수입니다.") Long customerId,
-            @NotEmpty(message = "출고 상품은 1개 이상입니다.")
-            List<@Valid @NotNull LineDto> lines) {}
+            @NotEmpty(message = "출고 상품은 1개 이상입니다.") List<@Valid @NotNull LineDto> lines,
+            @Schema(description = "출고 우선순위(HIGH 상, NORMAL 중, LOW 하). 생략하면 NORMAL")
+            OutboundPriority priority) {}
 
     // 츨고 요청 상품
     @Schema(name = "OutboundOrderLineReqDto")
@@ -38,7 +39,13 @@ public class OutboundOrderReq {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {}
 
     // 출고 요청 상품 수량 수정
+    @Schema(name = "OutboundOrderChangeQuantityDto")
     public record ChangeQuantityDto(
             @NotNull(message = "요청 수량은 필수입니다.")
             @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
+
+    // 출고 우선순위 변경
+    @Schema(name = "OutboundOrderChangePriorityDto")
+    public record ChangePriorityDto(
+            @NotNull(message = "우선순위는 필수입니다.") OutboundPriority priority) {}
 }

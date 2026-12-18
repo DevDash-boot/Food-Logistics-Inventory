@@ -81,4 +81,15 @@ public class OutboundOrderController {
         OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id);
         return ApiResponse.ok(res);
     }
+
+    // 출고 우선순위 변경
+    @PatchMapping("/api/outbound-orders/{id}/priority")
+    public ResponseEntity<ApiResponse<OrderDto>> changePriority(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody OutboundOrderReq.ChangePriorityDto changePriorityDto) {
+        OrderDto res = outboundOrderService.changePriority(principal.organizationId(), principal.userId(), id,
+                changePriorityDto.priority());
+        return ApiResponse.ok(res);
+    }
 }

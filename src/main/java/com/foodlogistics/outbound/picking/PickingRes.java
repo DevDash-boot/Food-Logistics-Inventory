@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 
 import java.util.List;
@@ -10,14 +11,15 @@ public class PickingRes {
 
     // 피킹 작업 응답 (assigneeId는 시작 전에는 null)
     public record PickingTaskDto(Long id, Long outboundOrderId, OutboundStatus outboundStatus,
-                                 PickingStatus pickingStatus, Long assigneeId, List<PickingLineDto> lines) {
+                                 PickingStatus pickingStatus, Long assigneeId, List<PickingLineDto> lines,
+                                 OutboundPriority priority) {
         // sortedLines: 서비스가 정렬한 라인. locationCodes: inventoryBalanceId → 위치 코드 (없는 라인은 null)
         public PickingTaskDto(PickingTask pickingTask, List<PickingLine> sortedLines,
                               Map<Long, String> locationCodes) {
             this(pickingTask.getId(), pickingTask.getOutboundOrder().getId(),
                     pickingTask.getOutboundOrder().getStatus(), pickingTask.getStatus(),
                     pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId(),
-                    toLineDtos(sortedLines, locationCodes));
+                    toLineDtos(sortedLines, locationCodes), pickingTask.getOutboundOrder().getPriority());
         }
 
         // 받은 순서대로 pickSequence를 1부터 매긴다. (정렬은 서비스에서 한다)

@@ -8,10 +8,9 @@ import java.util.List;
 import java.util.Map;
 
 public class OutboundOrderRes {
-
     // 출고 요청 응답
     public record OrderDto(Long id, OutboundStatus status, LocalDateTime requestedDate,
-                           Long customerId, String customerName, List<LineDto> lines) {
+                           Long customerId, String customerName, List<LineDto> lines, OutboundPriority priority) {
         public OrderDto(OutboundOrder order) {
             this(order, order.getLines().stream().map(LineDto::new).toList());
         }
@@ -25,7 +24,7 @@ public class OutboundOrderRes {
 
         private OrderDto(OutboundOrder order, List<LineDto> lines) {
             this(order.getId(), order.getStatus(), order.getRequestedDate(),
-                    order.getCustomer().getId(), order.getCustomer().getName(), lines);
+                    order.getCustomer().getId(), order.getCustomer().getName(), lines, order.getPriority());
         }
     }
 
