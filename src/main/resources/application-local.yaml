@@ -13,6 +13,8 @@ spring:
     enabled: true
     # 마이그레이션 도입 전에 만든 개발 DB는 V1이 적용된 것으로 기록하고 넘어간다.
     baseline-on-migrate: true
+    # 이미 적용된 마이그레이션보다 낮은 버전의 SQL도 뒤늦게 추가된 경우 적용할 수 있도록 허용한다.
+    out-of-order: true
 
 server:
   port: ${SERVER_PORT:8080}
