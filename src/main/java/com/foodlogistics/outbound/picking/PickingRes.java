@@ -35,6 +35,9 @@ public class PickingRes {
     public record ProductivityDto(Long assigneeId, String assigneeName, long completedCount,
                                   long averageSeconds, double shortRate) {}
 
+    // 부족 사유별 통계: lineCount는 그 사유로 부족 처리된 피킹 라인 수, shortQuantity는 부족 수량 합계(할당 - 실제 피킹)
+    public record ShortReasonDto(String reason, long lineCount, long shortQuantity) {}
+
     // 피킹 라인 응답 (quantity는 피킹 전에는 null)
     public record PickingLineDto(Long id, Long allocationId, Long inventoryBalanceId, Long inventoryLotId,
                                  int allocatedQuantity, Integer quantity, String shortReason, String locationCode,

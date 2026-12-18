@@ -164,6 +164,18 @@ public class PickingService {
                 .toList();
     }
 
+    // 부족 사유별 통계
+    public List<PickingRes.ShortReasonDto> shortReasons(Long organizationId, LocalDate from, LocalDate to) {
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일은 종료일보다 늦을 수 없습니다.");
+        }
+        LocalDateTime fromTime = from == null ? null : from.atStartOfDay();
+        LocalDateTime toExclusive = to == null ? null : to.plusDays(1).atStartOfDay();
+        return pickingRepository.findShortReasonRows(organizationId, fromTime, toExclusive).stream()
+                .map(row -> new PickingRes.ShortReasonDto(row.reason(), row.lineCount(), row.shortQuantity()))
+                .toList();
+    }
+
     // 피킹 담당자 변경
     @Transactional
     public PickingRes.PickingTaskDto reassign(Long organizationId, Long userId, Long taskId, Long newAssigneeId) {

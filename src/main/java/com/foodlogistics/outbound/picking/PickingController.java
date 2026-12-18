@@ -42,6 +42,16 @@ public class PickingController {
         return ApiResponse.ok(pickingService.productivity(principal.organizationId(), from, to));
     }
 
+    // 부족 사유 통계
+    @GetMapping("/api/picking-tasks/short-reasons")
+    public ResponseEntity<ApiResponse<List<PickingRes.ShortReasonDto>>> shortReason(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        List<PickingRes.ShortReasonDto> res = pickingService.shortReasons(principal.organizationId(), from, to);
+        return ApiResponse.ok(res);
+    }
+
     // 피킹 시작
     @PostMapping("/api/picking-tasks/{id}/start")
     public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> start(

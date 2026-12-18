@@ -59,6 +59,27 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                              @Param("outboundOrderId") Long outboundOrderId,
                              Pageable pageable);
 
+    // 부족 사유 집계용 한 줄
+    record ShortReasonRow(String reason, long lineCount, long shortQuantity) {}
+
+    // 부족 사유별 집계 (완료된 작업의 부족 라인, 완료 시각 기간)
+    @Query("""
+            select new com.foodlogistics.outbound.picking.PickingRepository$ShortReasonRow(
+                l.shortReason, count(l), sum(l.allocation.quantity - l.quantity))
+            from PickingLine l
+            where l.pickingTask.outboundOrder.organization.id = :organizationId
+            and l.pickingTask.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+            and l.shortReason is not null
+            and l.quantity < l.allocation.quantity
+            and (:from is null or l.pickingTask.completedAt >= :from)
+            and (:toExclusive is null or l.pickingTask.completedAt < :toExclusive)
+            group by l.shortReason
+            order by count(l) desc, l.shortReason asc
+            """)
+    List<ShortReasonRow> findShortReasonRows(@Param("organizationId") Long organizationId,
+                                             @Param("from") LocalDateTime from,
+                                             @Param("toExclusive") LocalDateTime toExclusive);
+
     // 출고 요청 ID만 조회
     @Query("""
             select pt.outboundOrder.id from PickingTask pt
