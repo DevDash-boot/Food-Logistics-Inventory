@@ -9,6 +9,9 @@ import {
   updateNotice,
 } from '../../api/board.js'
 import { CATEGORY_LABELS } from './labels.js'
+import DesignSwitcher from '../../components/DesignSwitcher.jsx'
+import { useDesign } from '../../components/useDesign.js'
+import { BOARD_DESIGNS } from './designs.js'
 import './board.css'
 
 // 작성·수정 화면. 주소에 id가 있으면 수정, 없으면 작성이다.
@@ -16,6 +19,7 @@ function BoardFormPage({ kind }) {
   const { id } = useParams()
   const navigate = useNavigate()
   const isNotice = kind === 'notices'
+  const [design, setDesign] = useDesign(`board-${kind}`, BOARD_DESIGNS)
   const editing = Boolean(id)
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
@@ -61,12 +65,13 @@ function BoardFormPage({ kind }) {
   }
 
   return (
-    <div className="bd">
+    <div className="bd" data-design={design}>
       <div className="bd-top">
         <h1>
           {isNotice ? '공지' : '인수인계'} {editing ? '수정' : '쓰기'}
         </h1>
       </div>
+      <div className="bd-body">
       <form className="bd-form" onSubmit={submit}>
         {!isNotice && (
           <label>
@@ -108,6 +113,8 @@ function BoardFormPage({ kind }) {
           </Link>
         </div>
       </form>
+      </div>
+      <DesignSwitcher options={BOARD_DESIGNS} value={design} onChange={setDesign} />
     </div>
   )
 }

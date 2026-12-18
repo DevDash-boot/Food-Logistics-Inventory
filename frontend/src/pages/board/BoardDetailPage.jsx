@@ -12,6 +12,9 @@ import {
 import { useAuth } from '../../auth/useAuth.js'
 import BoardTabs from './BoardTabs.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS, formatDateTime } from './labels.js'
+import DesignSwitcher from '../../components/DesignSwitcher.jsx'
+import { useDesign } from '../../components/useDesign.js'
+import { BOARD_DESIGNS } from './designs.js'
 import './board.css'
 
 // 공지사항(kind='notices')과 인수인계(kind='handovers')의 상세 화면
@@ -20,6 +23,7 @@ function BoardDetailPage({ kind }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const isNotice = kind === 'notices'
+  const [design, setDesign] = useDesign(`board-${kind}`, BOARD_DESIGNS)
   const isAdmin = (user.roleCodes ?? []).includes('ORG_ADMIN')
   const [post, setPost] = useState(null)
   const [comment, setComment] = useState('')
@@ -84,7 +88,7 @@ function BoardDetailPage({ kind }) {
     })
 
   return (
-    <div className="bd">
+    <div className="bd" data-design={design}>
       <div className="bd-top">
         <Link to={`/board/${kind}`} className="bd-btn">
           목록으로
@@ -92,6 +96,7 @@ function BoardDetailPage({ kind }) {
         <BoardTabs />
       </div>
 
+      <div className="bd-body">
       {error && (
         <p className="bd-error" role="alert">
           {error}
@@ -101,6 +106,7 @@ function BoardDetailPage({ kind }) {
         !error && <p className="bd-sub">불러오는 중...</p>
       ) : (
         <article className="bd-doc">
+          <div className="bd-doc-head">
           <div className="bd-meta">
             {post.pinned && <b>고정 공지</b>}
             {!isNotice && <b>{CATEGORY_LABELS[post.category]}</b>}
@@ -116,6 +122,8 @@ function BoardDetailPage({ kind }) {
             <span>{formatDateTime(post.createdAt)}</span>
             {post.updatedAt !== post.createdAt && <span>수정 {formatDateTime(post.updatedAt)}</span>}
           </div>
+          </div>
+          <div className="bd-doc-body">
           <div className="bd-content">{post.content}</div>
 
           <div className="bd-actions">
@@ -174,8 +182,11 @@ function BoardDetailPage({ kind }) {
               </form>
             </section>
           )}
+          </div>
         </article>
       )}
+      </div>
+      <DesignSwitcher options={BOARD_DESIGNS} value={design} onChange={setDesign} />
     </div>
   )
 }

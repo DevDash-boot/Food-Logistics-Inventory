@@ -1,0 +1,77 @@
+/* 신규 대시보드 6~10: 공통 구조 + 테마별 시각 언어 */
+.cd { --cd-bg:#f3f4f7; --cd-panel:#fff; --cd-fg:#202536; --cd-muted:#697184; --cd-accent:#5b63d8; margin:calc(var(--space-4) * -1); padding:clamp(18px,3vw,36px); min-height:80vh; background:var(--cd-bg); color:var(--cd-fg); }
+.cd-hero { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; padding:clamp(22px,4vw,48px); background:var(--cd-panel); border-radius:var(--cd-radius,16px); }
+.cd-hero span,.cd-hero>div>span,.cd-section-title small { font-size:.72rem; font-weight:800; letter-spacing:.13em; color:var(--cd-accent); }
+.cd-hero h1 { margin:12px 0 8px; font-size:clamp(2rem,5vw,4rem); line-height:1.05; letter-spacing:-.05em; }
+.cd-hero p { margin:0; color:var(--cd-muted); }
+.cd-date { min-width:130px; display:grid; justify-items:end; }
+.cd-date small { color:var(--cd-muted); }
+.cd-date strong { font-size:clamp(2.5rem,6vw,4.5rem); line-height:1; }
+.cd-date span { color:var(--cd-muted); }
+.cd-flow,.cd-panel { margin-top:18px; padding:clamp(18px,3vw,28px); background:var(--cd-panel); border-radius:var(--cd-radius,16px); }
+.cd-section-title { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:18px; }
+.cd-section-title h2 { margin:5px 0 0; font-size:1.35rem; }
+.cd-section-title>b { color:var(--cd-accent); }
+.cd-stages { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; }
+.cd-stage { display:grid; gap:8px; min-width:0; padding:16px; border:1px solid color-mix(in srgb,var(--cd-fg) 15%,transparent); border-radius:var(--cd-radius,12px); color:inherit; text-decoration:none; }
+.cd-stage>span { color:var(--cd-muted); font:700 .75rem ui-monospace,monospace; }
+.cd-stage strong { font-size:clamp(1.6rem,3vw,2.4rem); }
+.cd-stage small { color:var(--cd-muted); overflow-wrap:anywhere; }
+.cd-stage i { height:5px; overflow:hidden; border-radius:9px; background:color-mix(in srgb,var(--cd-accent) 13%,transparent); }
+.cd-stage i:after { content:''; display:block; width:var(--level); height:100%; background:var(--cd-accent); }
+.cd-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+.cd-task { display:grid; grid-template-columns:34px 1fr auto 20px; align-items:center; gap:10px; padding:15px 0; border-top:1px solid color-mix(in srgb,var(--cd-fg) 12%,transparent); color:inherit; text-decoration:none; }
+.cd-task>span { color:var(--cd-accent); font:700 .8rem ui-monospace,monospace; }
+.cd-task>b { font-size:1.25rem; }
+.cd-task>i { color:var(--cd-accent); font-style:normal; }
+.cd-section-title>a { color:var(--cd-accent); font-weight:700; text-decoration:none; }
+.cd-notices ul { list-style:none; margin:0; padding:0; }
+.cd-notices li { border-top:1px solid color-mix(in srgb,var(--cd-fg) 12%,transparent); }
+.cd-notices li a { display:grid; grid-template-columns:78px 1fr; gap:12px; padding:14px 0; color:inherit; text-decoration:none; }
+.cd-notices li small { color:var(--cd-accent); font-weight:800; }
+.cd-notices li strong { overflow-wrap:anywhere; }
+.cd-empty { padding:18px 0; color:var(--cd-muted); }
+.cd-error { padding:12px; background:#7f1d1d; color:white; }
+.cd-editorial { --cd-bg:#eee9df; --cd-panel:#faf7f0; --cd-fg:#28231f; --cd-muted:#746b60; --cd-accent:#a13b2d; --cd-radius:0; }
+.cd-editorial .cd-hero { border-top:8px solid #28231f; border-bottom:1px solid #28231f; }
+.cd-editorial .cd-hero h1 { font-family:Georgia,'Malgun Gothic',serif; }
+.cd-editorial .cd-stage { border:0; border-top:3px solid #28231f; border-radius:0; padding-inline:4px; }
+.cd a:focus-visible { outline:3px solid var(--cd-accent); outline-offset:3px; }
+@media(max-width:760px) { .cd-grid { grid-template-columns:1fr; } .cd-stages { grid-template-columns:repeat(2,minmax(0,1fr)); } .cd-hero { align-items:flex-start; flex-direction:column; } .cd-date { justify-items:start; } }
+@media(max-width:390px) { .cd { padding:14px; } .cd-stages { grid-template-columns:1fr 1fr; gap:7px; } .cd-stage { padding:11px; } .cd-task { grid-template-columns:28px 1fr auto; } .cd-task>i { display:none; } }
+@media(prefers-reduced-motion:no-preference) { .cd-stage,.cd-task { transition:transform .16s ease; } .cd-stage:hover,.cd-task:hover { transform:translateY(-2px); } }
+
+/* ===== 시안 11~15: 연금술, 픽셀, 메트로, 스튜디오, 베이직 ===== */
+.cd-alchemy { background: #1e1611; color: #f3e3c3; font-family: Georgia, "Malgun Gothic", serif; }
+.cd-alchemy .cd-hero, .cd-alchemy .cd-panel, .cd-alchemy .cd-stage { background: #2c2119; border: 1px solid #d9a441; color: #f3e3c3; }
+.cd-alchemy .cd-date strong, .cd-alchemy .cd-stage strong { color: #d9a441; }
+
+.cd-pixel { background: #120b29; color: #ffffff; font-family: ui-monospace, "Malgun Gothic", monospace; }
+.cd-pixel .cd-hero, .cd-pixel .cd-panel, .cd-pixel .cd-stage { background: #1e1342; border: 2px solid #39ff14; box-shadow: 4px 4px 0 #ff3b9a; color: #ffffff; }
+.cd-pixel .cd-date strong, .cd-pixel .cd-stage strong { color: #39ff14; }
+
+
+
+
+.cd a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .cd * { transition: none !important; animation: none !important; }
+}
+
+/* ===== 시안: 콜드체인 빙하, 플립보드 (Stitch 시안 16, 25) ===== */
+.cd-glacier { --cd-bg:#e8f3f9; --cd-panel:#fff; --cd-fg:#0b253c; --cd-muted:#46657e; --cd-accent:#0369a1; --cd-radius:14px; background:linear-gradient(180deg,#e5f2f8 0%,#f4fafd 100%); }
+.cd-glacier .cd-hero { background:#0b253c; color:#e6f4fa; }
+.cd-glacier .cd-hero span,.cd-glacier .cd-hero>div>span { color:#7dd3fc; }
+.cd-glacier .cd-hero p,.cd-glacier .cd-date small,.cd-glacier .cd-date span { color:#a9c6d9; }
+.cd-glacier .cd-date strong { color:#38bdf8; font-family:ui-monospace,monospace; }
+.cd-glacier .cd-flow,.cd-glacier .cd-panel { border:1px solid #c7e0ee; box-shadow:0 2px 10px rgba(11,37,60,.05); }
+.cd-glacier .cd-stage { background:linear-gradient(180deg,#fff 0%,#f7fbfe 100%); border-color:#c7e0ee; }
+.cd-glacier .cd-stage strong { font-family:ui-monospace,monospace; color:#0369a1; }
+.cd-glacier .cd-stage i:after { background:#0ea5e9; }
+
+.cd-flap { --cd-bg:#141413; --cd-panel:#222220; --cd-fg:#f7f7f5; --cd-muted:#a1a1aa; --cd-accent:#facc15; --cd-radius:6px; }
+.cd-flap .cd-hero,.cd-flap .cd-flow,.cd-flap .cd-panel { border:1px solid #3a3a36; }
+.cd-flap .cd-date strong { font-family:ui-monospace,monospace; color:#facc15; }
+.cd-flap .cd-stage { border:1px solid #3a3a36; background:linear-gradient(180deg,#272724 0%,#272724 49%,#191917 50%,#222220 51%,#222220 100%); }
+.cd-flap .cd-stage strong { font-family:ui-monospace,monospace; color:#facc15; }
+.cd-flap .cd-error { background:#7f1d1d; }

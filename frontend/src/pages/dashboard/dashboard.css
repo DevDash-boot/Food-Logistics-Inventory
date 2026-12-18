@@ -1,131 +1,226 @@
-/* 대시보드 스타일. 출고 상태를 컨베이어 벨트 모양 막대로 보여 준다. */
+/* 대시보드: 하역장. 출고 단계마다 도크 셔터가 있고, 건수만큼 셔터가 올라가 상자가 보인다. */
 .db {
-  --db-ink: #10262e;
-  --db-frost: #eaf1f3;
-  --db-paper: #fbfcfc;
-  --db-line: #b9c9ce;
-  --db-steel: #4f6a74;
-  --db-hazard: #f0b400;
-  --db-alert: #c8341f;
-  margin: calc(var(--space-3) * -1);
-  padding: var(--space-4);
-  background: var(--db-frost);
-  color: var(--db-ink);
-}
-
-.db h1,
-.db h2 {
-  letter-spacing: -0.02em;
-}
-
-.db-hello {
-  margin: 0 0 var(--space-1);
-  font-size: 2rem;
-  font-weight: 800;
-}
-
-.db-sub {
-  margin: 0 0 var(--space-4);
-  color: var(--db-steel);
+  --asphalt: #1d2023;
+  --concrete: #cfd3d4;
+  --steel: #8c979c;
+  --steel-light: #bcc5c9;
+  --orange: #ff5a1f;
+  --paper: #f6f7f7;
+  --red: #c42618;
+  --signal: Bahnschrift, 'Arial Narrow', 'Malgun Gothic', system-ui, sans-serif;
+  margin: calc(var(--space-4) * -1);
+  background: var(--concrete);
+  color: var(--asphalt);
 }
 
 .db a:focus-visible {
-  outline: 3px solid var(--db-hazard);
-  outline-offset: 2px;
+  outline: 4px solid var(--asphalt);
+  outline-offset: 3px;
 }
 
-.db-panel {
-  margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 2px solid var(--db-ink);
-  border-radius: 6px;
-  background: var(--db-paper);
+/* 첫머리: 큰 인사와 오늘 출고 예정 건수 */
+.db-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
 }
 
-.db-panel h2 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
+.db-hello {
+  padding: var(--space-4);
+}
+
+.db-hello h1 {
+  margin: 0;
+  font-family: var(--signal);
+  font-size: clamp(2.25rem, 6.5vw, 4.75rem);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.db-hello p {
+  margin: var(--space-3) 0 0;
+  font-size: 1.05rem;
+}
+
+.db-today {
+  display: grid;
+  align-content: center;
+  padding: var(--space-4);
+  background: var(--orange);
+  color: var(--asphalt);
+}
+
+.db-today b {
+  font-family: var(--signal);
+  font-size: clamp(5rem, 14vw, 9.5rem);
+  font-weight: 900;
+  line-height: 0.85;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-today span {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+/* 도크 줄 */
+.db-yard {
+  padding: var(--space-4) var(--space-4) 0;
+  background: var(--asphalt);
+}
+
+.db-yard h2 {
   margin: 0 0 var(--space-3);
-  font-size: 1.15rem;
+  color: var(--paper);
+  font-family: var(--signal);
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
 }
 
-.db-panel h2 span {
-  color: var(--db-steel);
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-
-/* 컨베이어 벨트: 상태별 건수만큼 폭을 차지하는 칸 */
-.db-belt {
-  display: flex;
-  min-height: 72px;
+.db-docks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
-  border: 2px solid var(--db-ink);
-  border-radius: 6px;
-  background: repeating-linear-gradient(90deg, var(--db-ink) 0 2px, transparent 2px 12px);
   list-style: none;
-  overflow: hidden;
 }
 
-.db-belt li {
-  display: flex;
-  min-width: 56px;
-}
-
-.db-belt a {
-  display: grid;
-  flex: 1;
-  align-content: center;
-  gap: 2px;
-  padding: var(--space-2);
-  border-right: 2px solid var(--db-ink);
-  background: var(--db-paper);
-  color: inherit;
+.db-docks a {
+  display: block;
+  color: var(--paper);
   text-decoration: none;
 }
 
-.db-belt li:last-child a {
-  border-right: 0;
+.db-door {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 3px;
+  height: 188px;
+  padding: 6px;
+  border: 8px solid #3b4247;
+  border-bottom: 0;
+  background: #0b0d0e;
+  overflow: hidden;
 }
 
-.db-belt a:hover {
-  background: var(--db-hazard);
+.db-box {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--asphalt);
+  background: var(--orange);
 }
 
-.db-belt b {
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
+.db-more {
+  align-self: flex-end;
+  color: var(--orange);
+  font-family: var(--signal);
+  font-weight: 800;
+}
+
+.db-shutter {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc((1 - var(--open)) * 100%);
+  border-bottom: 8px solid var(--orange);
+  background: repeating-linear-gradient(180deg, var(--steel-light) 0 10px, var(--steel) 10px 13px);
+  animation: db-roll 1100ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes db-roll {
+  from {
+    height: 100%;
+  }
+}
+
+.db-docks a:hover .db-shutter {
+  filter: brightness(1.15);
+}
+
+.db-gate {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--paper);
+  color: var(--asphalt);
+}
+
+.db-gate span {
+  font-weight: 700;
+}
+
+.db-gate b {
+  font-family: var(--signal);
+  font-size: 2.25rem;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-.db-belt span {
-  font-size: 0.8rem;
-  white-space: nowrap;
+.db-docks li[data-zero='true'] .db-gate {
+  background: var(--steel-light);
+  color: #4a5459;
 }
 
-.db-belt li[data-zero='true'] a {
-  background: var(--db-frost);
-  color: var(--db-steel);
+/* 바닥 안전선 */
+.db-floor {
+  height: 18px;
+  margin: 0 calc(var(--space-4) * -1);
+  background: repeating-linear-gradient(-45deg, #ffd21f 0 16px, var(--asphalt) 16px 32px);
 }
 
+.db-notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--red);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+/* 아래 세 구역 */
 .db-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
   gap: var(--space-4);
+  padding: var(--space-4);
 }
 
-.db-grid .db-panel {
-  margin-bottom: 0;
+.db-sign {
+  background: var(--paper);
+  border-bottom: 8px solid var(--asphalt);
 }
 
-/* 업무 요약 숫자 */
+.db-sign h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--asphalt);
+  color: var(--paper);
+  font-family: var(--signal);
+  font-size: 1.2rem;
+}
+
+.db-sign h2 a {
+  color: var(--orange);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.db-sign-body {
+  padding: var(--space-3);
+}
+
 .db-tasks {
   display: grid;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -133,17 +228,24 @@
 
 .db-tasks a {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-2) 0;
-  border-bottom: 1px dashed var(--db-line);
+  border-bottom: 2px solid var(--concrete);
   color: inherit;
+  font-weight: 600;
   text-decoration: none;
 }
 
+.db-tasks a:hover {
+  color: var(--orange);
+}
+
 .db-tasks b {
-  font-size: 1.75rem;
+  font-family: var(--signal);
+  font-size: 2.5rem;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -158,44 +260,65 @@
 .db-list a {
   display: block;
   padding: var(--space-2) var(--space-3);
-  border-left: 6px solid var(--db-ink);
-  background: var(--db-frost);
+  border-left: 8px solid var(--orange);
+  background: var(--concrete);
   color: inherit;
+  font-weight: 600;
   text-decoration: none;
 }
 
 .db-list a:hover {
-  border-left-color: var(--db-hazard);
+  background: var(--asphalt);
+  color: var(--paper);
+}
+
+.db-list small {
+  display: block;
+  color: #4a5459;
+  font-weight: 400;
+}
+
+.db-list a:hover small {
+  color: var(--steel-light);
 }
 
 .db-note {
   margin: 0;
-  color: var(--db-steel);
 }
 
-/* 아직 연결되지 않은 영역은 경고 테이프 테두리로 표시한다 */
-.db-pending {
+/* 아직 연결되지 않은 구역: 닫힌 게이트 */
+.db-closed {
+  min-height: 120px;
   padding: var(--space-3);
-  border: 3px solid transparent;
-  border-image: repeating-linear-gradient(-45deg, var(--db-hazard) 0 10px, var(--db-ink) 10px 20px) 3;
-  background: var(--db-paper);
+  background: repeating-linear-gradient(-45deg, var(--concrete) 0 14px, var(--steel-light) 14px 28px);
 }
 
-.db-error {
-  color: var(--db-alert);
+.db-closed p {
+  display: inline-block;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper);
+  border: 3px solid var(--asphalt);
   font-weight: 600;
 }
 
-@media (max-width: 600px) {
-  .db {
-    padding: var(--space-3);
+@media (max-width: 700px) {
+  .db-hero {
+    grid-template-columns: 1fr;
   }
 
-  .db-belt {
-    flex-wrap: wrap;
+  .db-grid,
+  .db-yard {
+    padding-inline: var(--space-3);
   }
 
-  .db-belt li {
-    flex: 1 1 33%;
+  .db-floor {
+    margin-inline: calc(var(--space-3) * -1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-shutter {
+    animation: none;
   }
 }

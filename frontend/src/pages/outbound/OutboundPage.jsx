@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { fetchOrders, fetchSummary } from '../../api/outbound.js'
-import { STATUS_LABELS, formatDateTime } from './status.js'
+import DesignSwitcher from '../../components/DesignSwitcher.jsx'
+import { useDesign } from '../../components/useDesign.js'
+import OutboundViews from './OutboundViews.jsx'
+import { OUTBOUND_DESIGNS } from './designs.js'
+import { STATUS_LABELS } from './status.js'
 import './outbound.css'
+import './outbound-views.css'
 
 // 메뉴 4개는 같은 목록 화면이고, 보여 주는 상태만 다르다.
 const STAGES = {
@@ -30,7 +35,7 @@ const STAGES = {
 
 function OutboundPage({ stage }) {
   const { title, guide, statuses } = STAGES[stage]
-  const navigate = useNavigate()
+  const [design, setDesign] = useDesign('outbound', OUTBOUND_DESIGNS)
   const [status, setStatus] = useState(statuses[0])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -69,14 +74,9 @@ function OutboundPage({ stage }) {
     setPage(0)
   }
   const selectStatus = change(setStatus)
-  const openOrder = (e, id) => {
-    // 번호 링크는 스스로 이동하고(Ctrl+클릭 포함), 글자를 드래그해 선택한 경우는 이동하지 않는다.
-    if (e.target.closest('a') || window.getSelection()?.toString()) return
-    navigate(`/outbound/orders/${id}`)
-  }
 
   return (
-    <>
+    <div className="ol" data-design={design}>
       <div className="ob-head">
         <div>
           <h1>{title}</h1>
@@ -135,38 +135,7 @@ function OutboundPage({ stage }) {
       ) : result.content.length === 0 ? (
         <p className="ob-empty">조건에 맞는 출고 요청이 없습니다.</p>
       ) : (
-        <div className="ob-table-wrap">
-          <table className="ob-table ob-table-cards">
-            <thead>
-              <tr>
-                <th>번호</th>
-                <th>출고처</th>
-                <th>출고일</th>
-                <th className="ob-num">상품 수</th>
-                <th className="ob-num">총 수량</th>
-                <th>상태</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.content.map((order) => (
-                <tr key={order.id} className="ob-row-link" onClick={(e) => openOrder(e, order.id)}>
-                  <td data-label="번호">
-                    <Link to={`/outbound/orders/${order.id}`}>#{order.id}</Link>
-                  </td>
-                  <td data-label="출고처">{order.customerName}</td>
-                  <td data-label="출고일">{formatDateTime(order.requestedDate)}</td>
-                  <td className="ob-num" data-label="상품 수">{order.lines.length}</td>
-                  <td className="ob-num" data-label="총 수량">
-                    {order.lines.reduce((sum, line) => sum + line.requestedQuantity, 0)}
-                  </td>
-                  <td data-label="상태">
-                    <span className="ob-badge">{STATUS_LABELS[order.status]}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <OutboundViews design={design} orders={result.content} statuses={statuses} />
       )}
 
       {result && result.totalPages > 1 && (
@@ -187,7 +156,8 @@ function OutboundPage({ stage }) {
           </button>
         </div>
       )}
-    </>
+      <DesignSwitcher options={OUTBOUND_DESIGNS} value={design} onChange={setDesign} />
+    </div>
   )
 }
 

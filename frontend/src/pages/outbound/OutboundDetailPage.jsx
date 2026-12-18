@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import * as api from '../../api/outbound.js'
+import DesignSwitcher from '../../components/DesignSwitcher.jsx'
+import { useDesign } from '../../components/useDesign.js'
+import { OUTBOUND_DESIGNS } from './designs.js'
 import { STATUS_LABELS, formatDateTime } from './status.js'
 import './outbound.css'
+import './outbound-views.css'
+import './outbound-detail-views.css'
 
 const STEPS = ['요청', '할당', '피킹', '검수', '출고']
 // 상태별 현재 단계 번호
@@ -28,6 +33,7 @@ async function load(id) {
 
 function OutboundDetailPage() {
   const { id } = useParams()
+  const [design, setDesign] = useDesign('outbound', OUTBOUND_DESIGNS)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -114,7 +120,7 @@ function OutboundDetailPage() {
   )
 
   return (
-    <>
+    <div className="ol" data-design={design}>
       <div className="ob-head">
         <div>
           <h1>
@@ -296,7 +302,8 @@ function OutboundDetailPage() {
           )}
         </div>
       )}
-    </>
+      <DesignSwitcher options={OUTBOUND_DESIGNS} value={design} onChange={setDesign} />
+    </div>
   )
 }
 
