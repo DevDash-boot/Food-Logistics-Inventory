@@ -15,6 +15,7 @@ public class ReturnToSupplierReq {
             @NotNull(message = "반송 요청할 상품의 수량은 필수입력입니다")
             @Positive(message = "수량은 1이상이어야 합니다") Integer returnQuantity ,
             @NotBlank(message = "반송 요청사유는 필수입력입니다") @Size(max = 1000) String reason ,
-            @NotNull @Positive Integer remainingQuantity // 사용자가 실수로 중복요청했을때 방지.
+            @NotNull(message = "격리 잔량은 필수입력입니다")
+            @Positive(message = "격리 잔량은 1이상이어야 합니다") Integer remainingQuantity // 사용자가 실수로 중복요청했을때 방지.
     ) {}
 }
