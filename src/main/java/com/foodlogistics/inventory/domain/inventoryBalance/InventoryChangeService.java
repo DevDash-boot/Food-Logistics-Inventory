@@ -94,7 +94,7 @@ public class InventoryChangeService {
 
     private InventoryBalance findOrCreateBalanceForUpdate(InventoryLot lot, StorageLocation location) {
         var existing = inventoryBalanceRepository
-                .findForUpdateByInventoryLotIdAndStorageLocationId(lot.getId(), location.getId());
+                .findByInventoryLotIdAndStorageLocationId(lot.getId(), location.getId());
 
         if (existing.isPresent()) {
             // 상위 트랜잭션이 미리 읽은 수량과 버전도 잠금 시점의 값으로 갱신한다.

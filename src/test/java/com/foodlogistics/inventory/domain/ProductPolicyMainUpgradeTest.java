@@ -17,8 +17,8 @@ class ProductPolicyMainUpgradeTest {
     void mainSchemaUpgradesWithExactlyTheTwoIssueFiveMigrations() throws SQLException {
         String url = System.getenv("WMS5_UPGRADE_URL");
         String password = System.getenv("POLICY_MYSQL_PASSWORD");
-        var main = Flyway.configure().dataSource(url, "root", password).target("20261218.1").load();
-        assertThat(main.migrate().migrationsExecuted).isEqualTo(16);
+        var main = Flyway.configure().dataSource(url, "root", password).target("20261218.3").load();
+        assertThat(main.migrate().migrationsExecuted).isEqualTo(18);
 
         try (var connection = DriverManager.getConnection(url, "root", password);
              var sql = connection.createStatement()) {
@@ -34,7 +34,7 @@ class ProductPolicyMainUpgradeTest {
         var upgrade = current.migrate();
         assertThat(upgrade.migrationsExecuted).isEqualTo(2);
         assertThat(upgrade.migrations).extracting(item -> item.version)
-                .containsExactly("20261218.2", "20261218.3");
+                .containsExactly("20261218.4", "20261218.5");
         current.validate();
         assertThat(current.migrate().migrationsExecuted).isZero();
 
@@ -63,6 +63,6 @@ class ProductPolicyMainUpgradeTest {
                         .isEqualTo(1048);
             }
         }
-        System.out.println("PUTAWAY_UPGRADE main=16 issue5=2 repeat=0 defaults=7,1 constraints=pass");
+        System.out.println("PUTAWAY_UPGRADE main=18 issue5=2 repeat=0 defaults=7,1 constraints=pass");
     }
 }
