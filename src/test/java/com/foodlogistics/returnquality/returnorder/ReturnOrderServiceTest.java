@@ -1,5 +1,8 @@
 package com.foodlogistics.returnquality.returnorder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -61,6 +64,12 @@ class ReturnOrderServiceTest {
     @Autowired
     private jakarta.persistence.EntityManager entityManager;
 
+    @Autowired
+    private ProductRepository productRepository;
+
+    private Long productId;
+    private Long otherProductId;
+
     private Organization organization;
     private Organization otherOrganization;
     private User inspector;
@@ -75,6 +84,11 @@ class ReturnOrderServiceTest {
                 new Organization(null, OrganizationStatus.ACTIVE, "다른 테스트 조직")
         );
 
+        productId = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
+        otherProductId = productRepository.save(Product.builder()
+                .organization(otherOrganization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
+
         inspector = userRepository.save(
                 new User(null, "return-inspector", "encoded-password",
                         "검수 담당자", organization, UserStatus.ACTIVE)
@@ -87,10 +101,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 검수_성공시_감사로그를_기록한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "감사 로그 테스트", line(101L, 1))
+                request(outbound, "감사 로그 테스트", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -121,10 +135,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 중복_검수_실패는_감사로그를_추가하지_않는다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "중복 검수 로그 테스트", line(101L, 1))
+                request(outbound, "중복 검수 로그 테스트", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -162,11 +176,11 @@ class ReturnOrderServiceTest {
 
     @Test
     void SHIPPED_출고의_상품을_반품_접수한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         ReturnOrder result = registerReturn(
                 organization.getId(),
-                request(outbound, "포장 파손", line(101L, 2))
+                request(outbound, "포장 파손", line(productId, 2))
         );
 
         assertThat(result.getId()).isNotNull();
@@ -175,19 +189,19 @@ class ReturnOrderServiceTest {
         assertThat(result.getReason()).isEqualTo("포장 파손");
         assertThat(result.getLines())
                 .extracting(ReturnLine::getProductId, ReturnLine::getQuantity)
-                .containsExactly(tuple(101L, 2));
+                .containsExactly(tuple(productId, 2));
     }
 
     @Test
     void SHIPPED가_아닌_출고는_반품_접수할_수_없다() {
         OutboundOrder outbound = createOutbound(
-                OutboundStatus.REQUESTED, 101L, 5
+                OutboundStatus.REQUESTED, productId, 5
         );
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "단순 확인", line(101L, 1))
+                        request(outbound, "단순 확인", line(productId, 1))
                 ),
                 ErrorCode.INVALID_STATE
         );
@@ -196,13 +210,13 @@ class ReturnOrderServiceTest {
     @Test
     void 접수_실패시_감사로그를_기록하지_않는다() {
         OutboundOrder outbound = createOutbound(
-                OutboundStatus.REQUESTED, 101L, 5
+                OutboundStatus.REQUESTED, productId, 5
         );
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "접수 실패 테스트", line(101L, 1))
+                        request(outbound, "접수 실패 테스트", line(productId, 1))
                 ),
                 ErrorCode.INVALID_STATE
         );
@@ -219,12 +233,12 @@ class ReturnOrderServiceTest {
 
     @Test
     void 다른_조직의_출고는_반품_접수할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
                         otherOrganization.getId(),
-                        request(outbound, "다른 조직 접근", line(101L, 1))
+                        request(outbound, "다른 조직 접근", line(productId, 1))
                 ),
                 ErrorCode.NOT_FOUND
         );
@@ -232,7 +246,7 @@ class ReturnOrderServiceTest {
 
     @Test
     void 원출고에_없는_상품은_반품할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
@@ -245,12 +259,12 @@ class ReturnOrderServiceTest {
 
     @Test
     void 원출고_수량을_초과해_반품할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "수량 초과", line(101L, 6))
+                        request(outbound, "수량 초과", line(productId, 6))
                 ),
                 ErrorCode.VALIDATION_FAILED
         );
@@ -258,12 +272,12 @@ class ReturnOrderServiceTest {
 
     @Test
     void 같은_요청의_중복_상품_라인도_합산해_수량을_검사한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "중복 라인", line(101L, 3), line(101L, 3))
+                        request(outbound, "중복 라인", line(productId, 3), line(productId, 3))
                 ),
                 ErrorCode.VALIDATION_FAILED
         );
@@ -271,17 +285,17 @@ class ReturnOrderServiceTest {
 
     @Test
     void 이전에_반품된_수량을_포함해_남은_수량을_검사한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         registerReturn(
                 organization.getId(),
-                request(outbound, "첫 반품", line(101L, 3))
+                request(outbound, "첫 반품", line(productId, 3))
         );
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "두 번째 반품", line(101L, 3))
+                        request(outbound, "두 번째 반품", line(productId, 3))
                 ),
                 ErrorCode.VALIDATION_FAILED
         );
@@ -289,10 +303,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void REJECT_판정된_반품은_추가_반품_가능_수량에서_제외한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder firstReturn = registerReturn(
                 organization.getId(),
-                request(outbound, "반품 거부 테스트", line(101L, 2))
+                request(outbound, "반품 거부 테스트", line(productId, 2))
         );
 
         returnOrderService.inspection(
@@ -304,7 +318,7 @@ class ReturnOrderServiceTest {
 
         ReturnOrder secondReturn = registerReturn(
                 organization.getId(),
-                request(outbound, "재접수", line(101L, 5))
+                request(outbound, "재접수", line(productId, 5))
         );
 
         assertThat(secondReturn.getStatus()).isEqualTo(ReturnOrderStatus.REQUESTED);
@@ -312,10 +326,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 검수_판정이_저장되고_반품은_INSPECTING으로_전이한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "검수 테스트", line(101L, 2))
+                request(outbound, "검수 테스트", line(productId, 2))
         );
 
         returnOrderService.inspection(
@@ -345,10 +359,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 이미_검수한_반품은_다시_검수할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "중복 검수 테스트", line(101L, 1))
+                request(outbound, "중복 검수 테스트", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -372,10 +386,10 @@ class ReturnOrderServiceTest {
     @Test
     void 재판매_격리_폐기_거부_판정값을_저장한다() {
         for (InspectionResult result : InspectionResult.values()) {
-            OutboundOrder outbound = createShippedOutbound(101L, 5);
+            OutboundOrder outbound = createShippedOutbound(productId, 5);
             ReturnOrder returnOrder = registerReturn(
                     organization.getId(),
-                    request(outbound, "판정값 확인", line(101L, 1))
+                    request(outbound, "판정값 확인", line(productId, 1))
             );
 
             ReturnInspection inspection = returnOrderService.inspection(
@@ -392,10 +406,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 다른_조직의_검수자나_반품은_조회할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "조직 범위 확인", line(101L, 1))
+                request(outbound, "조직 범위 확인", line(productId, 1))
         );
 
         assertApiError(
@@ -418,18 +432,18 @@ class ReturnOrderServiceTest {
 
     @Test
     void 목록은_같은_조직의_반품만_반환한다() {
-        OutboundOrder ownOutbound = createShippedOutbound(101L, 5);
+        OutboundOrder ownOutbound = createShippedOutbound(productId, 5);
         OutboundOrder otherOutbound = createShippedOutbound(
-                otherOrganization, 202L, 5
+                otherOrganization, otherProductId, 5
         );
 
         registerReturn(
                 organization.getId(),
-                request(ownOutbound, "내 반품", line(101L, 1))
+                request(ownOutbound, "내 반품", line(productId, 1))
         );
         registerReturn(
                 otherOrganization.getId(),
-                request(otherOutbound, "다른 조직 반품", line(202L, 1))
+                request(otherOutbound, "다른 조직 반품", line(otherProductId, 1))
         );
 
         PageResponse<ReturnOrderRes> result = returnOrderService.search(
@@ -445,10 +459,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 상세에서_검수_결과를_조회한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "상세 조회", line(101L, 1))
+                request(outbound, "상세 조회", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -519,7 +533,7 @@ class ReturnOrderServiceTest {
 
         OutboundOrder outbound =
                 OutboundOrder.create(owner, customer, LocalDateTime.now());
-        outbound.addLine(productId, quantity);
+        outbound.addLine(productRepository.getReferenceById(productId), quantity);
 
         // 테스트 데이터에서만 #10 출고 확정이 끝난 상태를 준비한다.
         ReflectionTestUtils.setField(outbound, "status", status);

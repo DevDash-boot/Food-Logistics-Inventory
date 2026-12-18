@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -8,6 +11,7 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +26,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,6 +52,15 @@ class OutboundOrderControllerTest {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
+    // 이 테스트는 도메인 API 동작을 검증한다.
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Long productId;
+
     @Autowired
     MockMvc mockMvc;
 
@@ -65,6 +79,8 @@ class OutboundOrderControllerTest {
     @BeforeEach
     void setUpOrganizationAndCustomer() {
         Organization organization = saveOrganization("테스트 조직");
+        productId = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
         TestSecurityContextHolder.setAuthentication(loginOf(organization));
     }
@@ -96,9 +112,9 @@ class OutboundOrderControllerTest {
                 {
                   "requestedDate": "%s",
                   "customerId": %d,
-                  "lines": [ { "productId": 1, "requestedQuantity": %d } ]
+                  "lines": [ { "productId": %d, "requestedQuantity": %d } ]
                 }
-                """.formatted(futureRequestedDate(), customerId, quantity);
+                """.formatted(futureRequestedDate(), customerId, productId, quantity);
     }
 
     // 등록하고 응답 본문을 돌려준다
@@ -129,7 +145,7 @@ class OutboundOrderControllerTest {
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.status").value("REQUESTED"))
                 .andExpect(jsonPath("$.data.requestedDate").value(futureRequestedDate()))
-                .andExpect(jsonPath("$.data.lines[0].productId").value(1))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(productId.intValue()))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 // 가용 수량은 상세에서만 채우므로 등록 응답에는 없다
                 .andExpect(jsonPath("$.data.lines[0].availableQuantity").doesNotExist())
@@ -168,11 +184,11 @@ class OutboundOrderControllerTest {
                                   "requestedDate": "%s",
                                   "customerId": %d,
                                   "lines": [
-                                    { "productId": 1, "requestedQuantity": 5 },
-                                    { "productId": 1, "requestedQuantity": 3 }
+                                    { "productId": %d, "requestedQuantity": 5 },
+                                    { "productId": %d, "requestedQuantity": 3 }
                                   ]
                                 }
-                                """.formatted(futureRequestedDate(), customerId)))
+                                """.formatted(futureRequestedDate(), customerId, productId, productId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -187,9 +203,9 @@ class OutboundOrderControllerTest {
                                 {
                                   "requestedDate": "%s",
                                   "customerId": %d,
-                                  "lines": [ { "productId": 1, "requestedQuantity": 5 } ]
+                                  "lines": [ { "productId": %d, "requestedQuantity": 5 } ]
                                 }
-                                """.formatted(yesterday, customerId)))
+                                """.formatted(yesterday, customerId, productId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -299,7 +315,7 @@ class OutboundOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(id))
                 .andExpect(jsonPath("$.data.allAvailable").value(true))
-                .andExpect(jsonPath("$.data.lines[0].productId").value(1))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(productId.intValue()))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 .andExpect(jsonPath("$.data.lines[0].availableQuantity").value(100))
                 .andExpect(jsonPath("$.data.lines[0].shortage").value(0));

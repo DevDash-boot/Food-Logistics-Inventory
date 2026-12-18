@@ -1,5 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.audit.AuditLogEvent;
@@ -19,7 +21,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +41,7 @@ public class OutboundOrderService {
     private final CustomerService customerService;
     private final AllocationRepository allocationRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ProductRepository productRepository;
 
     // 출고 요청 등록
     @Transactional
@@ -45,7 +51,7 @@ public class OutboundOrderService {
         OutboundOrder order = OutboundOrder.create(organization, customer, req.requestedDate());
         validateRequestedDate(req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
-            order.addLine(lineDto.productId(), lineDto.requestedQuantity());
+            order.addLine(findProduct(organizationId, lineDto.productId()), lineDto.requestedQuantity());
         }
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         OutboundOrder saved = outboundOrderRepository.save(order);
@@ -64,12 +70,24 @@ public class OutboundOrderService {
     // 출고 요청 상세
     public OutboundOrderRes.OrderDto detail(Long organizationId, Long id) {
         OutboundOrder order = findOrder(organizationId, id);
-        OutboundOrderRes.OrderDto res = new OutboundOrderRes.OrderDto(order);
-        Map<Long, Integer> available = getAvailableQuantities(organizationId, order);
-        for (OutboundOrderRes.LineDto lineDto : res.getLines()) {
-            lineDto.setAvailableQuantity(available.getOrDefault(lineDto.getProductId(), 0));
+        return new OutboundOrderRes.OrderDto(order, getAvailableQuantities(organizationId, order));
+    }
+
+    // 출고 현황 요약 (상태별 건수, 오늘 출고 예정 건수)
+    public OutboundOrderRes.SummaryDto summary(Long organizationId) {
+        Map<OutboundStatus, Long> statusCounts = new EnumMap<>(OutboundStatus.class);
+        for (OutboundStatus status : OutboundStatus.values()) {
+            statusCounts.put(status, 0L);
         }
-        return res;
+        for (OutboundStatusCount result : outboundOrderRepository.countByStatus(organizationId)) {
+            statusCounts.put(result.status(), result.count());
+        }
+
+        LocalDateTime today = LocalDate.now(outboundClock).atStartOfDay();
+        long todayScheduled = outboundOrderRepository.countScheduled(organizationId, today, today.plusDays(1),
+                EnumSet.complementOf(EnumSet.of(OutboundStatus.SHIPPED, OutboundStatus.CANCELLED)));
+
+        return new OutboundOrderRes.SummaryDto(statusCounts, todayScheduled);
     }
 
     // 출고 요청 재고 확인 (조회 전용, 상태 변경 없음)
@@ -89,6 +107,12 @@ public class OutboundOrderService {
         Page<OutboundOrder> pages = outboundOrderRepository.search(organizationId, searchDto.status(),
                 from, toExclusive, pageable);
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
+    }
+
+    // 우리 조직의 상품 조회
+    private Product findProduct(Long organizationId, Long productId) {
+        return productRepository.findByIdAndOrganizationId(productId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "상품을 찾을 수 없습니다."));
     }
 
     // 수량 수정·취소 조회

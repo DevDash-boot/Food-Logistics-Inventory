@@ -7,6 +7,7 @@ import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.subscription.portone.PortOneWebhookPayload;
 import com.foodlogistics.subscription.portone.PortOneWebhookVerifier;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +29,7 @@ public class PaymentController {
     private final PortOneWebhookVerifier portOneWebhookVerifier;
     private final PaymentWebhookService paymentWebhookService;
     private final ObjectMapper objectMapper;
+    private final PaymentRefundService paymentRefundService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<PaymentRes>>> search(
@@ -37,6 +39,16 @@ public class PaymentController {
         PageResponse<PaymentRes> result = paymentService.searchByOrganization(
                 principal.organizationId(), pageable
         );
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/{paymentId}/refund")
+    public ResponseEntity<ApiResponse<PaymentRes>> refund(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long paymentId,
+            @Valid @RequestBody RefundReq request
+    ) {
+        PaymentRes result = paymentRefundService.refund(paymentId, principal.organizationId(), principal.userId(), request.reason());
         return ApiResponse.ok(result);
     }
 

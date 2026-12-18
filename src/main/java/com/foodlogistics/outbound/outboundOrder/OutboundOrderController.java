@@ -56,6 +56,14 @@ public class OutboundOrderController {
         return ApiResponse.ok(res);
     }
 
+    // 출고 현황 요약
+    @GetMapping("/api/outbound-orders/summary")
+    public ResponseEntity<ApiResponse<OutboundOrderRes.SummaryDto>> summary(
+            @AuthenticationPrincipal JwtPrincipal principal) {
+        OutboundOrderRes.SummaryDto res = outboundOrderService.summary(principal.organizationId());
+        return ApiResponse.ok(res);
+    }
+
     // 출고 요청 재고 확인 (조회 전용)
     @GetMapping("/api/outbound-orders/{id}/stock-check")
     public ResponseEntity<ApiResponse<OutboundOrderRes.StockCheckDto>> stockCheck(

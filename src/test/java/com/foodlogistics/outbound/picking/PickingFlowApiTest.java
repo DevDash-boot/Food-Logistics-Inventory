@@ -1,5 +1,8 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -12,6 +15,7 @@ import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,8 +51,16 @@ class PickingFlowApiTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";
     private static final String TASK = "/api/picking-tasks/{id}";
-    private static final long PRODUCT = 1L;
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.now().plusDays(7);
+
+    // 이 테스트는 도메인 API 동작을 검증한다.
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Product product;
 
     @Autowired
     MockMvc mockMvc;
@@ -78,9 +91,11 @@ class PickingFlowApiTest {
     void setUp() {
         stock.reset();
         organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "피킹 API 조직"));
+        product = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
         Customer customer = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null));
         OutboundOrder order = OutboundOrder.create(organization, customer, REQUESTED_AT);
-        order.addLine(PRODUCT, 10);
+        order.addLine(product, 10);
         orderId = outboundOrderRepository.save(order).getId();
         userId = userRepository.save(User.builder()
                 .loginId("picking-api-" + organization.getId())
@@ -109,7 +124,7 @@ class PickingFlowApiTest {
 
     @Test
     void 재고가_부족해_부분_할당이면_작업이_생기지_않는다() throws Exception {
-        stock.addLot(1, 1, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(30), 9);
+        stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 9);
 
         mockMvc.perform(post(ORDER + "/allocate", orderId)).andExpect(status().isOk());
 
@@ -303,8 +318,8 @@ class PickingFlowApiTest {
 
     // 6개(먼저 만료)와 4개 LOT으로 나눠 전부 할당하고 생성된 작업을 돌려준다
     private PickingTask allocateTwoLots() throws Exception {
-        stock.addLot(1, 1, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(30), 6);
-        stock.addLot(2, 2, PRODUCT, REQUESTED_AT.toLocalDate().plusDays(60), 4);
+        stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 6);
+        stock.addLot(2, 2, product.getId(), REQUESTED_AT.toLocalDate().plusDays(60), 4);
         mockMvc.perform(post(ORDER + "/allocate", orderId)).andExpect(status().isOk());
         return pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
     }

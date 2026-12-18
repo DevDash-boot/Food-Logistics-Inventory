@@ -1,12 +1,38 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.inventory.domain.InventoryLot;
+import com.foodlogistics.outbound.picking.PickingLine;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface AllocationRepository extends JpaRepository<Allocation, Long> {
+
+    // 우리 조직의 LOT 조회
+    @Query("""
+                select l from InventoryLot l
+                where l.id = :lotId
+                  and l.product.organization.id = :organizationId
+            """)
+    Optional<InventoryLot> findLot(Long lotId, Long organizationId);
+
+    // LOT별 출고 확정 내역 조회
+    @Query("""
+                select pl from PickingLine pl
+                join fetch pl.allocation a
+                join fetch a.outboundOrder o
+                join fetch o.customer
+                where a.inventoryLotId = :lotId
+                  and a.allocationStatus = com.foodlogistics.outbound.allocation.AllocationStatus.SHIPPED
+                  and o.organization.id = :organizationId
+                  and pl.quantity > 0
+                order by o.shippedAt desc, o.id desc
+            """)
+    List<PickingLine> findShippedLines(Long lotId, Long organizationId);
 
     // 출고 요청의 할당 목록 조회
     List<Allocation> findByOutboundOrderIdAndOutboundOrderOrganizationId(Long outboundOrderId, Long organizationId);

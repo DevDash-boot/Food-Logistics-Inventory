@@ -6,6 +6,9 @@ import ForbiddenPage from './pages/ForbiddenPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
+import OutboundDetailPage from './pages/outbound/OutboundDetailPage.jsx'
+import OutboundPage from './pages/outbound/OutboundPage.jsx'
 
 function App() {
   return (
@@ -19,6 +22,16 @@ function App() {
           <Route index element={<HomePage />} />
           <Route path="forbidden" element={<ForbiddenPage />} />
           {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}
+
+          {/* 출고관리(C) */}
+          <Route path="outbound">
+            <Route index element={<OutboundPage key="all" stage="all" />} />
+            <Route path="allocation" element={<OutboundPage key="allocation" stage="allocation" />} />
+            <Route path="picking" element={<OutboundPage key="picking" stage="picking" />} />
+            <Route path="inspection" element={<OutboundPage key="inspection" stage="inspection" />} />
+            <Route path="new" element={<OutboundCreatePage />} />
+            <Route path="orders/:id" element={<OutboundDetailPage />} />
+          </Route>
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />
