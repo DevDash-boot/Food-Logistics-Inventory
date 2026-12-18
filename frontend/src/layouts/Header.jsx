@@ -3,6 +3,7 @@ import { useAuth } from '../auth/useAuth.js'
 
 // 상단 메뉴. 화면을 만든 파트가 자기 항목에 to(주소)와 items(하위 메뉴)를 채운다. to가 없으면 준비 중으로 보인다.
 const MENUS = [
+  { label: '대시보드', to: '/dashboard' },
   { label: '입고관리' },
   { label: '재고·창고' },
   {
@@ -13,10 +14,18 @@ const MENUS = [
       { to: '/outbound/allocation', label: 'FEFO 할당' },
       { to: '/outbound/picking', label: '피킹' },
       { to: '/outbound/inspection', label: '출고 검수' },
+      { to: '/outbound/confirmation', label: '출고 확정' },
     ],
   },
   { label: '반품·품질' },
-  { label: '게시판' },
+  {
+    label: '게시판',
+    to: '/board',
+    items: [
+      { to: '/board/notices', label: '공지사항' },
+      { to: '/board/handovers', label: '인수인계' },
+    ],
+  },
   { label: '구독·결제' },
   { label: '사용자 관리' },
 ]

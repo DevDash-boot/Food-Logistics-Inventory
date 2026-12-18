@@ -1,0 +1,496 @@
+/* 출고 목록 시안. 페이지 색은 .ol[data-design]에서 공통 변수(--color-*)를 덮어써서 바꾸고, 목록 모양은 ov- 클래스가 맡는다. */
+.ol {
+  margin: calc(var(--space-4) * -1);
+  padding: var(--space-4);
+  min-height: 70vh;
+  background: var(--color-page, transparent);
+  color: var(--color-text);
+}
+
+.ol[data-design='kanban'] {
+  --color-page: #f3f1fb;
+  --color-primary: #6d28d9;
+  --color-border: #d9d3ee;
+  --color-surface: #ffffff;
+}
+
+.ol[data-design='waybill'] {
+  --color-page: #e9ebee;
+  --color-primary: #d62828;
+  --color-border: #b7bcc4;
+  --color-surface: #ffffff;
+}
+
+.ol[data-design='track'] {
+  --color-page: #f2f8f5;
+  --color-primary: #059669;
+  --color-border: #c4ddd2;
+  --color-surface: #ffffff;
+}
+
+.ol[data-design='control'] {
+  --color-page: #0b1020;
+  --color-text: #e8ecff;
+  --color-muted: #9aa6d8;
+  --color-primary: #38bdf8;
+  --color-on-primary: #04121f;
+  --color-border: #2a3358;
+  --color-surface: #141a33;
+  --color-error: #ff7b8f;
+}
+
+.ol[data-design='control'] input,
+.ol[data-design='control'] select {
+  background: #141a33;
+  color: #e8ecff;
+  color-scheme: dark;
+}
+
+.ol[data-design='control'] .ob-btn:not(.ob-btn-primary) {
+  color: #e8ecff;
+}
+
+.ol[data-design='control'] .ob-chip {
+  color: #e8ecff;
+}
+
+.ol a:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.ov-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-primary);
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ov-pill[data-status='WAITING_STOCK'],
+.ov-pill[data-status='CANCELLED'] {
+  background: color-mix(in srgb, var(--color-error) 14%, transparent);
+  color: var(--color-error);
+}
+
+ul.ov-waybills,
+ol.ov-tracks,
+ul.ov-control,
+ul.ov-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ───────── 칸반 ───────── */
+.ov-kanban {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  overflow-x: auto;
+  padding-bottom: var(--space-3);
+}
+
+.ov-col {
+  flex: 0 0 250px;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-top: 6px solid var(--color-primary);
+  border-radius: 8px;
+  background: #e8e3f7;
+}
+
+.ov-col[data-status='WAITING_STOCK'] {
+  border-top-color: var(--color-error);
+}
+
+.ov-col[data-status='SHIPPED'] {
+  border-top-color: #059669;
+}
+
+.ov-col h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: var(--space-1) var(--space-1) 0;
+  font-size: 1rem;
+}
+
+.ov-col h2 b {
+  min-width: 26px;
+  padding: 0 var(--space-1);
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.ov-col > p {
+  margin: 0;
+  padding: var(--space-3) 0;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.ov-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(40, 20, 90, 0.18);
+  color: inherit;
+  text-decoration: none;
+}
+
+.ov-card:hover {
+  box-shadow: 0 6px 16px rgba(109, 40, 217, 0.28);
+  transform: translateY(-2px);
+}
+
+.ov-card b {
+  color: var(--color-primary);
+}
+
+.ov-card small {
+  color: var(--color-muted);
+}
+
+/* ───────── 운송장 ───────── */
+.ov-waybills {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: var(--space-4) var(--space-3);
+}
+
+.ov-waybills a {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 2px solid #1d2023;
+  border-top: 14px solid var(--color-primary);
+  background: #fff;
+  color: #1d2023;
+  text-decoration: none;
+}
+
+.ov-waybills a:hover {
+  box-shadow: 6px 6px 0 #1d2023;
+}
+
+.ov-waybills small {
+  display: block;
+  color: #6b7280;
+  font-size: 0.7rem;
+}
+
+.ov-wb-top b {
+  font-size: 1.6rem;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-wb-to {
+  font-size: 1.25rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ov-wb-cut {
+  height: 0;
+  margin: 0 calc(var(--space-3) * -1);
+  border-top: 2px dashed #8a8f98;
+}
+
+.ov-wb-row {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr;
+  gap: var(--space-2);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.ov-barcode {
+  height: 36px;
+  background: repeating-linear-gradient(90deg, #111 0 2px, #fff 2px 4px, #111 4px 7px, #fff 7px 8px, #111 8px 9px, #fff 9px 12px);
+}
+
+.ov-waybills .ov-pill {
+  position: absolute;
+  top: 28px;
+  right: var(--space-3);
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  background: transparent;
+  transform: rotate(5deg);
+}
+
+.ov-waybills li[data-status='SHIPPED'] a {
+  opacity: 0.65;
+}
+
+/* ───────── 진행 트랙 ───────── */
+.ov-tracks {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ov-tracks > li {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.ov-tr-id {
+  display: grid;
+  color: inherit;
+  text-decoration: none;
+}
+
+.ov-tr-id b {
+  color: var(--color-primary);
+  font-size: 1.15rem;
+}
+
+.ov-tr-id:hover span {
+  text-decoration: underline;
+}
+
+.ov-steps {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+}
+
+.ov-steps::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 8%;
+  right: 8%;
+  height: 4px;
+  background: #d6e6de;
+}
+
+.ov-steps li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  flex: 1;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.ov-steps i {
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  border: 3px solid #d6e6de;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.ov-steps li[data-done='true'] i {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.ov-steps li[data-current='true'] i {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-primary) 25%, transparent);
+}
+
+.ov-steps li[data-current='true'] span {
+  color: var(--color-text);
+  font-weight: 800;
+}
+
+.ov-tr-meta {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  text-align: right;
+}
+
+.ov-tr-meta small {
+  color: var(--color-muted);
+}
+
+/* ───────── 관제 ───────── */
+.ov-control {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ov-control a {
+  display: grid;
+  grid-template-columns: 70px minmax(110px, 1.2fr) minmax(120px, 2fr) 140px 110px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid #2a3358;
+  border-left: 4px solid var(--color-primary);
+  border-radius: 8px;
+  background: #141a33;
+  color: #e8ecff;
+  text-decoration: none;
+}
+
+.ov-control a:hover {
+  background: #1c2547;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+}
+
+.ov-control li[data-status='WAITING_STOCK'] a {
+  border-left-color: var(--color-error);
+}
+
+.ov-control li[data-status='SHIPPED'] a {
+  border-left-color: #34d399;
+}
+
+.ov-ct-id {
+  color: #5ee7ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-ct-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ov-ct-bar {
+  position: relative;
+  display: block;
+  height: 22px;
+  border-radius: 999px;
+  background: #0b1020;
+}
+
+.ov-ct-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--w);
+  min-width: 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #c084fc);
+  box-shadow: 0 0 12px rgba(120, 140, 255, 0.55);
+}
+
+.ov-ct-bar em {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 800;
+  transform: translateY(-50%);
+}
+
+.ov-control small {
+  color: #9aa6d8;
+}
+
+.ov-control .ov-pill {
+  justify-self: end;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.ov-control li[data-status='WAITING_STOCK'] .ov-pill {
+  background: rgba(255, 123, 143, 0.16);
+  color: #ff9aaa;
+}
+
+@media (max-width: 800px) {
+  .ov-tracks > li {
+    grid-template-columns: 1fr;
+  }
+
+  .ov-tr-meta {
+    justify-items: start;
+    text-align: left;
+  }
+
+  .ov-control a {
+    grid-template-columns: 60px 1fr;
+  }
+
+  .ov-ct-bar,
+  .ov-control small,
+  .ov-control .ov-pill {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-card:hover {
+    transform: none;
+  }
+}
+
+/* 신규 출고 목록 시안 6~10 */
+.ov-new-list { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+.ov-new-list li { position:relative; min-width:0; overflow:hidden; }
+.ov-new-list a { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; padding:18px 22px; color:inherit; text-decoration:none; }
+.ov-new-list a:focus-visible { outline:3px solid currentColor; outline-offset:-3px; }
+.ov-new-no { grid-column:1/-1; font:700 .75rem ui-monospace,monospace; opacity:.65; }
+.ov-new-customer { font-size:1.12rem; overflow-wrap:anywhere; }
+.ov-new-meta { display:flex; flex-wrap:wrap; gap:8px 18px; grid-column:1/-1; font-size:.85rem; }
+.ov-new-meta b { padding:2px 8px; border:1px solid currentColor; border-radius:3px; }
+.ov-new-arrow { position:absolute; right:20px; top:18px; font-size:1.2rem; }
+.ov-new-mono { gap:0; border-top:1px solid #222; }
+.ov-new-mono li { border-bottom:1px solid #bbb; }
+.ov-new-mono a { padding:20px 8px; }
+.ov-new-mono .ov-new-no { letter-spacing:.12em; }
+@media(max-width:600px) { .ov-new-list a { padding:15px 13px; } .ov-new-meta { gap:6px 10px; } }
+@media(prefers-reduced-motion:no-preference) { .ov-new-list a { transition:transform .16s ease,box-shadow .16s ease; } .ov-new-list a:hover { transform:translateY(-2px); } }
+
+/* ===== 시안 11~15: 인벤토리, 노선도, 탑승권, 아케이드, 스탠다드 ===== */
+.ov-new-inventory { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; background: #1c1924; padding: 14px; border-radius: 10px; }
+.ov-new-inventory a { background: #2b2536; color: #f3e8d2; border: 2px solid #d4af37; box-shadow: inset 0 0 0 2px #4b3f5e; border-radius: 8px; }
+.ov-new-inventory .ov-new-no { color: #d4af37; font-weight: 700; }
+.ov-new-inventory a:focus-visible { outline: 2px solid #f3e8d2; }
+
+
+
+.ov-new-arcade { display: grid; gap: 10px; background: #0e0a1f; padding: 14px; border: 2px solid #38bdf8; }
+.ov-new-arcade a { background: #1e163b; color: #fff1f2; border: 2px solid #f43f5e; box-shadow: 4px 4px 0 #38bdf8; }
+.ov-new-arcade .ov-new-no { color: #38bdf8; font-family: ui-monospace, monospace; }
+.ov-new-arcade a:focus-visible { outline: 2px solid #fff1f2; }
+
+
+@media (max-width: 480px) {
+  .ov-new-inventory { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-new-arcade a { transition: none; transform: none !important; }
+}
+
+/* ===== 시안: 콜드체인 빙하, 크라프트, 플립보드 (Stitch 시안 16, 19, 25) ===== */
+.ov-new-glacier li { border:1px solid #c7e0ee; border-radius:14px; background:linear-gradient(180deg,#fff 0%,#f7fbfe 100%); color:#0b253c; box-shadow:0 2px 10px rgba(11,37,60,.05); }
+.ov-new-glacier .ov-new-no { color:#0369a1; opacity:1; }
+.ov-new-glacier .ov-new-meta b { border-color:#0369a1; color:#0369a1; border-radius:6px; }
+.ov-new-kraft { padding:12px; border-radius:10px; background:#f5ede2; }
+.ov-new-kraft li { border:1px solid #cbbba6; border-top:2px dashed #b8a58d; border-radius:10px; background:#fffdf9; color:#2c221c; box-shadow:0 2px 0 #dfd3c3; }
+.ov-new-kraft .ov-new-customer { font-family:Georgia,'Malgun Gothic',serif; font-weight:900; }
+.ov-new-kraft .ov-new-no { color:#b45309; opacity:1; }
+.ov-new-kraft .ov-new-meta b { border-color:#3f6212; border-radius:4px; color:#3f6212; }
+.ov-new-flap { padding:12px; border-radius:8px; background:#141413; }
+.ov-new-flap li { border:1px solid #3a3a36; border-radius:6px; background:linear-gradient(180deg,#272724 0%,#272724 49%,#191917 50%,#222220 51%,#222220 100%); color:#f7f7f5; }
+.ov-new-flap .ov-new-no { color:#a1a1aa; opacity:1; }
+.ov-new-flap .ov-new-customer { font-family:ui-monospace,monospace; color:#facc15; }
+.ov-new-flap .ov-new-meta b { border-color:#facc15; color:#facc15; border-radius:2px; }
