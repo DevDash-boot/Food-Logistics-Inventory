@@ -38,6 +38,8 @@ function OutboundDetailPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reason, setReason] = useState('')
+  // 방금 확정한 결과. 확정 응답에만 LOT별 실출고 수량과 출고 시각이 있다.
+  const [confirmed, setConfirmed] = useState(null)
   // 피킹 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
   const [picks, setPicks] = useState({})
 
@@ -92,6 +94,9 @@ function OutboundDetailPage() {
   const activeAllocations = allocations.filter((a) => a.status !== 'RELEASED')
   const hasAllocated = allocations.some((a) => a.status === 'ALLOCATED')
   const beforeAllocation = status === 'REQUESTED' || status === 'WAITING_STOCK'
+  const allocatedTotal = task ? task.lines.reduce((sum, line) => sum + line.allocatedQuantity, 0) : 0
+  const pickedTotal = task ? task.lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : 0
+  const shortTotal = allocatedTotal - pickedTotal
 
   const pickOf = (line) => picks[line.id] ?? { quantity: String(line.allocatedQuantity), shortReason: '' }
   const setPick = (line, patch) => setPicks({ ...picks, [line.id]: { ...pickOf(line), ...patch } })
@@ -287,22 +292,73 @@ function OutboundDetailPage() {
       )}
 
       {status === 'INSPECTING' && (
-        <div className="ob-actions">
-          <input
-            className="ob-input"
-            placeholder="불합격 사유"
-            aria-label="불합격 사유"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-          {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
-          {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
-          {button(
-            '출고 확정',
-            () => run(() => api.confirmOrder(id), '출고를 확정할까요? 확정하면 되돌릴 수 없습니다.'),
-            'ob-btn-primary',
-          )}
-        </div>
+        <>
+          <section className="ob-section">
+            <h2>출고 검수</h2>
+            <div className="ob-actions">
+              <input
+                className="ob-input"
+                placeholder="불합격 사유"
+                aria-label="불합격 사유"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+              {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
+              {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
+            </div>
+          </section>
+
+          <section className="ob-section">
+            <h2>출고 확정</h2>
+            <p>
+              실출고 <b>{pickedTotal}</b>개 (할당 {allocatedTotal}개)
+              {shortTotal > 0 && ` · 덜 담은 ${shortTotal}개는 출고 가능 재고로 돌아갑니다`}
+            </p>
+            <p className="ob-muted">
+              검수에 합격한 요청만 확정할 수 있고, 합격 여부는 서버가 확인합니다. 확정하면 재고가 차감되며 되돌릴 수
+              없습니다.
+            </p>
+            <div className="ob-actions">
+              {button(
+                '출고 확정',
+                () =>
+                  run(
+                    async () => setConfirmed(await api.confirmOrder(id)),
+                    `실출고 ${pickedTotal}개를 확정할까요? 확정하면 되돌릴 수 없습니다.`,
+                  ),
+                'ob-btn-primary',
+              )}
+            </div>
+          </section>
+        </>
+      )}
+
+      {status === 'SHIPPED' && confirmed && (
+        <section className="ob-section">
+          <h2>출고 확정 결과</h2>
+          <p>
+            {formatDateTime(confirmed.shippedAt)}에 출고를 확정했습니다. 실출고{' '}
+            <b>{confirmed.lines.reduce((sum, line) => sum + line.quantity, 0)}</b>개
+          </p>
+          <div className="ob-table-wrap">
+            <table className="ob-table">
+              <thead>
+                <tr>
+                  <th>LOT</th>
+                  <th className="ob-num">실출고 수량</th>
+                </tr>
+              </thead>
+              <tbody>
+                {confirmed.lines.map((line) => (
+                  <tr key={`${line.inventoryLotId}-${line.inventoryBalanceId}`}>
+                    <td>LOT {line.inventoryLotId}</td>
+                    <td className="ob-num">{line.quantity}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
       <DesignSwitcher options={OUTBOUND_DESIGNS} value={design} onChange={setDesign} />
     </div>

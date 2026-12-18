@@ -14,6 +14,7 @@ const MENUS = [
       { to: '/outbound/allocation', label: 'FEFO 할당' },
       { to: '/outbound/picking', label: '피킹' },
       { to: '/outbound/inspection', label: '출고 검수' },
+      { to: '/outbound/confirmation', label: '출고 확정' },
     ],
   },
   { label: '반품·품질' },

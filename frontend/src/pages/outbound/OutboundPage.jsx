@@ -9,7 +9,7 @@ import { STATUS_LABELS } from './status.js'
 import './outbound.css'
 import './outbound-views.css'
 
-// 메뉴 4개는 같은 목록 화면이고, 보여 주는 상태만 다르다.
+// 메뉴 5개는 같은 목록 화면이고, 보여 주는 상태만 다르다.
 const STAGES = {
   all: {
     title: '출고 요청',
@@ -30,6 +30,11 @@ const STAGES = {
     title: '출고 검수',
     guide: '피킹을 마쳐 검수와 출고 확정을 기다리는 출고 요청입니다.',
     statuses: ['INSPECTING'],
+  },
+  confirmation: {
+    title: '출고 확정',
+    guide: '검수를 마친 출고 요청을 확정합니다. 확정하면 재고가 차감되고 되돌릴 수 없습니다.',
+    statuses: ['INSPECTING', 'SHIPPED'],
   },
 }
 

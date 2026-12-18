@@ -35,6 +35,7 @@ function App() {
             <Route path="allocation" element={<OutboundPage key="allocation" stage="allocation" />} />
             <Route path="picking" element={<OutboundPage key="picking" stage="picking" />} />
             <Route path="inspection" element={<OutboundPage key="inspection" stage="inspection" />} />
+            <Route path="confirmation" element={<OutboundPage key="confirmation" stage="confirmation" />} />
             <Route path="new" element={<OutboundCreatePage />} />
             <Route path="orders/:id" element={<OutboundDetailPage />} />
           </Route>
