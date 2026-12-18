@@ -13,6 +13,7 @@ import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
 import com.foodlogistics.inventory.domain.supplier.SupplierRepository;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -22,12 +23,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -39,6 +40,7 @@ public class InboundOrderService {
     private final UserRepository userRepository;
     private final ReceivingInspectionRepository receivingInspectionRepository;
     private final InventoryLotRepository inventoryLotRepository;
+    private final QualityHoldService qualityHoldService;
 
     /// 입고요청 등록.
     @Transactional
@@ -221,6 +223,7 @@ public class InboundOrderService {
         order.cancel();
     }
 
+
     /// 검수 + 확정/거절/부분 확정.
     @Transactional
     public InboundOrderRes.ReceivingInspectionRes inspection(JwtPrincipal jwtPrincipal ,
@@ -248,35 +251,49 @@ public class InboundOrderService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED , "입고 상세항목과 검수 항목이 일치하지 않습니다");
         }
 
-        List<ReceivingInspection> receivingInspections = req.inspectionLines().stream()
-                        .map(lineReq -> {
-                            InboundLine line = inboundLineMap.get(lineReq.inboundLineId());
+        List<ReceivingInspection> receivingInspections = new ArrayList<>();
 
-                            InboundInspectionResult result = inspectionResult(lineReq);
-                            validate(result , line , lineReq);
-                            line.recordReceivedQuantity(lineReq.receivedQuantity());
+        for(InboundOrderReq.InspectionReq lineReq : req.inspectionLines()) {
+            InboundLine line = inboundLineMap.get(lineReq.inboundLineId());
 
-                            String reason = lineReq.reason();
+            validateDuplicateLots(lineReq.lots());
+            long totalReceivedQuantity = 0;
 
-                            // 온도 불량인데 직원이 적은 사유가 있다면 그 사유가 , 적은게 없다면 "온도불량"으로 등록.
-                            if(!checkTemperature(line.getProduct().getStorageType() , lineReq.temperature()) &&
-                                    (reason == null || reason.isBlank())) reason = "온도불량";
+            for (InboundOrderReq.LotInspectionReq lotReq : lineReq.lots()) {
+                InboundInspectionResult result = inspectionResult(lotReq);
 
-                            return ReceivingInspection.builder()
-                                    .expirationDate(lineReq.expirationDate())
-                                    .reason(reason)
-                                    .manufactureDate(lineReq.manufactureDate())
-                                    .receivedQuantity(lineReq.receivedQuantity())
-                                    .passQuantity(lineReq.passQuantity())
-                                    .failQuantity(lineReq.failQuantity())
-                                    .temperature(lineReq.temperature())
-                                    .inspector(inspector)
-                                    .line(line)
-                                    .result(result)
-                                    .build();
-                        }).toList();
+                validate(result, line, lotReq);
+                String reason = resolveFailReason(line , lotReq);
+
+                ReceivingInspection inspection = ReceivingInspection.builder()
+                        .expirationDate(lotReq.expirationDate())
+                        .reason(reason)
+                        .manufactureDate(lotReq.manufactureDate())
+                        .receivedQuantity(lotReq.receivedQuantity())
+                        .passQuantity(lotReq.passQuantity())
+                        .failQuantity(lotReq.failQuantity())
+                        .temperature(lotReq.temperature())
+                        .inspector(inspector)
+                        .line(line)
+                        .result(result)
+                        .build();
+
+                receivingInspections.add(inspection);
+                totalReceivedQuantity += lotReq.receivedQuantity();
+            }
+            if (totalReceivedQuantity > Integer.MAX_VALUE) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "실제 입고 수량이 허용범위를 초과했습니다");
+            }
+            line.recordReceivedQuantity((int) totalReceivedQuantity);
+        }
 
         receivingInspectionRepository.saveAll(receivingInspections);
+
+        // LOT번호는 PK를 사용하여 생성하므로 DB반영 후 LOT번호 생성.
+        for (ReceivingInspection inspection : receivingInspections) {
+            createAndAssignLot(inspection);
+            if(inspection.getFailQuantity() >= 1) qualityHoldService.holdFromInbound(inspection);
+        }
 
         boolean allPassed = receivingInspections.stream()
                 .allMatch(r -> r.getResult() == InboundInspectionResult.PASSED);
@@ -307,20 +324,9 @@ public class InboundOrderService {
             throw new ApiException(ErrorCode.INVALID_STATE , "합격 수량이 있는 검수 기록이 없어 입고를 확정할 수 없습니다.");
         }
 
-        List<InventoryLot> lots = inspections.stream()
-                .map(i -> {
-                        InventoryLot lot = InventoryLot.builder()
-                        .product(i.getInboundLine().getProduct())
-                        .lotNumber(generateLot(i))
-                        .manufacturedDate(i.getManufactureDate().toLocalDate())
-                        .expirationDate(i.getExpirationDate().toLocalDate())
-                        .build();
-
-                        i.assignLot(lot); // 생성한 LOT를 검수기록에 저장.
-                        return lot;
-                }).toList();
-
-        inventoryLotRepository.saveAll(lots);
+        for(ReceivingInspection i : inspections) {
+            if(i.getInventoryLot() == null) throw new ApiException(ErrorCode.INVALID_STATE , "LOT가 생성되지 않은 검수 기록입니다");
+        }
 
         return InboundOrderRes.ConfirmRes.of(inboundOrder , inspections);
     }
@@ -353,9 +359,31 @@ public class InboundOrderService {
 
     /// ================================================== 편의 메서드 =============================================
 
+    // (제조일 , 소비기한) 함께 묶어서 Lot 생성. 서로 다른 두 객체의 (제조일 , 소비기한)이 동일하다면 equals 기준으로
+    // record에서는 class와 달리 동일하다고 판단. --> 중복제거가 됨. 따라서 record는 size로 비교했을때 중복 비교가 가능.
+    private record LotKey(LocalDate manufactureDate , LocalDate expirationDate) {}
+
+    // 동일 입고라인 내부의 LOT 중복검증.
+    private void validateDuplicateLots(List<InboundOrderReq.LotInspectionReq> lots) {
+        Set<LotKey> lotKeys = lots.stream()
+                .map(l -> new LotKey(l.manufactureDate().toLocalDate() , l.expirationDate().toLocalDate()))
+                .collect(Collectors.toSet());
+
+        if(lotKeys.size() != lots.size()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "동일한 제조일 및 소비기한의 LOT가 중복되었습니다");
+        }
+    }
+
     // 검수 검증
-    private void validate(InboundInspectionResult result , InboundLine line , InboundOrderReq.InspectionReq req){
+    private void validate(InboundInspectionResult result , InboundLine line , InboundOrderReq.LotInspectionReq req){
         StorageType type = line.getProduct().getStorageType();
+
+        if((type == StorageType.CHILLED || type == StorageType.FROZEN) && req.temperature() == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "냉장/냉동 식품은 측정온도 필수입력입니다");
+        }
+
+        boolean expired = req.expirationDate().toLocalDate().isBefore(LocalDate.now());
+        boolean temperatureFailed = !checkTemperature(type , req.temperature());
 
         if(req.passQuantity() + req.failQuantity() != req.receivedQuantity()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED , "합격 / 불합격 수량이 입고된 수량과 일치하지 않습니다");
@@ -369,22 +397,30 @@ public class InboundOrderService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED , "현재날짜가 제조일보다 빠를 수 없습니다");
         }
 
-        if(req.expirationDate().isBefore(LocalDateTime.now())) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED , "소비기한이 현재날짜보다 빠를 수 없습니다");
+        if(expired && req.passQuantity() > 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "소비기한이 지난 상품은 합격처리 불가합니다");
         }
 
-        if((type == StorageType.CHILLED || type == StorageType.FROZEN) && req.temperature() == null) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED , "냉장/냉동 식품은 측정온도 필수입력입니다");
+        if(temperatureFailed && req.passQuantity() > 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED , "허용 온도를 벗어난 식품은 합격 불가합니다");
         }
 
-        if(!checkTemperature(type , req.temperature())) {
-            if(req.passQuantity() > 0) throw new ApiException(ErrorCode.VALIDATION_FAILED , "허용 온도를 벗어난 식품은 합격 불가합니다");
-            return;
-        }
-
-        if((result != InboundInspectionResult.PASSED) && (req.reason() == null || req.reason().isBlank())) {
+        if(!expired && !temperatureFailed && (result != InboundInspectionResult.PASSED) &&
+                (req.reason() == null || req.reason().isBlank())) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED , "불합격 사유를 입력해주세요");
         }
+    }
+
+    private String resolveFailReason(InboundLine line , InboundOrderReq.LotInspectionReq req){
+        boolean expired = req.expirationDate().toLocalDate().isBefore(LocalDate.now());
+        boolean temperatureFailed = !checkTemperature(line.getProduct().getStorageType() , req.temperature());
+
+        if(req.reason() != null && !req.reason().isBlank()) return req.reason();
+        if(expired && temperatureFailed) return "소비기한 만료 , 온도불량";
+        if(expired) return "소비기한 만료";
+        if(temperatureFailed) return "온도불량";
+
+        return null;
     }
 
     // 검수 상품 온도 체크.
@@ -400,15 +436,28 @@ public class InboundOrderService {
     }
 
     // 검수 결과 판단.
-    private InboundInspectionResult inspectionResult(InboundOrderReq.InspectionReq req) {
+    private InboundInspectionResult inspectionResult(InboundOrderReq.LotInspectionReq req) {
         if(req.passQuantity() == 0) return InboundInspectionResult.FAILED;
         else if (req.failQuantity() == 0) return InboundInspectionResult.PASSED;
         else return InboundInspectionResult.PARTIAL_PASS;
     }
 
-    // 검수 통과상품 LOT번호 생성.(예시 : LOT-20261204-1)
+    // 검수 완료상품 내부 LOT번호 생성.(예시 : LOT-20261204-1)
     private String generateLot(ReceivingInspection inspection) {
         return String.format("LOT-%s-%d" ,
                 inspection.getManufactureDate().format(DateTimeFormatter.BASIC_ISO_DATE) , inspection.getId());
+    }
+
+    // Lot 생성과 저장.
+    private void createAndAssignLot(ReceivingInspection inspection) {
+        InventoryLot lot = InventoryLot.builder()
+                .product(inspection.getInboundLine().getProduct())
+                .lotNumber(generateLot(inspection))
+                .manufacturedDate(inspection.getManufactureDate().toLocalDate())
+                .expirationDate(inspection.getExpirationDate().toLocalDate())
+                .build();
+
+        inventoryLotRepository.save(lot);
+        inspection.assignLot(lot);
     }
 }

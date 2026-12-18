@@ -12,8 +12,9 @@ import java.util.List;
  of : 여러 객체들을 조합해서 함께 보낼때 사용.
  */
 public class InboundOrderRes {
-
-    // 입고 등록시
+    /**
+     ****** 입고 등록시 ******
+     */
     public record InboundRes(
             Long inboundOrderId ,
             Long supplierId ,
@@ -41,7 +42,9 @@ public class InboundOrderRes {
         }
     }
 
-    // 검수 시
+    /**
+     ****** 검수 시 ******
+     */
     public record ReceivingInspectionRes(
             Long inboundOrderId ,
             InboundStatus status ,
@@ -78,7 +81,9 @@ public class InboundOrderRes {
         }
     }
 
-    // 입고 확정
+    /**
+     ****** 입고 확정 ******
+     */
     public record ConfirmRes(
             Long inboundOrderId ,
             InboundStatus status ,
@@ -106,7 +111,9 @@ public class InboundOrderRes {
         }
     }
 
-    // 입고 등록서 목록조회
+    /**
+     ****** 입고 등록서 조회 ******
+     */
     public record InboundListRes(
             Long inboundOrderId ,
             String supplierName ,
@@ -115,7 +122,9 @@ public class InboundOrderRes {
             LocalDateTime createdAt ,
             Long lineCount) {}
 
-    // 입고 상세항목 조회
+    /**
+     ****** 입고 상세항목 조회 ******
+     */
     public record InboundDetailRes(
             Long inboundOrderId ,
             Long supplierId ,
@@ -138,6 +147,7 @@ public class InboundOrderRes {
             String productName ,
             int expectedQuantity ,
             Integer receivedQuantity ,
+            Integer lotReceivedQuantity ,
             Long inspectionId ,
             Long inspectorId ,
             String inspectorName ,

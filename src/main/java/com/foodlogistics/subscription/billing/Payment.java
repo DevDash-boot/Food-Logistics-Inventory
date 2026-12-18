@@ -91,4 +91,25 @@ public class Payment {
         this.status = PaymentStatus.FAILED;
         this.failureReason = failureReason;
     }
+
+    public void markRefundPending() {
+        if (status != PaymentStatus.PAID) {
+            throw new IllegalStateException("결제 완료 상태인 건만 환불 요청할 수 있습니다");
+        }
+
+        this.status = PaymentStatus.REFUND_PENDING;
+    }
+
+    public void markRefunded(LocalDateTime refundedAt) {
+        if (status != PaymentStatus.PAID && status != PaymentStatus.REFUND_PENDING) {
+            throw new IllegalStateException("결제 완료 또는 환불 대기 상태인 건만 환불 완료할 수 있습니다");
+        }
+        if (refundedAt == null) {
+            throw new IllegalArgumentException("환불 시각은 필수입니다");
+        }
+
+        this.refundedAmount = this.amount;
+        this.refundedAt = refundedAt;
+        this.status = PaymentStatus.REFUNDED;
+    }
 }

@@ -8,6 +8,10 @@ import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.supplier.Supplier;
+import com.foodlogistics.returnquality.qualityHold.QualityHold;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldSourceType;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldStatus;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +23,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +47,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class InboundReceivingTest {
     private static final String BASE = "/api/inbound-orders";
     private static final LocalDateTime MADE = LocalDateTime.of(2026, 1, 2, 0, 0);
+
+    // 이 테스트는 도메인 API 동작을 검증한다.
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
 
     @Autowired EntityManager em;
     @Autowired MockMvc mvc;
@@ -86,8 +96,9 @@ class InboundReceivingTest {
     }
 
     private InboundOrderReq.InspectionReq line(Long id, int pass, int fail, String temperature) {
-        return new InboundOrderReq.InspectionReq(id, 100, MADE, MADE.plusYears(5),
+        var lot = new InboundOrderReq.LotInspectionReq(100, MADE, MADE.plusYears(5),
                 fail > 0 ? "온도 불량" : null, temperature == null ? null : new BigDecimal(temperature), pass, fail);
+        return new InboundOrderReq.InspectionReq(id, List.of(lot));
     }
 
     private Long replaceProduct(InboundOrderRes.InboundRes order, Product replacement) {
@@ -121,8 +132,8 @@ class InboundReceivingTest {
         var today = LocalDate.now();
         mvc.perform(post(BASE + "/{id}/inspection", orderId).with(staff())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                {"inspectionLines":[{"inboundLineId":%d,"receivedQuantity":100,"passQuantity":100,
-                "failQuantity":0,"temperature":4,"manufactureDate":"%s","expirationDate":"%s"}]}
+                {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":100,
+                "failQuantity":0,"temperature":4,"manufactureDate":"%s","expirationDate":"%s"}]}]}
                 """.formatted(oldId, today.minusDays(1).atStartOfDay(), today.plusDays(10).atStartOfDay())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -142,7 +153,7 @@ class InboundReceivingTest {
         assertThat(confirmed.lots()).singleElement().satisfies(lot -> {
             assertThat(lot.productId()).isEqualTo(replacement.getId());
             assertThat(lot.confirmQuantity()).isEqualTo(100);
-            assertThat(lot.expirationDate()).isEqualTo(inspection.expirationDate().toLocalDate());
+            assertThat(lot.expirationDate()).isEqualTo(inspection.lots().getFirst().expirationDate().toLocalDate());
         });
     }
 
@@ -163,9 +174,9 @@ class InboundReceivingTest {
         var order = order(product);
         mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(staff())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                {"inspectionLines":[{"inboundLineId":%d,"receivedQuantity":100,"passQuantity":70,
+                {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":70,
                 "failQuantity":30,"reason":"파손","temperature":10,
-                "manufactureDate":"2026-01-02T00:00:00","expirationDate":"2031-01-02T00:00:00"}]}
+                "manufactureDate":"2026-01-02T00:00:00","expirationDate":"2031-01-02T00:00:00"}]}]}
                 """.formatted(order.lines().getFirst().inboundLineId())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("PARTIAL_PASSED"))
@@ -175,35 +186,128 @@ class InboundReceivingTest {
     }
 
     @Test
-    void 부분합격_확정은_합격수량만_LOT에_연결하고_불합격수량은_보존한다() {
-        var order = order(product, product("냉동", StorageType.FROZEN), product("불량", StorageType.CHILLED));
+    void 동일_품목의_LOT별_불합격분만_검수자와_함께_격리한다() {
+        var order = order(product);
+        Long id = order.inboundOrderId();
+        var today = LocalDate.now().atStartOfDay();
+        var lots = List.of(
+                new InboundOrderReq.LotInspectionReq(40, today.minusDays(2), today.plusDays(10),
+                        "파손", BigDecimal.ONE, 35, 5),
+                new InboundOrderReq.LotInspectionReq(30, today.minusDays(3), today.plusDays(10),
+                        null, BigDecimal.valueOf(15), 0, 30),
+                new InboundOrderReq.LotInspectionReq(30, today.minusDays(4), today.plusDays(10),
+                        null, BigDecimal.ONE, 30, 0));
+        var line = new InboundOrderReq.InspectionReq(order.lines().getFirst().inboundLineId(), lots);
+        service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(line)), id);
+        em.flush();
+        em.clear();
+
+        var details = service.inboundDetailList(principal, id).lineDetailRes();
+        assertThat(details).hasSize(3).allMatch(d -> d.receivedQuantity() == 100);
+        assertThat(details).extracting(InboundOrderRes.InboundLineDetailRes::lotId).doesNotHaveDuplicates();
+        assertThat(details).extracting(InboundOrderRes.InboundLineDetailRes::lotReceivedQuantity)
+                .containsExactlyInAnyOrder(40, 30, 30);
+        var holds = em.createQuery("select h from QualityHold h where h.inboundOrder.id = :id", QualityHold.class)
+                .setParameter("id", id).getResultList();
+        assertThat(holds).hasSize(2).allSatisfy(hold -> {
+            assertThat(hold.getSourceType()).isEqualTo(QualityHoldSourceType.INBOUND);
+            assertThat(hold.getStatus()).isEqualTo(QualityHoldStatus.HELD);
+            assertThat(hold.getHandledByStaff().getId()).isEqualTo(principal.userId());
+            assertThat(hold.getRemainingQuantity()).isEqualTo(hold.getQuantity());
+            assertThat(details).anyMatch(d -> d.lotId().equals(hold.getInventoryLot().getId())
+                    && d.failQuantity() == hold.getQuantity() && d.reason().equals(hold.getReason()));
+        });
+        assertThat(holds).extracting(QualityHold::getReason).containsExactlyInAnyOrder("파손", "온도불량");
+        assertThat(holds).extracting(QualityHold::getQuantity).containsExactlyInAnyOrder(5, 30);
+        assertThat(service.confirm(principal, id).lots()).extracting(InboundOrderRes.ConfirmLotDetailRes::confirmQuantity)
+                .containsExactlyInAnyOrder(35, 30);
+    }
+
+    @Test
+    void 같은_품목에서_제조일과_소비기한이_같은_LOT는_거부한다() {
+        var order = order(product);
+        var item = line(order.lines().getFirst().inboundLineId(), 100, 0, "5");
+        var lot = item.lots().getFirst();
+        var duplicate = new InboundOrderReq.InspectionReq(item.inboundLineId(), List.of(lot, lot));
+        var req = new InboundOrderReq.OrderInspectionReq(List.of(duplicate));
+        assertThatThrownBy(() -> service.inspection(principal, req, order.inboundOrderId()))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void 검수시_모든_LOT를_생성하고_입고확정은_합격수량만_처리한다() {
+
+        var order = order(
+                product,
+                product("냉동", StorageType.FROZEN),
+                product("불량", StorageType.CHILLED));
+
         Long id = order.inboundOrderId();
         var lines = order.lines();
-        var result = service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(
-                line(lines.get(0).inboundLineId(), 100, 0, "0"),
-                line(lines.get(1).inboundLineId(), 70, 30, "-18"),
-                line(lines.get(2).inboundLineId(), 0, 100, "15"))), id);
-        assertThat(result.status()).isEqualTo(InboundStatus.PARTIAL_PASSED);
-        var confirmed = service.confirm(principal, id);
-        assertThat(confirmed.status()).isEqualTo(InboundStatus.PUTAWAY_PENDING);
-        assertThat(confirmed.lots()).extracting(InboundOrderRes.ConfirmLotDetailRes::confirmQuantity)
-                .containsExactlyInAnyOrder(100, 70);
-        assertThat(confirmed.lots()).allSatisfy(lot -> {
-            assertThat(lot.lotId()).isNotNull();
-            assertThat(lot.manufactureDate()).isEqualTo(MADE.toLocalDate());
-        });
+
+        var result = service.inspection(
+                principal,
+                new InboundOrderReq.OrderInspectionReq(List.of(
+                        line(lines.get(0).inboundLineId(), 100, 0, "0"),
+                        line(lines.get(1).inboundLineId(), 70, 30, "-18"),
+                        line(lines.get(2).inboundLineId(), 0, 100, "15")
+                )), id);
+
+        assertThat(result.status())
+                .isEqualTo(InboundStatus.PARTIAL_PASSED);
+
         em.flush();
+        em.clear();
+
+        // 입고 확정 전 이미 LOT가 생성되어 있는지 확인
+        var passed = inspections.findAllPassedInspections(id);
         var failed = inspections.findAllFailedInspections(id);
-        assertThat(failed).extracting(ReceivingInspection::getFailQuantity).containsExactlyInAnyOrder(30, 100);
-        assertThat(failed).filteredOn(i -> i.getPassQuantity() == 0)
-                .allMatch(i -> i.getInventoryLot() == null);
+
+        assertThat(passed).hasSize(2)
+                .allMatch(i -> i.getInventoryLot() != null);
+
+        assertThat(failed).hasSize(2)
+                .allMatch(i -> i.getInventoryLot() != null);
+
+        assertThat(failed)
+                .extracting(ReceivingInspection::getFailQuantity)
+                .containsExactlyInAnyOrder(30, 100);
+
+        // 검수 기록에 연결된 전체 LOT 수 확인
         assertThat(em.createNativeQuery("""
-                select sum(r.pass_quantity) from receiving_inspection_tb r
-                join inventory_lot_tb t on t.id = r.inventory_lot_id
-                join inbound_line_tb l on l.id = r.inbound_line_id where l.inbound_order_id = ?1
-                """).setParameter(1, id).getSingleResult()).isEqualTo(170L);
-        assertThatThrownBy(() -> service.confirm(principal, id)).isInstanceOf(ApiException.class)
-                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_STATE);
+            select count(distinct r.inventory_lot_id)
+            from receiving_inspection_tb r
+            join inbound_line_tb l on l.id = r.inbound_line_id
+            where l.inbound_order_id = ?1
+            """).setParameter(1, id).getSingleResult())
+                .isEqualTo(3L);
+
+        // 입고 확정
+        var confirmed = service.confirm(principal, id);
+
+        assertThat(confirmed.status())
+                .isEqualTo(InboundStatus.PUTAWAY_PENDING);
+
+        assertThat(confirmed.lots())
+                .extracting(InboundOrderRes.ConfirmLotDetailRes::confirmQuantity)
+                .containsExactlyInAnyOrder(100, 70);
+
+        // 입고 확정 후에도 연결된 LOT 수는 동일
+        em.flush();
+
+        assertThat(em.createNativeQuery("""
+            select count(distinct r.inventory_lot_id)
+            from receiving_inspection_tb r
+            join inbound_line_tb l on l.id = r.inbound_line_id
+            where l.inbound_order_id = ?1
+            """).setParameter(1, id).getSingleResult())
+                .isEqualTo(3L);
+
+        // 중복 확정 방지
+        assertThatThrownBy(() -> service.confirm(principal, id))
+                .isInstanceOf(ApiException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.INVALID_STATE);
     }
 
     @ParameterizedTest

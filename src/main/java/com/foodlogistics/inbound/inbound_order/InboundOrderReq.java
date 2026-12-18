@@ -9,6 +9,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public class InboundOrderReq {
+    /**
+     ****** 입고 등록서 요청. ******
+     */
     public record OrderReq(
             @NotNull(message = "거래처는 필수입력입니다") Long supplierId ,
             @NotNull(message = "입고예정일은 필수입력입니다") @FutureOrPresent(message = "입고예정일은 오늘 이후여야 합니다") LocalDate expectedDate ,
@@ -18,11 +21,18 @@ public class InboundOrderReq {
             @NotNull(message = "입고예정 수량은 필수입력입니다") @Positive(message = "수량은 1이상이어야 합니다") Integer expectedQuantity ,
             @NotNull(message = "입고상품은 필수입력입니다") Long productId) {}
 
-
+    /**
+     ****** 검수 진행시 검수 입력사항. 중첩 DTO 사용. ******
+     * 하나의 라인당 모든 상품들의 정보가 같지 않을 수 있으므로 같은 정보의 상품들끼리 묶음. --> 같은 라인내부의 여러 객체로
+     * 또 묶을 수가 있어 평면DTO로 했을때보다 서비스에서 inboundLine끼리 그룹화시켜줄 필요 없음.
+     */
     public record OrderInspectionReq( @NotEmpty List<@NotNull @Valid InspectionReq> inspectionLines) {}
 
     public record InspectionReq(
             @NotNull(message = "입고 상세항목은 필수입력입니다") Long inboundLineId ,
+            @NotEmpty List<@NotNull @Valid LotInspectionReq> lots){}
+
+    public record LotInspectionReq(
             @NotNull(message = "입고 실수량은 필수입력입니다") @Positive Integer receivedQuantity ,
             @NotNull(message = "제조일은 필수입력입니다") LocalDateTime manufactureDate ,
             @NotNull(message = "유통기한은 필수입력입니다") LocalDateTime expirationDate ,
@@ -31,7 +41,10 @@ public class InboundOrderReq {
             @NotNull(message = "합격 수량은 필수입력입니다") @PositiveOrZero Integer passQuantity ,
             @NotNull(message = "불합격 수량은 필수입력입니다") @PositiveOrZero Integer failQuantity) {}
 
-    // NotNull이 List 내부에 있어서 배열안에 null이 존재할때만 걸리고 빈 값은 걸리지 않음. --> 빈값(수정안할 필드)은 서비스에서 검증.
+    /**
+     ****** 입고 상품 수정 및 취소. ******
+     * NotNull이 List 내부에 있어서 배열안에 null이 존재할때만 걸리고 빈 값은 걸리지 않음. --> 빈값(수정안할 필드)은 서비스에서 검증.
+     */
     public record UpdateOrderReq(
             Long supplierId ,
             @FutureOrPresent(message = "변경할 입고예정일은 오늘 이후여야 합니다") LocalDate expectedDate ,

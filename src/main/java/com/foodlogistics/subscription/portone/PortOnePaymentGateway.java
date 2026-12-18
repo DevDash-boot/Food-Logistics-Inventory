@@ -21,4 +21,8 @@ public interface PortOnePaymentGateway {
     }
     record PaymentDetails(String paymentId, String status, BigDecimal amount, LocalDateTime paidAt) {
     }
+
+    CancellationDetails cancelPayment(String paymentId, String reason);
+    record CancellationDetails(String status) {
+    }
 }
