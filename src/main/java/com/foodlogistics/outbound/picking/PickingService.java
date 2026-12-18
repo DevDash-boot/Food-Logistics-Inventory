@@ -2,6 +2,7 @@ package com.foodlogistics.outbound.picking;
 
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.account.user.UserStatus;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
@@ -161,6 +162,31 @@ public class PickingService {
                 })
                 .sorted(Comparator.comparing(PickingRes.ProductivityDto::assigneeId))
                 .toList();
+    }
+
+    // 피킹 담당자 변경
+    @Transactional
+    public PickingRes.PickingTaskDto reassign(Long organizationId, Long userId, Long taskId, Long newAssigneeId) {
+        PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
+        User newAssignee = userRepository.findById(newAssigneeId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+        // 다른 조직 사용자는 존재 여부가 드러나지 않도록 없는 사용자와 같게 응답한다
+        if (!newAssignee.getOrganization().getId().equals(organizationId)
+                || newAssignee.getStatus() != UserStatus.ACTIVE) {
+            throw new ApiException(ErrorCode.NOT_FOUND_USER);
+        }
+        Long previousAssigneeId = pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId();
+        pickingTask.reassign(newAssignee);
+
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "PICKING_REASSIGNED",
+                "PickingTask",
+                pickingTask.getId(),
+                "담당자: " + previousAssigneeId + " -> " + newAssigneeId
+        ));
+        return toDto(organizationId, pickingTask);
     }
 
     // 검수 불합격: 피킹 작업과 출고 요청을 재피킹 상태로 되돌린다

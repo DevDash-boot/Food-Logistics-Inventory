@@ -12,6 +12,10 @@ public class PickingReq {
     public record CompleteDto(@NotEmpty List<@NotNull @Valid LineDto> lines) {
     }
 
+    // 담당자 변경 요청
+    public record ReassignDto(@NotNull(message = "담당자는 필수입니다.") Long assigneeId) {
+    }
+
     // 라인별 실제 피킹 수량
     public record LineDto(@NotNull Long pickingLineId, @NotNull Integer quantity, String shortReason) {
     }

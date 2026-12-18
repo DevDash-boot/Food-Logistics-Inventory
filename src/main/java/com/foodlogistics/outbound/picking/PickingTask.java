@@ -84,6 +84,20 @@ public class PickingTask {
         this.status = PickingStatus.COMPLETED;
     }
 
+    // 담당자 변경
+    public void reassign(User newAssignee) {
+        if (this.status != PickingStatus.IN_PROGRESS) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "진행 중인 피킹 작업만 담당자를 바꿀 수 있습니다.");
+        }
+        if (newAssignee == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "새 담당자는 필수입니다.");
+        }
+        if (this.assignee.getId().equals(newAssignee.getId())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "현재 담당자와 같은 사용자입니다.");
+        }
+        this.assignee = newAssignee;
+    }
+
     // 재피킹
     public void reopen() {
         if (this.status != PickingStatus.COMPLETED) {

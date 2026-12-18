@@ -61,4 +61,15 @@ public class PickingController {
                 .complete(principal.organizationId(), principal.userId(), id, completeDto);
         return ApiResponse.ok(res);
     }
+
+    // 피킹 담당자 변경 (진행 중인 작업, 관리자만)
+    @PatchMapping("/api/picking-tasks/{id}/assignee")
+    public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> assignee(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody PickingReq.ReassignDto reassignDto) {
+        PickingRes.PickingTaskDto res = pickingService.reassign(principal.organizationId(), principal.userId(),
+                id, reassignDto.assigneeId());
+        return ApiResponse.ok(res);
+    }
 }
