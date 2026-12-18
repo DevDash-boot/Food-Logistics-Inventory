@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -323,6 +324,52 @@ public class SubscriptionService {
         return new SubscriptionRes(subscription);
     }
 
+    @Transactional
+    public SubscriptionRes cancel(Long subscriptionId, Long organizationId, Long userId) {
+        Subscription subscription = subscriptionRepository.findByIdForUpdate(subscriptionId)
+                .filter(item -> item.getOrganization().getId().equals(organizationId))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        SubscriptionStatus previousStatus = subscription.getStatus();
+        try {
+            subscription.requestCancellation(LocalDateTime.now());
+        } catch (IllegalStateException e) {
+            throw new ApiException(ErrorCode.INVALID_STATE, e.getMessage());
+        }
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "SUBSCRIPTION_CANCEL_SCHEDULED",
+                "Subscription",
+                subscription.getId(),
+                "구독 상태 " + previousStatus + " -> " + subscription.getStatus()
+        ));
+
+        return new SubscriptionRes(subscription);
+    }
+
+    @Transactional
+    public SubscriptionRes resume(Long subscriptionId, Long organizationId, Long userId) {
+        Subscription subscription = subscriptionRepository.findByIdForUpdate(subscriptionId)
+                .filter(item -> item.getOrganization().getId().equals(organizationId))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        SubscriptionStatus previousStatus = subscription.getStatus();
+        try {
+            subscription.resumeCancellation(LocalDateTime.now());
+        } catch (IllegalStateException e) {
+            throw new ApiException(ErrorCode.INVALID_STATE, e.getMessage());
+        }
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "SUBSCRIPTION_CANCEL_RESUMED",
+                "Subscription",
+                subscription.getId(),
+                "구독 상태 " + previousStatus + " -> " + subscription.getStatus()
+        ));
+
+        return new SubscriptionRes(subscription);
+    }
+
     private void markPaymentFailed(String paymentId, String reason) {
         transactionTemplate.execute(status -> {
             Payment payment = paymentRepository.findByPaymentIdForUpdate(paymentId)
@@ -341,7 +388,6 @@ public class SubscriptionService {
             return null;
         });
     }
-
     private record ExistingReadyPayment(
             String paymentId,
             String billingKey,
@@ -352,8 +398,6 @@ public class SubscriptionService {
             String currency
     ) {
     }
-
-
     private record PreparedPayment(
             Long subscriptionId,
             String paymentId,

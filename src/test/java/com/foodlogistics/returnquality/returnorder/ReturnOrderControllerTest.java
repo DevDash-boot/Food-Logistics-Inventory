@@ -15,6 +15,7 @@ import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -47,6 +49,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReturnOrderControllerTest {
 
     private static final String BASE = "/api/returns";
+
+    // 이 테스트는 도메인 API 동작을 검증한다.
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
 
     @Autowired
     private MockMvc mockMvc;

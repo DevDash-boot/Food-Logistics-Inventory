@@ -19,6 +19,7 @@ import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.picking.PickingLine;
 import com.foodlogistics.outbound.picking.PickingRepository;
 import com.foodlogistics.outbound.picking.PickingTask;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +59,11 @@ class ShipmentServiceTest {
     private static final String ORDER = "/api/outbound-orders/{id}";
     private static final String TASK = "/api/picking-tasks/{id}";
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.now().plusDays(7);
+
+    // 이 테스트는 도메인 API 동작을 검증한다.
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
 
     @Autowired
     ProductRepository productRepository;
