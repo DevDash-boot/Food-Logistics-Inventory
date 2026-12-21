@@ -10,13 +10,13 @@ import java.util.Optional;
 
 public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
-    // - 같은 조직 안 코드 중복 확인
+    // 같은 조직 안 코드 중복 확인
     boolean existsByOrganizationIdAndCode(Long organizationId, String code);
 
-    // - 같은 조직의 출고처 단건 조회
+    // 같은 조직의 출고처 단건 조회
     Optional<Customer> findByIdAndOrganizationId(Long id, Long organizationId);
 
-    // - 같은 조직의 출고처 목록 검색
+    // 같은 조직의 출고처 목록 검색
     @Query("""
             select c from Customer c
             where c.organization.id = :organizationId

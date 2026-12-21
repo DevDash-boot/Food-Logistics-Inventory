@@ -304,12 +304,69 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
   "outboundOrderId": 1,
   "status": "ALLOCATED",
   "allocations": [
-    { "id": 100, "outboundLineId": 10, "inventoryBalanceId": 5, "inventoryLotId": 3, "quantity": 20, "status": "ALLOCATED" }
+    { "id": 100, "outboundLineId": 10, "inventoryBalanceId": 5, "inventoryLotId": 3, "quantity": 20, "status": "ALLOCATED",
+      "expirationDate": "2027-01-20", "fefoRank": 1, "remainingDays": 30 }
   ]
 }
 ```
 
+- 할당 근거 필드: `expirationDate`는 LOT 유통기한, `fefoRank`는 같은 출고 라인 안에서 유통기한이 빠른 순서(1부터), `remainingDays`는 출고 요청일부터 유통기한까지 남은 일수다. LOT를 찾지 못하면 세 필드는 `null`이다.
+
 할당 결과 조회(`GET /api/outbound-orders/{id}/allocations`, #6). 응답은 `200 OK`이며 `data`는 위 `allocations`와 같은 구조의 배열이다. 할당이 없으면 빈 배열이고, 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+
+할당 미리 보기(`GET /api/outbound-orders/{id}/allocation-preview`, #6). 할당하지 않고 어느 LOT에서 몇 개가 잡힐지 계산만 한다.
+
+- 재고, 할당, 피킹, 출고 요청 상태를 바꾸지 않고 감사 로그도 남기지 않는다.
+- **확정이 아닌 계산값이다.** 재고를 잠그지 않으므로 응답 직후 다른 요청이 재고를 쓰면 실제 할당과 달라질 수 있다. 계산 시각은 `calculatedAt`이다. 같은 시점이라면 실제 `allocate`와 같은 후보·순서·기준(출고 허용 잔여 일수, 리콜 LOT 제외)으로 계산한다.
+- `REQUESTED`·`WAITING_STOCK` 상태이고 `ALLOCATED` 할당이 없을 때만 볼 수 있다. 이미 할당된 요청이나 그 밖의 상태는 `409 INVALID_STATE`, 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
+- 응답은 `200 OK`이며 `data`는 다음과 같다. 재고가 부족해도 오류가 아니며 `shortage`로 알려 준다.
+
+```json
+{
+  "outboundOrderId": 1,
+  "status": "REQUESTED",
+  "fullyAllocatable": false,
+  "calculatedAt": "2026-12-21T10:30:00",
+  "lines": [
+    {
+      "outboundLineId": 10, "productId": 1, "requestedQuantity": 20,
+      "allocatableQuantity": 15, "shortage": 5,
+      "picks": [
+        { "inventoryBalanceId": 5, "inventoryLotId": 3, "expirationDate": "2027-01-20",
+          "fefoRank": 1, "remainingDays": 30, "quantity": 15 }
+      ]
+    }
+  ]
+}
+```
+
+- `fullyAllocatable`은 모든 라인의 `shortage`가 0이면 `true`다. `allocatableQuantity`는 `requestedQuantity - shortage`이며 `picks[].quantity`의 합과 같다.
+
+일괄 할당(`POST /api/outbound-orders/allocate-batch`, #6). 여러 출고 요청을 우선순위와 납기 순으로 차례로 할당한다.
+
+- 요청 본문은 `{ "outboundOrderIds": [1, 2, 3] }`이다. 1건 이상 50건 이하여야 하고 `null` 원소는 허용하지 않는다. 어기면 `400 VALIDATION_FAILED`다. 출고 담당과 조직 관리자만 호출할 수 있다.
+- **처리 순서는 서버가 정한다.** 요청한 id 순서와 상관없이 우선순위(`HIGH`, `NORMAL`, `LOW`), 요청일(납기)이 빠른 순, 요청 id 순으로 처리한다. 앞 요청이 재고를 가져가면 뒤 요청은 남은 만큼만 받으므로 순서가 곧 규칙이다. 같은 id를 여러 번 보내도 한 번만 처리한다.
+- 요청마다 따로 처리하고 커밋한다. 한 건이 실패해도 앞서 끝난 요청의 할당은 남고 나머지는 계속 처리한다. 응답은 일부가 실패해도 `200 OK`이며, 건별 결과는 `items`에 담긴다.
+- `items`는 실제로 처리한 순서이고, 대상이 아니어서 건너뛴 요청은 그 뒤에 요청한 순서로 붙는다.
+- 응답 `data`의 건수는 `requested`(요청한 서로 다른 id 수), `allocated`, `waiting`, `skipped`, `failed`이며 네 건수의 합이 `requested`와 같다.
+
+| `outcome` | 의미 |
+|---|---|
+| `ALLOCATED` | 전부 할당했다. 출고 요청은 `ALLOCATED`가 된다. |
+| `WAITING_STOCK` | 재고가 모자라 가능한 만큼만 할당하고 `WAITING_STOCK`이 됐다. 실패가 아니며 앞 요청이 재고를 먼저 가져간 결과다. 부족분은 할당 해제 후 다시 할당한다. |
+| `SKIPPED` | 없는 요청, 다른 조직의 요청, 이미 할당됐거나 할당할 수 없는 상태의 요청이다. 존재 여부가 드러나지 않도록 없는 요청과 다른 조직의 요청은 같은 문구다. |
+| `FAILED` | 할당 중 오류가 났다. `message`에 사유가 있다. 잠금 충돌이면 다시 시도하면 된다. |
+
+```json
+{
+  "requested": 3, "allocated": 1, "waiting": 1, "skipped": 1, "failed": 0,
+  "items": [
+    { "outboundOrderId": 7, "outcome": "ALLOCATED", "allocatedQuantity": 8, "message": null },
+    { "outboundOrderId": 5, "outcome": "WAITING_STOCK", "allocatedQuantity": 2, "message": null },
+    { "outboundOrderId": 999, "outcome": "SKIPPED", "allocatedQuantity": 0, "message": "할당할 수 있는 출고 요청이 아닙니다." }
+  ]
+}
+```
 
 할당 해제(`POST /api/outbound-orders/{id}/release`, #6). 요청 본문은 없다.
 
@@ -702,6 +759,8 @@ LOT 상세의 `data` 예시
 | GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
+| GET | `/api/outbound-orders/{id}/allocation-preview` | 할당 미리 보기(저장 없는 계산값, #6) |
+| POST | `/api/outbound-orders/allocate-batch` | 여러 출고 요청 일괄 할당(우선순위·납기 순, #6) |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
 | GET | `/api/outbound-orders/summary` | 출고 현황 요약(#8, #9). `statusCounts`(상태별 건수), `todayScheduled`(오늘 출고 예정), `urgentPending`(우선순위 `HIGH`이고 출고 완료·취소가 아닌 요청 수, 출고일 무관), `todayPickingCompleted`(오늘 완료한 피킹 작업 수) |
@@ -729,7 +788,7 @@ LOT 상세의 `data` 예시
 - 피킹 완료와 출고 검수는 감사 로그(`PICKING_COMPLETED`, `OUTBOUND_INSPECTED`)를 남긴다. 피킹 시작은 남기지 않는다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
 - 출고 우선순위 `priority`는 `HIGH`(상, 화면에는 긴급으로 표시), `NORMAL`(중, 기본값), `LOW`(하)다. 출고 요청 등록 본문에 선택 값으로 보낼 수 있고, 출고 요청과 피킹 작업 응답에 포함된다(#9).
-- 피킹 라인 응답에는 보관 위치 코드 `locationCode`(없으면 null)와 피킹 순서 `pickSequence`(1부터)가 있다. 라인은 위치 코드 오름차순, 위치 없는 라인은 맨 뒤로 정렬된다(#9).
+- 피킹 라인 응답에는 보관 위치 코드 `locationCode`(없으면 null)와 피킹 순서 `pickSequence`(1부터)가 있다. 라인은 위치 코드 오름차순, 위치 없는 라인은 맨 뒤로 정렬된다. 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다(#9, #6).
 - 시작·완료 시각을 기록하며, 재피킹하면 비운다. 시각이 없는 기존 작업은 생산성 집계에서 제외한다(#9).
 - 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
 

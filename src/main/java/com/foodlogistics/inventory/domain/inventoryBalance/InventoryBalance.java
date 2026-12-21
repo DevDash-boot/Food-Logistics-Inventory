@@ -64,23 +64,49 @@ public class InventoryBalance {
     }
 
     public void increaseAvailable(int quantity) {
-        if (quantity <= 0) {
-            throw new ApiException(ErrorCode.INVALID_REQUEST);
-        }
+        requirePositive(quantity);
 
 //        오버플로우 검사
         this.availableQuantity = Math.addExact(this.availableQuantity, quantity);
     }
 
     public void decreaseAvailable(int quantity) {
-        if (quantity <= 0) {
-            throw new ApiException(ErrorCode.INVALID_REQUEST);
-        }
+        requirePositive(quantity);
 
         if (this.availableQuantity < quantity) {
             throw new ApiException(ErrorCode.INVALID_STATE);
         }
 
         this.availableQuantity -= quantity;
+    }
+
+    // 할당
+    public void allocate(int quantity) {
+        int newAllocated = Math.addExact(this.allocatedQuantity, quantity);
+        decreaseAvailable(quantity);
+        this.allocatedQuantity = newAllocated;
+    }
+
+    // 할당 해제
+    public void releaseAllocation(int quantity) {
+        int newAvailable = Math.addExact(this.availableQuantity, quantity);
+        decreaseAllocated(quantity);
+        this.availableQuantity = newAvailable;
+    }
+
+    private void decreaseAllocated(int quantity) {
+        requirePositive(quantity);
+
+        if (this.allocatedQuantity < quantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE);
+        }
+
+        this.allocatedQuantity -= quantity;
+    }
+
+    private static void requirePositive(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
     }
 }

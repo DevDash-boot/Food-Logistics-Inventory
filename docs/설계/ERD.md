@@ -660,6 +660,20 @@ erDiagram
 
 **#27 연동 주의사항**: 적치 완료 처리와 재고 반영을 같은 쓰기 트랜잭션에서 호출한다. 중복 완료는 #27에서 차단해야 한다. 참조 ID만으로 중복을 차단하지 않는다. 상위 트랜잭션이 같은 `InventoryBalance`를 미리 로딩하면 다른 요청의 커밋 후 버전 충돌이 발생할 수 있으므로 재고 조회는 적치 서비스에 맡긴다.
 
+**출고 할당 시 재고 반영 (#6)**
+
+1. 후보 재고는 `inventory_balance_tb`에서 가용 수량이 양수인 행을 잠금 조회한다. 같은 상품의 후보는 재고 id 오름차순으로 잠가 할당과 해제의 잠금 순서를 같게 한다. 유통기한순 정렬은 잠금 순서와 별개로 `FefoAllocator`가 한다.
+2. 할당은 가용 수량을 줄이고 할당 수량을 같은 양만큼 늘린다. 해제는 반대다. 이때 `ALLOCATION`·`RELEASE` 이력의 `reference_type`은 `OUTBOUND_ORDER`, `reference_id`는 출고 요청 ID다. 수량 변경과 이력은 한 트랜잭션에서 반영하며, 이력이 없는 수량 변경은 없다.
+3. `allocated_quantity`는 `InventoryBalance`의 `allocate`·`releaseAllocation`·`decreaseAllocated`로만 바꾼다. 서비스가 필드를 직접 바꾸지 않는다.
+
+**출고 가능 수량 기준 (#6)**
+
+- 출고 가능 수량은 출고 요청일(`requested_date`의 날짜) 기준으로 유통기한까지 남은 일수가 상품의 `min_shippable_days` 이상인 LOT의 가용 수량 합이다. 리콜 중인 LOT는 제외한다.
+- `min_shippable_days`가 0이면 유통기한 당일 출고를 허용하고, 유통기한이 요청일보다 이르면(만료) 제외한다. 기본값은 1이며 상품별로 설정한다. 기준은 최소 잔여 일수만 쓰고 최소 잔여 비율은 적용하지 않는다.
+- 격리 수량과 할당 수량은 `available_quantity`와 별도 컬럼이므로 출고 가능 수량에 포함되지 않는다. 가용 수량을 격리로 옮기는 처리는 아직 코드에 없고, 생기면 같은 컬럼 이동 규칙을 따라야 한다.
+- 판정은 `FefoAllocator.isEligible`·`shippableQuantity` 한 곳에 있다. 출고 가능 수량 조회(`ShippableStockPort`)와 실제 할당이 같은 규칙을 쓰고, 재고 쪽 포트(`AllocationStockPort`)는 LOT·위치별 가용 수량과 `min_shippable_days`만 준다.
+- 기준에 못 미치는 LOT가 쌓이면 출고할 수 없는 재고가 늘어난다. 실물 처리는 #12(폐기)에서 하고, 출고 확정 때(#10)는 기준을 한 번 더 검사한다.
+
 ```mermaid
 erDiagram
   Organization ||--o{ Product : owns
@@ -778,7 +792,7 @@ erDiagram
 
 ### 출고 ERD
 
-`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이다. `PickingTask`·`PickingLine`·`ShippingInspection`은 #9에서 구현했다. 출고 확정(#10)은 새 엔터티 없이 `OutboundOrder.shipped_at`만 추가한다. LOT 리콜 보류(#8)는 `LotRecall`(`lot_recall_tb`)이 LOT를 참조하며, 해제해도 행을 지우지 않는다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
+`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이다. `PickingTask`·`PickingLine`·`ShippingInspection`은 #9에서 구현했다. 출고 확정(#10)은 새 엔터티 없이 `OutboundOrder.shipped_at`만 추가한다. LOT 리콜 보류(#8)는 `LotRecall`(`lot_recall_tb`)이 LOT를 참조하며, 해제해도 행을 지우지 않는다. `Allocation`의 `inventory_balance_id`는 `inventory_balance_tb`, `inventory_lot_id`는 `inventory_lot_tb`를 가리키는 `@ManyToOne`(LAZY)이며 외래키가 있다(`fk_allocation_inventory_balance`, `fk_allocation_inventory_lot`).
 
 ```mermaid
 erDiagram

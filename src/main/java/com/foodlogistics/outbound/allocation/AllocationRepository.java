@@ -26,7 +26,7 @@ public interface AllocationRepository extends JpaRepository<Allocation, Long> {
                 join fetch pl.allocation a
                 join fetch a.outboundOrder o
                 join fetch o.customer
-                where a.inventoryLotId = :lotId
+                where a.inventoryLot.id = :lotId
                   and a.allocationStatus = com.foodlogistics.outbound.allocation.AllocationStatus.SHIPPED
                   and o.organization.id = :organizationId
                   and pl.quantity > 0

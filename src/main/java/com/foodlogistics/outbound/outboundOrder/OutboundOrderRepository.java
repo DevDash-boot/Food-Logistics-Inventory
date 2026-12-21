@@ -15,7 +15,7 @@ import java.util.Optional;
 
 public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Long> {
 
-    // #11 반품 접수: 같은 조직의 원출고를 라인까지 조회
+    // 반품 접수
     @Query("""
             select distinct o from OutboundOrder o
             left join fetch o.lines
@@ -59,9 +59,7 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                                @Param("priority") OutboundPriority priority,
                                Pageable pageable);
 
-    // 출고 요청 목록을 우선순위순으로: 상 → 중 → 하 (sign이 -1이면 하 → 중 → 상), 같으면 납기 빠른 순, 요청 번호순.
-    // 우선순위는 문자열로 저장되어 그대로 정렬하면 HIGH, LOW, NORMAL 순이 되므로 case로 순서 값을 준다.
-    // 정렬이 쿼리 안에 있으므로 호출할 때 Pageable에 sort를 담지 않는다(담으면 order by 뒤에 덧붙는다).
+    // 출고 요청 목록을 우선순위순
     @Query(value = """
             select o from OutboundOrder o
             join fetch o.customer
@@ -125,4 +123,21 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
     long countByPriorityAndStatusIn(@Param("organizationId") Long organizationId,
                                     @Param("priority") OutboundPriority priority,
                                     @Param("statuses") Collection<OutboundStatus> statuses);
+
+    // 일괄 할당 대상의 처리 순서 조회
+    @Query("""
+            select o.id from OutboundOrder o
+            where o.organization.id = :organizationId
+            and o.status in :statuses
+            and o.id in :ids
+            order by (case o.priority
+                         when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
+                         when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
+                         else 2 end) asc,
+                     o.requestedDate asc,
+                     o.id asc
+            """)
+    List<Long> findAllocatableIdsOrdered(@Param("organizationId") Long organizationId,
+                                         @Param("statuses") Collection<OutboundStatus> statuses,
+                                         @Param("ids") Collection<Long> ids);
 }

@@ -278,7 +278,7 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
 
 ### 4-3. 출고 (C) — `3-출고`
 
-4-1의 ⑤ 상품만 있으면 된다. **현재 할당은 임시 재고 구현을 사용해서 입고를 하지 않아도 상품마다 100개(50개 LOT 2개)가 있는 것으로 동작한다.**
+4-1의 ⑤ 상품이 있어야 하고, **할당은 실제 재고(입고 → 검수 → 적치로 만든 LOT 재고)로 동작한다.** 재고가 없는 상품의 출고 요청은 `WAITING_STOCK`이 되는 것이 정상이다. 출고 확정의 재고 차감만 아직 임시 구현이다. 할당 전에 `GET /api/outbound-orders/{id}/allocation-preview`로 어느 LOT에서 몇 개가 잡힐지 미리 볼 수 있고, `POST /api/outbound-orders/allocate-batch`로 여러 요청을 우선순위 순으로 한 번에 할당할 수 있다.
 
 상태는 이렇게 흐른다.
 

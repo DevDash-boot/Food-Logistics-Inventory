@@ -56,6 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "wms.assistant.enabled=true")
+@org.springframework.context.annotation.Import(com.foodlogistics.outbound.outboundOrder.ShippableStockTestConfig.class)
 @AutoConfigureMockMvc
 @Transactional
 class AssistantToolsTest {

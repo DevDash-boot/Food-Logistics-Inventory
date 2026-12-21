@@ -44,6 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // 출고 요청 API의 상태 코드와 공통 응답·에러 형식이 API 명세와 맞는지 확인한다.
 // 조직은 로그인 사용자(JwtPrincipal)에서 가져오므로 테스트마다 인증 정보를 넣고 호출한다.
 @SpringBootTest
+@org.springframework.context.annotation.Import(ShippableStockTestConfig.class)
 @AutoConfigureMockMvc
 @Transactional
 class OutboundOrderControllerTest {

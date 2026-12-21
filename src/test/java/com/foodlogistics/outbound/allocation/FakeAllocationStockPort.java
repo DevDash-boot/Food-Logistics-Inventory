@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /*
- * 테스트 전용 가짜 재고 구현. B의 재고 API를 쓰는 실제 어댑터(작업 3/4)가 붙기 전까지 쓴다. (@Component 금지)
+ * 테스트 전용 가짜 재고 구현. 실제 어댑터(InventoryAllocationStockAdapter)의 DB 의존 없이 서비스 로직만 확인할 때 쓴다. (@Component 금지)
  * 수량을 메모리에서 관리하고, 실제 구현이 지켜야 할 계약을 흉내 낸다.
  *
  * - 후보 조회·할당·해제는 호출한 쪽의 트랜잭션 안에서만 할 수 있다.
@@ -104,6 +104,16 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     @Override
     public StockCandidates getCandidatesForUpdate(Long organizationId, Long productId) {
         lockUntilTransactionEnd();
+        return candidatesOf(productId);
+    }
+
+    // 잠그지 않고 조회한다. 트랜잭션 없이도 부를 수 있다.
+    @Override
+    public StockCandidates getCandidates(Long organizationId, Long productId) {
+        return candidatesOf(productId);
+    }
+
+    private StockCandidates candidatesOf(Long productId) {
         List<FefoAllocator.Candidate> candidates = new ArrayList<>();
         for (Balance b : balances.values()) {
             if (b.productId.equals(productId)) {
@@ -115,7 +125,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     }
 
     @Override
-    public void allocate(Long organizationId, Long userId, Long inventoryBalanceId, int quantity) {
+    public void allocate(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
         lockUntilTransactionEnd();
         allocateCalls++;
         if (allocateCalls == failAtCall) {
@@ -130,7 +140,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     }
 
     @Override
-    public void release(Long organizationId, Long userId, Long inventoryBalanceId, int quantity) {
+    public void release(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
         lockUntilTransactionEnd();
         Balance b = find(inventoryBalanceId);
         if (b.allocated < quantity) {
@@ -147,6 +157,17 @@ public class FakeAllocationStockPort implements AllocationStockPort {
             String code = locationCodes.get(balanceId);
             if (code != null) {
                 result.put(balanceId, code);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Map<Long, LocalDate> getLotExpirations(Long organizationId, Collection<Long> inventoryLotIds) {
+        Map<Long, LocalDate> result = new HashMap<>();
+        for (Balance b : balances.values()) {
+            if (inventoryLotIds.contains(b.lotId)) {
+                result.put(b.lotId, b.expirationDate);
             }
         }
         return result;

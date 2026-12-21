@@ -101,4 +101,38 @@ public class InventoryTransaction {
                 .createdBy(createdBy)
                 .build();
     }
+
+    // 할당 거래 이력
+    public static InventoryTransaction allocation(InventoryBalance inventoryBalance, int quantity,
+                                                  Long outboundOrderId, User createdBy) {
+        return outbound(inventoryBalance, InventoryTransactionType.ALLOCATION,
+                -quantity, quantity, outboundOrderId, createdBy, "할당 수량은 1 이상이어야 합니다.", quantity);
+    }
+
+    // 할당 해제 거래 이력
+    public static InventoryTransaction release(InventoryBalance inventoryBalance, int quantity,
+                                               Long outboundOrderId, User createdBy) {
+        return outbound(inventoryBalance, InventoryTransactionType.RELEASE,
+                quantity, -quantity, outboundOrderId, createdBy, "할당 해제 수량은 1 이상이어야 합니다.", quantity);
+    }
+
+    // 출고 요청 때문에 생기는 이력의 공통 생성
+    private static InventoryTransaction outbound(InventoryBalance inventoryBalance, InventoryTransactionType type,
+                                                 int availableDelta, int allocatedDelta, Long outboundOrderId,
+                                                 User createdBy, String invalidMessage, int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, invalidMessage);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(inventoryBalance)
+                .type(type)
+                .availableDelta(availableDelta)
+                .allocatedDelta(allocatedDelta)
+                .quarantinedDelta(0)
+                .referenceType("OUTBOUND_ORDER")
+                .referenceId(outboundOrderId)
+                .createdBy(createdBy)
+                .build();
+    }
 }

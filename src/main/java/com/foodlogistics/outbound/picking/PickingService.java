@@ -81,10 +81,16 @@ public class PickingService {
                 .map(pickingLine -> pickingLine.getAllocation().getInventoryBalanceId())
                 .collect(Collectors.toSet());
         Map<Long, String> locationCodes = allocationStockPort.getLocationCodes(organizationId, balanceIds);
-        // todo 위치 코드가 같으면 LOT 유통기한 오름차순(FEFO)으로 정렬한다. 지금은 LOT 날짜를 알 수 없어 라인 ID로 대신한다.
+        // 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다. 정보가 없는 쪽은 뒤로 보낸다.
+        Set<Long> lotIds = pickingTask.getLines().stream()
+                .map(pickingLine -> pickingLine.getAllocation().getInventoryLotId())
+                .collect(Collectors.toSet());
+        Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
         Comparator<PickingLine> byLocation = Comparator
                 .comparing((PickingLine l) -> locationCodes.get(l.getAllocation().getInventoryBalanceId()),
                         Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                .thenComparing((PickingLine l) -> expirations.get(l.getAllocation().getInventoryLotId()),
+                        Comparator.nullsLast(Comparator.<LocalDate>naturalOrder()))
                 .thenComparing(PickingLine::getId);
         // 엔터티 컬렉션은 건드리지 않고 복사해서 정렬한다
         List<PickingLine> sortedLines = pickingTask.getLines().stream().sorted(byLocation).toList();

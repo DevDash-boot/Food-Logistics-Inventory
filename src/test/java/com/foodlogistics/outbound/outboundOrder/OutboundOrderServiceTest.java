@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 // 출고 요청 Service를 내장 H2로 확인한다. 테스트마다 롤백한다.
 // 가용 재고는 #5 연동 전이라 Service의 임시 고정값(상품마다 100)을 기준으로 한다.
 @SpringBootTest
+@org.springframework.context.annotation.Import(ShippableStockTestConfig.class)
 @Transactional
 class OutboundOrderServiceTest {
 

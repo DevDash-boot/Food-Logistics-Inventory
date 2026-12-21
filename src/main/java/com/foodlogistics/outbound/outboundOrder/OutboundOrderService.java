@@ -254,6 +254,6 @@ public class OutboundOrderService {
                 .map(OutboundLine::getProductId)
                 .distinct()
                 .toList();
-        return shippableStockPort.getShippableQuantities(organizationId, productIds);
+        return shippableStockPort.getShippableQuantities(organizationId, productIds, outboundOrder.getRequestedDate().toLocalDate());
     }
 }

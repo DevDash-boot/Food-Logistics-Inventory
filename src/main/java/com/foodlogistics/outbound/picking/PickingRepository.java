@@ -17,7 +17,7 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
     // 출고 요청의 피킹 작업 조회 (요청 1건당 작업 1건)
     Optional<PickingTask> findByOutboundOrderId(Long outboundOrderId);
 
-    // 작업자 생산성 집계용 한 행: 완료 작업 1건의 작업자·시각과 전체/부족 라인 수
+    // 작업자 생산성 집계용 한 행
     record ProductivityRow(Long assigneeId, String assigneeName, LocalDateTime startedAt,
                            LocalDateTime completedAt, long lineCount, long shortLineCount) {}
 

@@ -2,6 +2,8 @@ package com.foodlogistics.outbound.allocation;
 
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import jakarta.persistence.*;
@@ -30,9 +32,13 @@ public class Allocation {
     @JoinColumn(name = "outbound_line_id", nullable = false)
     private OutboundLine outboundLine;
 
-    // TODO 머지 후 inventoryBalanceId, inventoryLotId를 @ManyToOne으로 바꾼다. 그전까지는 ID 값만 보관한다.
-    private Long inventoryBalanceId;
-    private Long inventoryLotId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "inventory_balance_id", nullable = false)
+    private InventoryBalance inventoryBalance;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "inventory_lot_id", nullable = false)
+    private InventoryLot inventoryLot;
 
     @Column(nullable = false)
     private int quantity;
@@ -44,20 +50,29 @@ public class Allocation {
     @CreationTimestamp
     private LocalDateTime createdAt;
 
-    private Allocation(OutboundOrder outboundOrder, OutboundLine outboundLine, Long inventoryBalanceId,
-                       Long inventoryLotId, int quantity) {
+    private Allocation(OutboundOrder outboundOrder, OutboundLine outboundLine, InventoryBalance inventoryBalance,
+                       InventoryLot inventoryLot, int quantity) {
         this.outboundOrder = outboundOrder;
         this.outboundLine = outboundLine;
-        this.inventoryBalanceId = inventoryBalanceId;
-        this.inventoryLotId = inventoryLotId;
+        this.inventoryBalance = inventoryBalance;
+        this.inventoryLot = inventoryLot;
         this.quantity = quantity;
         this.allocationStatus = AllocationStatus.ALLOCATED;
     }
 
     // 상태는 생성자에서 ALLOCATED로 고정
-    public static Allocation create(OutboundOrder outboundOrder, OutboundLine outboundLine, Long inventoryBalanceId,
-                                    Long inventoryLotId, int quantity) {
-        return new Allocation(outboundOrder, outboundLine, inventoryBalanceId, inventoryLotId, quantity);
+    public static Allocation create(OutboundOrder outboundOrder, OutboundLine outboundLine, InventoryBalance inventoryBalance,
+                                    InventoryLot inventoryLot, int quantity) {
+        return new Allocation(outboundOrder, outboundLine, inventoryBalance, inventoryLot, quantity);
+    }
+
+    // 프록시여도 id는 조회 없이 읽는다.
+    public Long getInventoryBalanceId() {
+        return inventoryBalance.getId();
+    }
+
+    public Long getInventoryLotId() {
+        return inventoryLot.getId();
     }
 
     // 피킹 완료: ALLOCATED → PICKED

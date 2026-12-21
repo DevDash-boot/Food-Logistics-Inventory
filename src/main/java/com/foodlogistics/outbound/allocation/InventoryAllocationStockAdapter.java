@@ -1,0 +1,125 @@
+package com.foodlogistics.outbound.allocation;
+
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransaction;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+// 실제 재고 기반 할당 포트. 호출하는 쪽 트랜잭션 안에서만 동작한다.
+@Component
+@RequiredArgsConstructor
+@Transactional(propagation = Propagation.MANDATORY)
+public class InventoryAllocationStockAdapter implements AllocationStockPort {
+    private final InventoryBalanceRepository inventoryBalanceRepository;
+    private final InventoryTransactionRepository inventoryTransactionRepository;
+    private final UserRepository userRepository;
+    private final ProductRepository productRepository;
+    private final InventoryLotRepository inventoryLotRepository;
+
+    @Override
+    public StockCandidates getCandidatesForUpdate(Long organizationId, Long productId) {
+        // 후보 재고를 잠그며 조회
+        return toStockCandidates(organizationId, productId,
+                inventoryBalanceRepository.findCandidatesForUpdate(organizationId, productId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public StockCandidates getCandidates(Long organizationId, Long productId) {
+        // 잠그지 않고 조회. 조건은 잠금 조회와 같은 쿼리를 쓴다.
+        return toStockCandidates(organizationId, productId,
+                inventoryBalanceRepository.findCandidates(organizationId, productId));
+    }
+
+    // 잠금 조회와 잠금 없는 조회가 같은 변환을 쓴다.
+    private StockCandidates toStockCandidates(Long organizationId, Long productId, List<InventoryBalance> balances) {
+        List<FefoAllocator.Candidate> candidates = balances.stream()
+                .map(balance -> new FefoAllocator.Candidate(
+                        balance.getId(),
+                        balance.getInventoryLot().getId(),
+                        balance.getInventoryLot().getExpirationDate(),
+                        balance.getAvailableQuantity()))
+                .toList();
+        // 후보가 없어도 정책값은 돌려줘야 하므로 상품을 따로 조회
+        Product product = productRepository.findByIdAndOrganizationId(productId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "상품을 찾을 수 없습니다."));
+        return new StockCandidates(product.getMinShippableDays(), candidates);
+    }
+
+    @Override
+    public void allocate(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
+        InventoryBalance balance = lockBalance(organizationId, inventoryBalanceId);
+        User user = findUser(organizationId, userId);
+        balance.allocate(quantity);
+        inventoryTransactionRepository.save(InventoryTransaction.allocation(balance, quantity, outboundOrderId, user));
+    }
+
+    @Override
+    public void release(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
+        InventoryBalance balance = lockBalance(organizationId, inventoryBalanceId);
+        User user = findUser(organizationId, userId);
+        balance.releaseAllocation(quantity);
+        inventoryTransactionRepository.save(InventoryTransaction.release(balance, quantity, outboundOrderId, user));
+    }
+
+    // 다른 조직 재고는 결과에서 뺀다.
+    @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public Map<Long, String> getLocationCodes(Long organizationId, Collection<Long> inventoryBalanceIds) {
+        return inventoryBalanceRepository.findAllById(inventoryBalanceIds).stream()
+                .filter(balance -> isOwnedBy(balance, organizationId))
+                .collect(Collectors.toMap(
+                        InventoryBalance::getId,
+                        balance -> balance.getStorageLocation().getCode()));
+    }
+
+    // 재고를 잠그며 읽고 조직 소속을 확인
+    private InventoryBalance lockBalance(Long organizationId, Long inventoryBalanceId) {
+        InventoryBalance balance = inventoryBalanceRepository.findForUpdateById(inventoryBalanceId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "재고를 찾을 수 없습니다."));
+        if (!isOwnedBy(balance, organizationId)) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "재고를 찾을 수 없습니다.");
+        }
+        return balance;
+    }
+
+    private boolean isOwnedBy(InventoryBalance balance, Long organizationId) {
+        return organizationId.equals(balance.getInventoryLot().getProduct().getOrganization().getId());
+    }
+
+    // 처리자 조회와 조직 확인
+    private User findUser(Long organizationId, Long userId) {
+        return userRepository.findById(userId)
+                .filter(user -> user.getOrganization() != null && organizationId.equals(user.getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "처리자를 찾을 수 없습니다."));
+    }
+
+    // 다른 조직의 LOT는 조회 단계에서 제외된다.
+    @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public Map<Long, LocalDate> getLotExpirations(Long organizationId, Collection<Long> inventoryLotIds) {
+        if (inventoryLotIds.isEmpty()) {
+            return Map.of();
+        }
+        return inventoryLotRepository.findAllByIdInAndProductOrganizationId(inventoryLotIds, organizationId).stream()
+                .collect(Collectors.toMap(InventoryLot::getId, InventoryLot::getExpirationDate));
+    }
+}

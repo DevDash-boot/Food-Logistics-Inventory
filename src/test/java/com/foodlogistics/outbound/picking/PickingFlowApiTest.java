@@ -346,6 +346,28 @@ class PickingFlowApiTest {
     }
 
     @Test
+    void 위치_코드가_같으면_유통기한이_빠른_LOT가_먼저_나온다() throws Exception {
+        // 상품별로 라인이 만들어지므로 저장 순서는 상품 id 순이다. 먼저 저장되는 라인의 LOT 유통기한이 더 늦다.
+        Product second = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-SECOND").name("둘째 상품").storageType(StorageType.CHILLED).build());
+        OutboundOrder order = outboundOrderRepository.findById(orderId).orElseThrow();
+        order.addLine(second, 5);
+        outboundOrderRepository.save(order);
+        stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(60), 10);
+        stock.addLot(2, 2, second.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 5);
+        stock.locationCode(1, "A-01-01");
+        stock.locationCode(2, "A-01-01");
+        mockMvc.perform(post(ORDER + "/allocate", orderId)).andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].inventoryBalanceId").value(2))
+                .andExpect(jsonPath("$.data.content[0].lines[0].pickSequence").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].inventoryBalanceId").value(1))
+                .andExpect(jsonPath("$.data.content[0].lines[1].pickSequence").value(2));
+    }
+
+    @Test
     void 위치_코드가_모두_없으면_저장_순서를_유지하고_순서가_연속이다() throws Exception {
         allocateTwoLots();
 

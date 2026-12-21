@@ -74,5 +74,9 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // Spring 컨텍스트 종류가 많아 기본 힙(512MB)으로는 전체 실행 중 부족해진다.
+    maxHeapSize = '1536m'
     systemProperty 'jwt.secret', 'local-gradle-test-placeholder'
+    // 가짜 재고 id로 Allocation을 만드는 테스트가 많아 H2 외래키 검사를 끈다. 외래키 동작은 AllocationInventoryForeignKeyTest가 켜서 확인한다.
+    systemProperty 'spring.datasource.hikari.connection-init-sql', 'SET REFERENTIAL_INTEGRITY FALSE'
 }

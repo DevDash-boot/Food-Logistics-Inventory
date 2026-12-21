@@ -72,7 +72,6 @@ public class OutboundOrder {
     }
 
     // 출고 라인 추가
-    // 같은 상품은 한 라인으로만 요청한다(중복이면 거부)
     public void addLine(Product product, int requestedQuantity) {
         validateModifiable();
         OutboundLine line = new OutboundLine(this, product, requestedQuantity);
@@ -83,20 +82,19 @@ public class OutboundOrder {
         lines.add(line);
     }
 
-    // 가용 재고 판단 결과 반영(등록 직후, 수량 수정 후에 호출)
-    // 할당 전(REQUESTED, WAITING_STOCK)에만 가능. 충분하면 REQUESTED, 부족하면 WAITING_STOCK
+    // 가용 재고 판단 결과 반영
     public void applyStockCheck(boolean enoughStock) {
         validateModifiable();
         this.status = enoughStock ? OutboundStatus.REQUESTED : OutboundStatus.WAITING_STOCK;
     }
 
-    // 할당 결과 반영: 전부 할당이면 ALLOCATED, 부족하면 WAITING_STOCK
+    // 할당 결과 반영
     public void applyAllocationResult(boolean fullyAllocated) {
         validateModifiable();
         this.status = fullyAllocated ? OutboundStatus.ALLOCATED : OutboundStatus.WAITING_STOCK;
     }
 
-    // 할당 해제 반영: REQUESTED로 되돌린다. INSPECTING은 LOT가 출고 기준에 미달한 경우에만 서비스가 넘긴다
+    // 할당 해제 반영
     public void releaseAllocation() {
         if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.WAITING_STOCK
                 && this.status != OutboundStatus.INSPECTING) {
@@ -105,7 +103,7 @@ public class OutboundOrder {
         this.status = OutboundStatus.REQUESTED;
     }
 
-    // 피킹 시작: ALLOCATED(재피킹이면 PICKING) → PICKING
+    // 피킹 시작
     public void startPicking() {
         if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.PICKING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "피킹을 시작할 수 없는 상태입니다.");
@@ -113,7 +111,7 @@ public class OutboundOrder {
         this.status = OutboundStatus.PICKING;
     }
 
-    // 피킹 완료: PICKING → INSPECTING(검수 대기)
+    // 피킹 완료
     public void finishPicking() {
         if (this.status != OutboundStatus.PICKING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "피킹 중인 출고 요청이 아닙니다.");

@@ -3,6 +3,8 @@ package com.foodlogistics.outbound.allocation;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
 import com.foodlogistics.outbound.lotRecall.LotRecallRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
@@ -17,10 +19,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -38,6 +44,66 @@ public class AllocationService {
     private final ShippabilityChecker shippabilityChecker;
     private final ApplicationEventPublisher eventPublisher;
     private final LotRecallRepository lotRecallRepository;
+    private final Clock outboundClock;
+    private final InventoryBalanceRepository inventoryBalanceRepository;
+    private final InventoryLotRepository inventoryLotRepository;
+
+    // 라인 하나의 FEFO 계산 결과
+    private record LinePlan(OutboundLine line, FefoAllocator.Result result) { }
+
+    // 재고 수량, Allocation, 피킹, 출고 요청 상태는 바꾸지 않음
+    private List<LinePlan> plan(Long organizationId, OutboundOrder outboundOrder, boolean lockStock) {
+        // 라인을 productId 오름차순으로 처리 (데드락 방지)
+        LocalDate baseDate = outboundOrder.getRequestedDate().toLocalDate();    // 만료 판정일 = 출고 요청일
+        List<OutboundLine> lines = outboundOrder.getLines().stream()
+                .sorted(Comparator.comparing(OutboundLine::getProductId)).toList();
+        // 리콜 중인 LOT는 후보에서 뺀다
+        Set<Long> recalledLotIds = lotRecallRepository
+                .findActive(organizationId).stream()
+                .map(recall -> recall.getInventoryLot().getId())
+                .collect(Collectors.toSet());
+        List<LinePlan> plans = new ArrayList<>();
+        for (OutboundLine line : lines) {
+            AllocationStockPort.StockCandidates stockCandidates = lockStock
+                    ? allocationStockPort.getCandidatesForUpdate(organizationId, line.getProductId())
+                    : allocationStockPort.getCandidates(organizationId, line.getProductId());
+            List<FefoAllocator.Candidate> candidates = stockCandidates.candidates().stream()
+                    .filter(candidate -> !recalledLotIds.contains(candidate.inventoryLotId()))
+                    .toList();
+            // FEFO 계산: LOT별 배정 수량(picks)과 부족 수량(shortage)
+            FefoAllocator.Result result = fefoAllocator.allocate(line.getRequestedQuantity(),
+                    candidates, baseDate, stockCandidates.minShippableDays());
+            plans.add(new LinePlan(line, result));
+        }
+        return plans;
+    }
+
+    // 할당 미리 보기: 어느 LOT에서 몇 개가 잡힐지 저장 없이 계산한다.
+    public AllocationRes.PreviewDto preview(Long organizationId, Long outboundOrderId) {
+        OutboundOrder outboundOrder = outboundOrderRepository.findDetail(outboundOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        // 이미 할당이 있으면 미리 볼 것이 없다. 할당 결과 조회나 해제 후 재할당을 쓴다.
+        if (!allocationRepository.findByOutboundOrderIdAndAllocationStatus(outboundOrderId, AllocationStatus.ALLOCATED).isEmpty()) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "이미 할당된 출고 요청입니다. 할당 결과 조회를 사용하세요.");
+        }
+        if (!outboundOrder.getStatus().isModifiable()) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "할당할 수 없는 상태의 출고 요청입니다.");
+        }
+        List<AllocationRes.PreviewLineDto> lines = plan(organizationId, outboundOrder, false).stream()
+                .map(linePlan -> {
+                    FefoAllocator.Result result = linePlan.result();
+                    int requested = linePlan.line().getRequestedQuantity();
+                    List<AllocationRes.PreviewPickDto> picks = result.picks().stream()
+                            .map(pick -> new AllocationRes.PreviewPickDto(pick.inventoryBalanceId(), pick.inventoryLotId(),
+                                    pick.expirationDate(), pick.fefoRank(), pick.remainingDays(), pick.quantity()))
+                            .toList();
+                    return new AllocationRes.PreviewLineDto(linePlan.line().getId(), linePlan.line().getProductId(),
+                            requested, requested - result.shortage(), result.shortage(), picks);
+                }).toList();
+        boolean fullyAllocatable = lines.stream().allMatch(line -> line.shortage() == 0);
+        return new AllocationRes.PreviewDto(outboundOrder.getId(), outboundOrder.getStatus(), fullyAllocatable,
+                LocalDateTime.now(outboundClock), lines);
+    }
 
     // 할당 실행: 유통기한이 빠른 LOT부터 할당한다. (FEFO)
     @Transactional
@@ -48,39 +114,25 @@ public class AllocationService {
         // 2. 이미 ALLOCATED 할당이 있으면 기존 결과 반환 (멱등성)
         List<Allocation> existing = allocationRepository.findByOutboundOrderIdAndAllocationStatus(outboundOrderId, AllocationStatus.ALLOCATED);
         if (!existing.isEmpty()) {
-            return new AllocationRes.ResultDto(outboundOrder, existing);
+            return resultOf(organizationId, outboundOrder, existing);
         }
         // 3. 할당할 수 있는 상태인지 확인
         if (!outboundOrder.getStatus().isModifiable()) {
             throw new ApiException(ErrorCode.INVALID_STATE, "할당할 수 없는 상태의 출고 요청입니다.");
         }
-        // 4. 라인을 productId 오름차순으로 처리 (데드락 방지)
-        LocalDate baseDate = outboundOrder.getRequestedDate().toLocalDate();    // 만료 판정일 = 출고 요청일
-        List<OutboundLine> lines = outboundOrder.getLines().stream()
-                .sorted(Comparator.comparing(OutboundLine::getProductId)).toList();
-        // 리콜 중인 LOT는 후보에서 뺀다
-        Set<Long> recalledLotIds = lotRecallRepository
-                .findActive(organizationId).stream()
-                .map(recall -> recall.getInventoryLot().getId())
-                .collect(Collectors.toSet());
+        // 4. FEFO 계산: 후보 재고를 잠그며 라인별 배정 수량(picks)과 부족 수량(shortage)을 구한다.
+        List<LinePlan> plans = plan(organizationId, outboundOrder, true);
+        // 4-1. 재고 반영 + Allocation 생성
         List<Allocation> allocations = new ArrayList<>();
         boolean fullyAllocated = true;
-        for (OutboundLine line : lines) {
-            // 4-1. 후보 재고를 잠금과 함께 조회
-            AllocationStockPort.StockCandidates stockCandidates = allocationStockPort
-                    .getCandidatesForUpdate(organizationId, line.getProductId());
-            List<FefoAllocator.Candidate> candidates = stockCandidates.candidates().stream()
-                    .filter(candidate -> !recalledLotIds.contains(candidate.inventoryLotId()))
-                    .toList();
-            // 4-2. FEFO 계산: LOT별 배정 수량(picks)과 부족 수량(shortage)
-            FefoAllocator.Result result = fefoAllocator.allocate(line.getRequestedQuantity(),
-                    candidates, baseDate, stockCandidates.minShippableDays());
-            // 4-3. 재고 반영 + Allocation 생성
-            for (FefoAllocator.Pick pick : result.picks()) {
-                allocationStockPort.allocate(organizationId, userId, pick.inventoryBalanceId(), pick.quantity());
-                allocations.add(Allocation.create(outboundOrder, line, pick.inventoryBalanceId(), pick.inventoryLotId(), pick.quantity()));
+        for (LinePlan linePlan : plans) {
+            for (FefoAllocator.Pick pick : linePlan.result().picks()) {
+                allocationStockPort.allocate(organizationId, userId, outboundOrderId, pick.inventoryBalanceId(), pick.quantity());
+                allocations.add(Allocation.create(outboundOrder, linePlan.line(),
+                        inventoryBalanceRepository.getReferenceById(pick.inventoryBalanceId()),
+                        inventoryLotRepository.getReferenceById(pick.inventoryLotId()), pick.quantity()));
             }
-            if (result.shortage() > 0) {
+            if (linePlan.result().shortage() > 0) {
                 fullyAllocated = false;
             }
         }
@@ -92,7 +144,7 @@ public class AllocationService {
         }
         outboundOrder.applyAllocationResult(fullyAllocated);
         publishAudit(organizationId, userId, "OUTBOUND_ALLOCATED", outboundOrder, "할당", saved);
-        return new AllocationRes.ResultDto(outboundOrder, saved);
+        return resultOf(organizationId, outboundOrder, saved);
     }
 
     // 할당 해제: 할당한 수량을 가용 재고로 되돌리고 출고 요청을 REQUESTED로 바꾼다.
@@ -123,13 +175,13 @@ public class AllocationService {
         }
         // 재고를 되돌리고 RELEASED로 변경
         for (Allocation allocation : allocations) {
-            allocationStockPort.release(organizationId, userId, allocation.getInventoryBalanceId(), allocation.getQuantity());
+            allocationStockPort.release(organizationId, userId, outboundOrderId, allocation.getInventoryBalanceId(), allocation.getQuantity());
             allocation.release();
         }
         // 4. 출고 요청 상태를 REQUESTED로 되돌림
         outboundOrder.releaseAllocation();
         publishAudit(organizationId, userId, "OUTBOUND_ALLOCATION_RELEASED", outboundOrder, "할당 해제", allocations);
-        return new AllocationRes.ResultDto(outboundOrder, allocations);
+        return resultOf(organizationId, outboundOrder, allocations);
     }
 
     // 할당·해제 감사 로그: 같은 트랜잭션에서 남아 작업이 롤백되면 함께 사라진다.
@@ -146,11 +198,51 @@ public class AllocationService {
         ));
     }
 
+    // 할당 결과 응답
+    private AllocationRes.ResultDto resultOf(Long organizationId, OutboundOrder order, List<Allocation> allocations) {
+        return new AllocationRes.ResultDto(order.getId(), order.getStatus(), toDtos(organizationId, order, allocations));
+    }
+
+    // 할당마다 유통기한, 유통기한 순번, 출고 요청일 기준 잔여 일수를 채운다.
+    private List<AllocationRes.AllocationDto> toDtos(Long organizationId, OutboundOrder order, List<Allocation> allocations) {
+        if (allocations.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> lotIds = allocations.stream().map(Allocation::getInventoryLotId).collect(Collectors.toSet());
+        Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
+        LocalDate baseDate = order.getRequestedDate().toLocalDate();
+
+        Map<Allocation, Integer> ranks = new IdentityHashMap<>();
+        allocations.stream()
+                .filter(allocation -> expirations.containsKey(allocation.getInventoryLotId()))
+                .collect(Collectors.groupingBy(allocation -> allocation.getOutboundLine().getId()))
+                .values().forEach(group -> {
+                    List<Allocation> sorted = group.stream()
+                            .sorted(Comparator.comparing((Allocation a) -> expirations.get(a.getInventoryLotId()))
+                                    .thenComparing(Allocation::getInventoryLotId)
+                                    .thenComparing(Allocation::getInventoryBalanceId))
+                            .toList();
+                    for (int i = 0; i < sorted.size(); i++) {
+                        ranks.put(sorted.get(i), i + 1);
+                    }
+                });
+
+        return allocations.stream().map(allocation -> {
+            LocalDate expirationDate = expirations.get(allocation.getInventoryLotId());
+            if (expirationDate == null) {
+                return new AllocationRes.AllocationDto(allocation);
+            }
+            return new AllocationRes.AllocationDto(allocation, expirationDate, ranks.get(allocation),
+                    FefoAllocator.remainingDays(baseDate, expirationDate));
+        }).toList();
+    }
+
     // 할당 결과 조회: 없거나 다른 조직의 요청이면 404, 할당이 없으면 빈 목록
     public List<AllocationRes.AllocationDto> getAllocations(Long organizationId, Long outboundOrderId) {
-        outboundOrderRepository.findDetail(outboundOrderId, organizationId)
+        OutboundOrder order = outboundOrderRepository.findDetail(outboundOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
-        return allocationRepository.findByOutboundOrderIdAndOutboundOrderOrganizationId(outboundOrderId, organizationId)
-                .stream().map(AllocationRes.AllocationDto::new).toList();
+        List<Allocation> allocations = allocationRepository
+                .findByOutboundOrderIdAndOutboundOrderOrganizationId(outboundOrderId, organizationId);
+        return toDtos(organizationId, order, allocations);
     }
 }
