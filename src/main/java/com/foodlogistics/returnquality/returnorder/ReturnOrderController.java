@@ -5,7 +5,8 @@ import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.web.PageableDefault;
+import com.foodlogistics.common.web.AllowedSort;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -36,7 +37,7 @@ public class ReturnOrderController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @RequestParam(required = false) ReturnOrderStatus status,
             @RequestParam(required = false) Long outboundOrderId,
-            @PageableDefault(size = 20) Pageable pageable) {
+            @ParameterObject @AllowedSort({"id", "status"}) Pageable pageable) {
         PageResponse<ReturnOrderRes> result = returnOrderService.search(principal.organizationId(), status, outboundOrderId, pageable);
         return ApiResponse.ok(result);
     }
