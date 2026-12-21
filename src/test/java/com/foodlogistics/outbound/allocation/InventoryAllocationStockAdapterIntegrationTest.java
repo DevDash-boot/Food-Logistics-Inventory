@@ -248,6 +248,23 @@ class InventoryAllocationStockAdapterIntegrationTest {
     }
 
     @Test
+    void LOT_번호는_같은_조직의_LOT만_돌려준다() {
+        Fixture f = fixture();
+        List<Long> lotIds = tx.execute(status -> List.of(
+                em.find(InventoryBalance.class, f.balance()).getInventoryLot().getId(),
+                em.find(InventoryBalance.class, f.otherBalance()).getInventoryLot().getId()));
+        String expected = tx.execute(status ->
+                em.find(InventoryBalance.class, f.balance()).getInventoryLot().getLotNumber());
+
+        Map<Long, String> numbers = tx.execute(status -> adapter.getLotNumbers(f.org(), lotIds));
+
+        assertThat(numbers).containsOnlyKeys(lotIds.getFirst());
+        assertThat(numbers.get(lotIds.getFirst())).isEqualTo(expected);
+        Map<Long, String> empty = tx.execute(status -> adapter.getLotNumbers(f.org(), List.of()));
+        assertThat(empty).isEmpty();
+    }
+
+    @Test
     void 잠금_없는_후보_조회는_잠금_조회와_같은_후보와_정책값을_준다() {
         Fixture f = fixture();
 

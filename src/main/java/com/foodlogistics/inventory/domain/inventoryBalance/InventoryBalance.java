@@ -94,6 +94,17 @@ public class InventoryBalance {
         this.availableQuantity = newAvailable;
     }
 
+    // 출고 확정, 할당 수량을 내보내고 덜 나간 수량은 가용 수량으로 되돌린다.
+    public void ship(int allocatedQuantity, int shippedQuantity) {
+        if (shippedQuantity < 0 || shippedQuantity > allocatedQuantity) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        int newAvailable = Math.addExact(this.availableQuantity, allocatedQuantity - shippedQuantity);
+        decreaseAllocated(allocatedQuantity);
+        this.availableQuantity = newAvailable;
+    }
+
+    // 할당 수량 차감
     private void decreaseAllocated(int quantity) {
         requirePositive(quantity);
 

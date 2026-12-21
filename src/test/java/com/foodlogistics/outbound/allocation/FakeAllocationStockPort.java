@@ -173,6 +173,17 @@ public class FakeAllocationStockPort implements AllocationStockPort {
         return result;
     }
 
+    @Override
+    public Map<Long, String> getLotNumbers(Long organizationId, Collection<Long> inventoryLotIds) {
+        Map<Long, String> result = new HashMap<>();
+        for (Balance b : balances.values()) {
+            if (inventoryLotIds.contains(b.lotId)) {
+                result.put(b.lotId, "LOT-" + b.lotId);
+            }
+        }
+        return result;
+    }
+
     // ---------- 내부 ----------
 
     private Balance find(Long balanceId) {

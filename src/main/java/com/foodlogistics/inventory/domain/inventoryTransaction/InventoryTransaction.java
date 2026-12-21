@@ -116,6 +116,13 @@ public class InventoryTransaction {
                 quantity, -quantity, outboundOrderId, createdBy, "할당 해제 수량은 1 이상이어야 합니다.", quantity);
     }
 
+    // 출고 확정 거래 이력, 할당 수량만 줄어든다.
+    public static InventoryTransaction shipment(InventoryBalance inventoryBalance, int quantity,
+                                                Long outboundOrderId, User createdBy) {
+        return outbound(inventoryBalance, InventoryTransactionType.SHIPMENT,
+                0, -quantity, outboundOrderId, createdBy, "출고 수량은 1 이상이어야 합니다.", quantity);
+    }
+
     // 출고 요청 때문에 생기는 이력의 공통 생성
     private static InventoryTransaction outbound(InventoryBalance inventoryBalance, InventoryTransactionType type,
                                                  int availableDelta, int allocatedDelta, Long outboundOrderId,

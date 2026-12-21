@@ -7,6 +7,7 @@ import java.util.Map;
 
 // 출고 할당이 재고에 필요로 하는 기능
 public interface AllocationStockPort {
+    // 후보 재고와 상품의 출고 기준 일수
     record StockCandidates(int minShippableDays, List<FefoAllocator.Candidate> candidates) { }
 
     // 상품의 할당 후보 재고를 잠그며 조회한다.
@@ -23,6 +24,9 @@ public interface AllocationStockPort {
 
     // 저장된 할당의 LOT 유통기한을 조회
     Map<Long, LocalDate> getLotExpirations(Long organizationId, Collection<Long> inventoryLotIds);
+
+    // 저장된 할당의 LOT 번호를 조회
+    Map<Long, String> getLotNumbers(Long organizationId, Collection<Long> inventoryLotIds);
 
     // 상품의 할당 후보 재고를 잠그지 않고 조회한다.
     StockCandidates getCandidates(Long organizationId, Long productId);

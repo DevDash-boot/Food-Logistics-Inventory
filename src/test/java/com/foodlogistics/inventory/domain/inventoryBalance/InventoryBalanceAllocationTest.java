@@ -112,4 +112,54 @@ class InventoryBalanceAllocationTest {
         assertThat(balance.getAvailableQuantity()).isEqualTo(1);
         assertThat(balance.getAllocatedQuantity()).isEqualTo(Integer.MAX_VALUE);
     }
+
+    @Test
+    void 출고하면_할당이_줄고_가용은_그대로다() {
+        InventoryBalance balance = balanceWithAvailable(10);
+        balance.allocate(7);
+
+        balance.ship(7, 7);
+
+        assertThat(balance.getAllocatedQuantity()).isZero();
+        assertThat(balance.getAvailableQuantity()).isEqualTo(3);
+    }
+
+    @Test
+    void 덜_나간_수량은_가용으로_되돌아온다() {
+        InventoryBalance balance = balanceWithAvailable(10);
+        balance.allocate(7);
+
+        balance.ship(7, 5);
+
+        assertThat(balance.getAllocatedQuantity()).isZero();
+        assertThat(balance.getAvailableQuantity()).isEqualTo(5);
+    }
+
+    @Test
+    void 하나도_나가지_않으면_할당_전부가_가용으로_되돌아온다() {
+        InventoryBalance balance = balanceWithAvailable(10);
+        balance.allocate(7);
+
+        balance.ship(7, 0);
+
+        assertThat(balance.getAllocatedQuantity()).isZero();
+        assertThat(balance.getAvailableQuantity()).isEqualTo(10);
+    }
+
+    @Test
+    void 잘못된_출고_수량은_수량이_바뀌지_않고_예외가_난다() {
+        InventoryBalance balance = balanceWithAvailable(10);
+        balance.allocate(7);
+
+        // 할당보다 많이 나가거나 음수이거나 할당이 없는 수량
+        assertThatThrownBy(() -> balance.ship(7, 8)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> balance.ship(7, -1)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> balance.ship(8, 8))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_STATE));
+        assertThatThrownBy(() -> balance.ship(0, 0)).isInstanceOf(ApiException.class);
+
+        assertThat(balance.getAllocatedQuantity()).isEqualTo(7);
+        assertThat(balance.getAvailableQuantity()).isEqualTo(3);
+    }
 }

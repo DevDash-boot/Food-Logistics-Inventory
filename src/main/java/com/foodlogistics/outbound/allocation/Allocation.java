@@ -50,6 +50,7 @@ public class Allocation {
     @CreationTimestamp
     private LocalDateTime createdAt;
 
+    // 할당 생성자
     private Allocation(OutboundOrder outboundOrder, OutboundLine outboundLine, InventoryBalance inventoryBalance,
                        InventoryLot inventoryLot, int quantity) {
         this.outboundOrder = outboundOrder;
@@ -71,6 +72,7 @@ public class Allocation {
         return inventoryBalance.getId();
     }
 
+    // 프록시여도 LOT id는 조회 없이 읽는다.
     public Long getInventoryLotId() {
         return inventoryLot.getId();
     }

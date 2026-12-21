@@ -86,6 +86,7 @@ public class PickingService {
                 .map(pickingLine -> pickingLine.getAllocation().getInventoryLotId())
                 .collect(Collectors.toSet());
         Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
+        Map<Long, String> lotNumbers = allocationStockPort.getLotNumbers(organizationId, lotIds);
         Comparator<PickingLine> byLocation = Comparator
                 .comparing((PickingLine l) -> locationCodes.get(l.getAllocation().getInventoryBalanceId()),
                         Comparator.nullsLast(Comparator.<String>naturalOrder()))
@@ -94,7 +95,7 @@ public class PickingService {
                 .thenComparing(PickingLine::getId);
         // 엔터티 컬렉션은 건드리지 않고 복사해서 정렬한다
         List<PickingLine> sortedLines = pickingTask.getLines().stream().sorted(byLocation).toList();
-        return new PickingRes.PickingTaskDto(pickingTask, sortedLines, locationCodes);
+        return new PickingRes.PickingTaskDto(pickingTask, sortedLines, locationCodes, lotNumbers);
     }
 
     // 피킹 작업 목록

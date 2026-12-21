@@ -1099,7 +1099,8 @@ erDiagram
 | Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
 | PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |
-| 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
+| 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(실제 재고 차감과 `SHIPMENT`·`RELEASE` 거래 이력) | #10 |
+| 취소 사유(`OutboundOrder.cancel_reason`, `cancel_memo`) | 구현됨(`V20261221_5`). 사유 enum `CUSTOMER_REQUEST`·`DUPLICATE_ORDER`·`WRONG_ENTRY`·`OUT_OF_STOCK`·`OTHER`, 사유 없이 취소하면 둘 다 NULL | #8 |
 | BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함). 12/21 추가: `board_comment_tb.updated_at`, `board_post_tb.outbound_order_id`(출고 요청 번호, 외래키 없이 번호만 보관), `display_start_date`·`display_end_date`(공지 노출 기간) | #124 |
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
 | 입고 검수 추가 컬럼 | 입고·검수 구현 현황 참조 | #2 |

@@ -16,16 +16,18 @@ public class PickingRes {
                                  PickingStatus pickingStatus, Long assigneeId, List<PickingLineDto> lines,
                                  OutboundPriority priority) {
         public PickingTaskDto(PickingTask pickingTask, List<PickingLine> sortedLines,
-                              Map<Long, String> locationCodes) {
+                              Map<Long, String> locationCodes, Map<Long, String> lotNumbers) {
             this(pickingTask.getId(), pickingTask.getOutboundOrder().getId(),
                     pickingTask.getOutboundOrder().getStatus(), pickingTask.getStatus(),
                     pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId(),
-                    toLineDtos(sortedLines, locationCodes), pickingTask.getOutboundOrder().getPriority());
+                    toLineDtos(sortedLines, locationCodes, lotNumbers), pickingTask.getOutboundOrder().getPriority());
         }
-        private static List<PickingLineDto> toLineDtos(List<PickingLine> lines, Map<Long, String> locationCodes) {
+        private static List<PickingLineDto> toLineDtos(List<PickingLine> lines, Map<Long, String> locationCodes,
+                                                       Map<Long, String> lotNumbers) {
             return IntStream.range(0, lines.size())
                     .mapToObj(i -> new PickingLineDto(lines.get(i),
-                            locationCodes.get(lines.get(i).getAllocation().getInventoryBalanceId()), i + 1))
+                            locationCodes.get(lines.get(i).getAllocation().getInventoryBalanceId()),
+                            lotNumbers.get(lines.get(i).getAllocation().getInventoryLotId()), i + 1))
                     .toList();
         }
     }
@@ -51,13 +53,12 @@ public class PickingRes {
     // 피킹 라인 응답
     public record PickingLineDto(Long id, Long allocationId, Long inventoryBalanceId, Long inventoryLotId,
                                  int allocatedQuantity, Integer quantity, String shortReason, String locationCode,
-                                 int pickSequence) {
-        // todo - 인벤토리 구현 후 inventoryBalanceId, inventoryLotId 수정
-        public PickingLineDto(PickingLine pickingLine, String locationCode, int pickSequence) {
+                                 String lotNumber, int pickSequence) {
+        public PickingLineDto(PickingLine pickingLine, String locationCode, String lotNumber, int pickSequence) {
             this(pickingLine.getId(), pickingLine.getAllocation().getId(),
                     pickingLine.getAllocation().getInventoryBalanceId(), pickingLine.getAllocation().getInventoryLotId(),
                     pickingLine.getAllocation().getQuantity(), pickingLine.getQuantity(), pickingLine.getShortReason(),
-                    locationCode, pickSequence);
+                    locationCode, lotNumber, pickSequence);
         }
     }
 }

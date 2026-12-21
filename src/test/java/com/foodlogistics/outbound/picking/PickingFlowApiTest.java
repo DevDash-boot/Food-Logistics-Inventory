@@ -328,6 +328,16 @@ class PickingFlowApiTest {
     // ---------- 보관 위치 순서 ----------
 
     @Test
+    void 피킹_라인에_LOT_번호가_함께_내려온다() throws Exception {
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("outboundOrderId", orderId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].lotNumber").value(org.hamcrest.Matchers.startsWith("LOT-")))
+                .andExpect(jsonPath("$.data.content[0].lines[1].lotNumber").value(org.hamcrest.Matchers.startsWith("LOT-")));
+    }
+
+    @Test
     void 피킹_라인은_위치_코드순으로_정렬되고_순서가_1부터_매겨진다() throws Exception {
         // 라인 저장 순서는 balance 1, 2 이지만 위치 코드는 반대로 준다
         stock.locationCode(1, "B-01-01");

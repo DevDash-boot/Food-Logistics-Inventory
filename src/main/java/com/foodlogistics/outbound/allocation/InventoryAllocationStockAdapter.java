@@ -64,6 +64,7 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
         return new StockCandidates(product.getMinShippableDays(), candidates);
     }
 
+    // 가용 수량을 할당 수량으로 옮기고 이력 저장
     @Override
     public void allocate(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
         InventoryBalance balance = lockBalance(organizationId, inventoryBalanceId);
@@ -72,6 +73,7 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
         inventoryTransactionRepository.save(InventoryTransaction.allocation(balance, quantity, outboundOrderId, user));
     }
 
+    // 할당 수량을 가용 수량으로 되돌리고 이력 저장
     @Override
     public void release(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
         InventoryBalance balance = lockBalance(organizationId, inventoryBalanceId);
@@ -101,6 +103,7 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
         return balance;
     }
 
+    // 재고의 조직 소속 확인
     private boolean isOwnedBy(InventoryBalance balance, Long organizationId) {
         return organizationId.equals(balance.getInventoryLot().getProduct().getOrganization().getId());
     }
@@ -121,5 +124,16 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
         }
         return inventoryLotRepository.findAllByIdInAndProductOrganizationId(inventoryLotIds, organizationId).stream()
                 .collect(Collectors.toMap(InventoryLot::getId, InventoryLot::getExpirationDate));
+    }
+
+    // 다른 조직의 LOT는 조회 단계에서 제외된다.
+    @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public Map<Long, String> getLotNumbers(Long organizationId, Collection<Long> inventoryLotIds) {
+        if (inventoryLotIds.isEmpty()) {
+            return Map.of();
+        }
+        return inventoryLotRepository.findAllByIdInAndProductOrganizationId(inventoryLotIds, organizationId).stream()
+                .collect(Collectors.toMap(InventoryLot::getId, InventoryLot::getLotNumber));
     }
 }

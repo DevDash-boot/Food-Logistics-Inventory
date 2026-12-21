@@ -51,14 +51,14 @@
 | `AllocationServiceTest` | 할당·해제의 수량 정합성, 부분 할당, 재호출, 감사 로그, 할당 근거 표시, 할당 미리 보기(저장 없음, 실제 할당과 같은 결과) |
 | `AllocationServiceConcurrencyTest` | Fake 재고로 동시 출고의 중복·초과 할당 방지, 중간 오류 원복 |
 | `AllocationRealStockConcurrencyTest` | 실제 재고(비관적 잠금)로 같은 재고의 동시 할당, 같은 요청의 동시 재호출, 상품별 잠금 순서의 데드락 없음 |
-| `InventoryAllocationStockAdapterIntegrationTest` | 실제 재고 어댑터의 할당·해제 수량 이동, 거래 이력(`ALLOCATION`·`RELEASE`), 조직 격리, 트랜잭션 계약, 잠금 없는 후보 조회 |
+| `InventoryAllocationStockAdapterIntegrationTest` | 실제 재고 어댑터의 LOT 번호·유통기한 조회(다른 조직 제외), 할당·해제 수량 이동, 거래 이력(`ALLOCATION`·`RELEASE`), 조직 격리, 트랜잭션 계약, 잠금 없는 후보 조회 |
 | `InventoryShippableStockAdapterIntegrationTest` | 실제 재고로 구한 출고 가능 수량(잔여 일수 경계, 기준 0, 요청일 기준, 할당분·리콜 LOT 제외)과 실제 할당 가능 수량의 일치 |
 | `AllocationBatchServiceTest` | 일괄 할당의 처리 순서(우선순위·납기), 부족 시 뒤 요청 대기, 건너뜀·실패 분류, 한 건 실패 시 앞 건 유지, 중복 id |
 | `AllocationInventoryForeignKeyTest` | 없는 재고를 가리키는 할당을 DB 외래키가 막음 |
 | `OutboundOrderAllocationGuardTest` | 할당이 남은 요청의 수정·취소 차단 |
 | `AllocationApiContractTest` | 할당·해제·조회·미리 보기·일괄 할당 API의 상태 코드와 응답, 입력 검증 `400`, 다른 담당 역할의 `403` |
 
-`FakeAllocationStockPort`, `AllocationTestConfig`, `AllocationFixture`는 테스트용 보조 코드다. 재고를 Fake로 바꾼 테스트는 H2 외래키 검사를 끈 상태(`build.gradle`)에서 가짜 재고 id를 쓴다. 재고 수량 이동 자체의 단위 테스트는 `inventory` 패키지의 `InventoryBalanceAllocationTest`, `InventoryTransactionAllocationTest`가 확인한다.
+`FakeAllocationStockPort`, `AllocationTestConfig`, `AllocationFixture`는 테스트용 보조 코드다. 재고를 Fake로 바꾼 테스트는 H2 외래키 검사를 끈 상태(`build.gradle`)에서 가짜 재고 id를 쓴다. 재고 수량 이동(출고 확정의 `ship` 포함) 자체의 단위 테스트는 `inventory` 패키지의 `InventoryBalanceAllocationTest`, `InventoryTransactionAllocationTest`가 확인한다.
 
 ## 피킹·출고 검수 (`outbound/picking`, `outbound/shippingInspection`)
 
@@ -70,7 +70,7 @@
 
 | 클래스 | 확인하는 것 |
 |---|---|
-| `PickingFlowApiTest` | 할당에서 작업 생성(같은 위치면 유통기한이 빠른 LOT 먼저), 시작·완료·검수와 재피킹, 부족 수량 사유, 순서 위반 `409`, 입력값 `400`, 다른 담당 역할 `403`, 다른 조직 `404`, 재고 수량 불변 |
+| `PickingFlowApiTest` | 응답의 위치 코드·LOT 번호, 요청 진행 이력에 할당·피킹·검수가 함께 나옴, 할당에서 작업 생성(같은 위치면 유통기한이 빠른 LOT 먼저), 시작·완료·검수와 재피킹, 부족 수량 사유, 순서 위반 `409`, 입력값 `400`, 다른 담당 역할 `403`, 다른 조직 `404`, 재고 수량 불변 |
 | `PickingServiceConcurrencyTest` | 같은 작업을 동시에 시작해도 한 번만 성공 |
 
 ## 출고 확정 (`outbound/shipment`)
@@ -83,8 +83,10 @@
 |---|---|
 | `ShipmentServiceTest` | 확정 시 `SHIPPED` 전환과 차감 요청 수량, 부족 피킹의 할당·실출고 수량 구분, 검수 전·불합격·재확정 `409`, 해제한 할당의 확정 거부와 재할당 후 확정, 확정 시점 LOT 재검사 경계(기준과 같음·하루 모자람·요청일 지남), 기준 미달 요청의 해제·재할당·재검수·확정(이전 합격 무효, 기준을 만족하면 해제 거부), 0개 피킹 LOT는 판정에서 제외, 다른 담당 역할 `403`, 다른 조직 `404` |
 | `ShipmentTransactionTest` | 차감 중 오류의 상태 롤백, 같은 요청을 동시에 확정하면 한 번만 성공 |
+| `ShipmentRealStockRollbackTest` | 실제 재고로 두 번째 재고의 차감이 실패하면 첫 번째 재고의 차감·거래 이력, 요청·할당 상태가 모두 원복됨. 정상 확정 뒤 실제 LOT로 출고처·실출고 수량 추적 |
+| `ShipmentRealStockTest` | 실제 재고 어댑터의 출고 확정(할당 차감, `SHIPMENT`·`RELEASE` 거래 이력과 합계 정합성), 덜 나간 수량의 가용 복귀, 0개 출고, 초과 출고 거부, 실제 LOT 유통기한·출고 기준 일수 조회, 다른 조직 `NOT_FOUND` |
 
-`FakeShipmentStockPort`는 차감 호출을 기록하고 LOT 유통기한·실패를 조절하는 가짜 재고이고, `ShipmentTestConfig`가 임시 구현 대신 주입한다. 수량 차감과 거래 이력은 확인하지 않는다.
+`FakeShipmentStockPort`는 차감 호출을 기록하고 LOT 유통기한·실패를 조절하는 가짜 재고이고, `ShipmentTestConfig`가 실제 재고 어댑터 대신 주입한다. 수량 차감과 거래 이력은 `ShipmentRealStockTest`가 확인한다.
 
 ## LOT별 출고처 추적 (`outbound/lotTrace`)
 
@@ -114,7 +116,7 @@
 
 ## 아직 확인하지 못하는 것
 
-- 할당·해제와 출고 가능 수량은 실제 재고로 확인하지만, 출고 확정의 재고 차감·잔량 복귀·`SHIPMENT` 거래 이력은 임시 구현(`ShipmentStockPort`)이라 확인하지 못한다. 가용 수량을 격리로 옮기는 처리는 아직 코드에 없어 격리 LOT 제외는 수량 컬럼이 분리돼 있다는 것까지만 확인한다.
+- 할당·해제, 출고 가능 수량, 출고 확정의 재고 차감·잔량 복귀·`SHIPMENT` 거래 이력은 실제 재고로 확인한다. 다만 검수부터 확정까지 이어지는 서비스 흐름 전체를 실제 재고로 돌리는 자동 테스트는 없고, 수동 테스트(C-D8)로 확인했다. 가용 수량을 격리로 옮기는 처리는 아직 코드에 없어 격리 LOT 제외는 수량 컬럼이 분리돼 있다는 것까지만 확인한다.
 - H2를 사용하므로 MySQL의 잠금 동작(`FOR UPDATE`, 잠금 대기 시간 힌트)은 확인하지 못한다. MySQL에서 동시 할당을 다시 확인해야 한다.
 - 피킹의 위치·LOT 대조는 재고(#5) 연동 뒤에 확인한다.
 - Flyway를 끄고 실행하므로 `shipped_at` 컬럼, `lot_recall_tb` 테이블, 출고 라인의 상품 외래키를 추가하는 마이그레이션은 검사하지 않는다.
