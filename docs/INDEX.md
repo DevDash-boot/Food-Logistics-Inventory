@@ -24,9 +24,33 @@ docs:
   - Three.js
   - 3D
 
+- path: docs/기획/초기-기획안.md
+  title: 초기 기획안·프로젝트 시작 시점의 범위, 역할, 일정, 위험 요소
+  summary: 프로젝트 착수 때 작성한 기획안 원문. 개요, 포함·제외·선택 범위, 핵심 업무 흐름, 기능별 Issue와 담당, 핵심 규칙, 데이터 모델, 기술 스택, 역할 분담, 주차별 일정, 위험과 대응, 협업 방식을 담는다
+  keywords:
+  - 초기 기획안
+  - 기획서
+  - 최초 계획
+  - 범위
+  - 역할 분담
+  - 위험 요소
+  - 발표
+
+- path: docs/기획/중기-기획안.md
+  title: 중기 기획안·일정 중반의 진행 상황과 남은 계획
+  summary: 일정 중반 스냅샷. Issue별 완료·진행 중·미착수 상태, 초기 기획안 대비 바뀐 범위와 기술 결정, 일정 대비 평가, 남은 일의 우선순위와 일정, 위험과 대응을 정리한다
+  keywords:
+  - 중기 기획안
+  - 중간 점검
+  - 진행 상황
+  - 진척
+  - 남은 일
+  - 범위 변경
+  - 발표
+
 - path: docs/설계/기능-목록.md
   title: 기능 목록·기능별 상태 흐름과 핵심 규칙, 주요 엔터티
-  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 게시판, 권한·감사, 공통 API, 인프라, RAG, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
+  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 게시판, 권한·감사, 공통 API, 인프라, AI 도우미, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
   keywords:
   - 기능 목록
   - 상태 흐름
@@ -358,6 +382,19 @@ docs:
   - local 프로필
   - Swagger UI
 
+- path: docs/가이드/Swagger-사용법.md
+  title: Swagger 사용법·로그인부터 파트별 API 호출 순서
+  summary: local 프로필에서 Swagger UI를 열고 조직 가입·로그인·Authorize에 토큰을 넣는 방법, 권한별 호출 범위, 재고·입고·출고·반품·구독·게시판 파트별 호출 순서와 예시 요청 본문, Swagger에 안 보이는 API, 자주 막히는 응답을 정리한다
+  keywords:
+  - Swagger
+  - Swagger UI
+  - API 호출
+  - 로그인
+  - Authorize
+  - 토큰
+  - 예시 요청
+  - 수동 테스트
+
 - path: docs/가이드/Flyway-마이그레이션.md
   title: Flyway 마이그레이션 사용 방법·DB 스키마 변경 절차
   summary: 프로필별 Flyway와 ddl-auto 동작, 마이그레이션 파일 위치와 이름 규칙, 파일을 추가해야 하는 변경, 작업 순서, 적용한 파일 수정 금지, 기존 DB baseline 처리, 자주 막히는 상황을 정리한다
@@ -392,10 +429,29 @@ docs:
   - authorized_keys
   - 계정 ID
 
-- path: docs/기능/AI-RAG-문서질의.md
-  title: 선택 기능 RAG·Spring AI 기반 WMS 문서 질의
-  summary: 핵심 기능 완료 후 진행하는 문서 질의 RAG의 포함·제외 범위, 권장 구조, 엔터티·DTO, API, 답변 원칙, 모델·환경 정책, 테스트와 완료·보류 조건을 정리한다
+- path: docs/가이드/Spring_AI.md
+  title: Spring AI 기본 정리·개념과 코드 예시
+  summary: AI 도우미 구현에 필요한 Spring AI 개념, Ollama 준비, 의존성·설정, ChatClient, Structured Output, Advisors, VectorStore, 모듈형 RAG와 평가, Tool Calling·MCP, Session Memory, Observability, Multimodality의 예시와 안전 수칙을 정리한다
   keywords:
+  - Spring AI
+  - Ollama
+  - ChatClient
+  - Structured Output
+  - Tool Calling
+  - Advisor
+  - RAG
+  - MCP
+  - Session Memory
+  - Observability
+  - build.gradle
+
+- path: docs/기능/AI-RAG-문서질의.md
+  title: 선택 기능 Spring AI 기반 WMS AI 도우미
+  summary: 입력 도우미(변경안 확인·적용·되돌리기), 읽기 전용 조회, 문서 질의 RAG의 포함·제외 범위, 구조, 구현 순서, 엔터티·DTO, API, 작업 원칙, 로컬 실행·시연 방법, 완료·진행 조건을 정리한다
+  keywords:
+  - AI 도우미
+  - 입력 도우미
+  - Tool Calling
   - RAG
   - Spring AI
   - 문서 질의
@@ -405,6 +461,24 @@ docs:
   - 임베딩
   - assistant
   - 선택 기능
+
+- path: docs/테스트/자동/assistant.md
+  title: 자동 테스트 assistant — AI 도우미
+  summary: AI 도우미의 변경안 검증, API, RAG, Tool 조회 테스트 클래스와 실행 명령, 진짜 모델을 부르는 답변 평가의 실행 방법
+  keywords:
+  - 자동 테스트
+  - assistant
+  - AI 도우미
+  - 답변 평가
+
+- path: docs/테스트/수동/C-AI-도우미.md
+  title: 파트 C 수동 테스트 — AI 도우미
+  summary: AI 도우미의 테스트 시나리오와 입력 도우미, 조회, 문서 질의, 대화 유지, 장애, 화면을 직접 실행한 결과, 발견한 문제
+  keywords:
+  - 수동 테스트
+  - AI 도우미
+  - Ollama
+  - RAG
 
 - path: docs/테스트/수동/A-입고-사용자.md
   title: 파트 A 수동 테스트 — 입고·사용자

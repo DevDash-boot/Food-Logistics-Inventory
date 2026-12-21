@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth.jsx'
 import Layout from './layouts/Layout.jsx'
+import AssistantDemoPage from './components/assistant/AssistantDemoPage.jsx'
 import ForbiddenPage from './pages/ForbiddenPage.jsx'
 import BoardDetailPage from './pages/board/BoardDetailPage.jsx'
 import BoardFormPage from './pages/board/BoardFormPage.jsx'
@@ -27,6 +28,7 @@ function App() {
         <Route element={<RequireAuth />}>
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="forbidden" element={<ForbiddenPage />} />
+          {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}
 
 
           {/* 출고관리(C) */}

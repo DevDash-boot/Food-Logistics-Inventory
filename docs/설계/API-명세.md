@@ -844,6 +844,68 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 | 권한 없는 작성·수정·삭제 | `403 FORBIDDEN` |
 | 없는 글·댓글, 다른 조직, 유형이 다른 주소로 조회 | `404 NOT_FOUND` |
 
+### AI 도우미 (#30)
+
+`wms.assistant.enabled=true`일 때만 등록된다. 기본값은 꺼져 있다. 동작과 실행 방법은 [AI 도우미](../기능/AI-RAG-문서질의.md)를 따른다.
+
+| Method | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| POST | `/api/assistant/messages` | 지시 해석, 읽기 전용 조회, 문서 답변. 업무 데이터는 바꾸지 않는다 | 로그인 사용자 |
+| GET | `/api/assistant/sources` | 검색 대상 문서 파일 이름 목록. 문서 검색이 꺼져 있으면 빈 목록 | 로그인 사용자 |
+| POST | `/api/assistant/index/reload` | 문서를 다시 색인하고 저장한 조각 수를 반환. `prod` 프로필에서는 `403` | `ORG_ADMIN` |
+
+#### 요청
+
+`POST /api/assistant/messages`. 나머지 두 API는 요청 본문이 없다.
+
+```json
+{
+  "message": "수량 20으로 바꿔줘",
+  "conversationId": null,
+  "screenId": "/assistant-demo",
+  "fields": [
+    { "fieldId": "quantity", "label": "수량", "type": "NUMBER", "value": "10", "options": [] }
+  ]
+}
+```
+
+- `message`: 필수, 최대 1000자.
+- `conversationId`: 첫 요청에는 `null`. 이어서 말할 때 응답으로 받은 값을 보낸다. 로그인 사용자에 묶이고 만든 지 1시간 뒤 만료된다.
+- `screenId`: 필수.
+- `fields`: 필수(빈 배열 가능), 최대 50개. 항목의 `fieldId`·`label`·`type`은 필수이고 `value`·`options`는 선택이다. `type`은 `TEXT`, `NUMBER`, `DATE`, `SELECT`.
+
+#### 응답 `data`
+
+```json
+{
+  "conversationId": "3f1c2a9e-5b7d-4c1e-9a43-0d6f2b8e1a55",
+  "type": "CHANGE",
+  "changes": [
+    { "fieldId": "quantity", "before": "10", "after": "20" }
+  ],
+  "answer": null,
+  "sources": [],
+  "warning": null
+}
+```
+
+- `type`: `CHANGE`(변경안), `ANSWER`(답변), `CLARIFY`(되묻기).
+- `changes`: 변경안일 뿐 저장되지 않는다. 화면이 사용자 확인을 받아 입력란에 채우고, 저장은 기존 업무 API로 한다.
+- `sources`: 문서 답변의 근거 파일 이름. 없으면 빈 배열.
+- `warning`: 검증에서 제외한 변경의 이유 등. 없으면 `null`.
+- `sources`의 `data`는 문자열 배열, `index/reload`의 `data`는 정수다.
+
+#### 상태 코드
+
+| 상황 | 응답 |
+|---|---|
+| `message`·`screenId` 누락, 길이·개수 초과 | `400 VALIDATION_FAILED` |
+| 로그인하지 않음 | `401` |
+| 다른 사용자의 `conversationId`, 없거나 만료된 `conversationId` | `403 FORBIDDEN` |
+| `index/reload`를 `ORG_ADMIN`이 아닌 사용자가 호출하거나 `prod`에서 호출 | `403 FORBIDDEN` |
+| 문서 검색이 꺼진 상태의 `index/reload` | `409 INVALID_STATE` |
+| 모델 호출·문서 검색·재색인 실패, 응답 시간 초과 | `503 AI_UNAVAILABLE` |
+
 ### 운영·감사
 
 | Method | Path | 설명 |

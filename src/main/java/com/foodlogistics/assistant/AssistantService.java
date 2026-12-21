@@ -1,0 +1,278 @@
+package com.foodlogistics.assistant;
+
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.CreateSessionRequest;
+import org.springframework.ai.session.Session;
+import org.springframework.ai.session.SessionRepository;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.advisor.SessionAdvisors;
+import org.springframework.ai.session.compaction.TurnCountTrigger;
+import org.springframework.ai.session.compaction.WindowCompactionStrategy;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+import org.springframework.ai.document.Document;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@ConditionalOnProperty(name = "wms.assistant.enabled", havingValue = "true")
+public class AssistantService {
+
+    private final ChatClient chatClient;
+    private final ObjectMapper objectMapper;
+    private final AssistantChangeValidator validator;
+    private final SessionRepository sessionRepository;
+    private final SessionService sessionService;
+
+    private static final Duration SESSION_TTL = Duration.ofHours(1);
+    // 대화 주인의 사용자 ID를 세션에 적어 두는 이름
+    private static final String OWNER_KEY = "assistant.userId";
+    // 되물은 동안 넣으려던 값을 기억해 두는 이름
+    private static final String PENDING_VALUE_KEY = "assistant.pending.value";
+
+    // 지시문: 모든 요청에서 AI에게 먼저 알려 주는 역할과 규칙
+    private static final String SYSTEM_PROMPT = """
+            너는 식품 물류 WMS 화면의 입력 도우미다.
+            
+            규칙
+            - 값을 바꿔 달라는 요청이면 type은 CHANGE
+            - 화면에 있는 값을 물어보는 질문이면 type은 ANSWER
+            - 대상 입력란이 없거나 여러 개여서 정할 수 없으면 추측하지 말고 type은 CLARIFY
+            - 입력란 목록에 있는 fieldId만 사용한다.
+            
+            예시
+            - 입력: 수량 20으로 바꿔줘
+            - 출력: type=CHANGE, fieldId=quantity, after=20
+            """;
+
+    private final AssistantDocSearch assistantDocSearch;
+    private final AssistantOutboundTools assistantOutboundTools;
+
+    // 준비: 대화 기억 기능을 붙인 ChatClient를 만든다
+    public AssistantService(ChatClient.Builder builder, ObjectMapper objectMapper, AssistantChangeValidator validator, AssistantDocSearch assistantDocSearch, AssistantOutboundTools assistantOutboundTools, SessionRepository sessionRepository) {
+        this.sessionRepository = sessionRepository;
+        this.assistantDocSearch = assistantDocSearch;
+        this.assistantOutboundTools = assistantOutboundTools;
+        // 대화를 적어 둘 공책 (DB에 저장, 1시간 뒤 만료)
+        this.sessionService = DefaultSessionService.builder()
+                .sessionRepository(sessionRepository)
+                .defaultTimeToLive(SESSION_TTL)
+                .build();
+
+        // 호출할 때 공책을 읽고 쓰는 담당. 대화가 길어지면 최근 3번만 남긴다
+        List<Advisor> memory = SessionAdvisors.builder(sessionService)
+                .compaction(new TurnCountTrigger(6), WindowCompactionStrategy.builder().lastTurns(3).build())
+                .build();
+
+        this.chatClient = builder.defaultAdvisors(memory).build();
+        this.objectMapper = objectMapper;
+        this.validator = validator;
+    }
+
+    // 지시 처리: AI에게 물어보고, 답을 검증해서 돌려준다
+    public AssistantRes.MessageDto ask(Long userId, Long organizationId, AssistantReq.MessageDto req) {
+        // 1. 대화 ID를 정한다 (없으면 발급, 있으면 본인 것인지 확인)
+        String conversationId = resolveConversationId(userId, req.conversationId());
+        // 직전에 "어느 입력란인가요?"라고 되물었고 이번 답으로 정해지면, 모델을 부르지 않고 바로 변경안을 만든다
+        AssistantRes.MessageDto resolved = resolvePending(conversationId, req);
+        if (resolved != null) {
+            return resolved;
+        }
+        // 조회만 하는 말과, 값 없이 고쳐 달라는 말은 모델을 부르지 않고 서버가 답한다
+        Long plainOrderId = AssistantLookupFallback.plainLookupOrderId(req.message());
+        if (plainOrderId != null) {
+            Map<String, Object> context = new HashMap<>();
+            if (organizationId != null) {
+                context.put("organizationId", organizationId);
+            }
+            String answer = AssistantLookupFallback.describe(
+                    assistantOutboundTools.getOutboundOrder(plainOrderId, new ToolContext(context)));
+            remember(conversationId, req.message(), answer);
+            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.ANSWER,
+                    List.of(), answer, List.of(), null);
+        }
+        if (AssistantLookupFallback.isEditWithoutValue(req.message())) {
+            String question = "무엇을 어떤 값으로 바꿀까요? 예: 수량 20으로 바꿔줘";
+            remember(conversationId, req.message(), question);
+            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.CLARIFY,
+                    List.of(), question, List.of(), null);
+        }
+        // 2. 화면의 입력란 목록을 AI가 읽을 수 있게 JSON 문자열로 바꾼다
+        String fieldsJson = objectMapper.writeValueAsString(req.fields());
+
+        List<Document> documents;
+        String systemExtra;
+        Map<String, Object> toolContext = new HashMap<>();
+        if (organizationId != null) {
+            toolContext.put("organizationId", organizationId);
+        }
+        try {
+            documents = assistantDocSearch.search(req.message());
+        } catch (Exception e) {
+            log.error("문서 검색 실패", e);
+            throw new ApiException(ErrorCode.AI_UNAVAILABLE);
+        }
+        systemExtra = toSystemExtra(documents);
+
+        AtomicInteger toolCalls = new AtomicInteger();
+        toolContext.put(AssistantOutboundTools.CALL_COUNT, toolCalls);
+        // 3. AI를 호출해 답을 객체로 받는다 (실패하면 503)
+        AssistantDraft draft;
+        try {
+            draft = chatClient.prompt()
+                    .system(sp -> sp.text(SYSTEM_PROMPT + "{extra}").param("extra", systemExtra))
+                    .user(u -> u.text("""
+                                    현재 화면의 입력란: {fields}
+                                    사용자 지시: {message}
+                                    """)
+                            .param("fields", fieldsJson)
+                            .param("message", req.message()))
+                    .tools(assistantOutboundTools)
+                    .toolContext(toolContext)
+                    .advisors(SessionAdvisors.session(conversationId))
+                    .call()
+                    .entity(AssistantDraft.class);
+        } catch (Exception e) {
+            log.error("AI 호출 실패", e);
+            throw new ApiException(ErrorCode.AI_UNAVAILABLE);
+        }
+        // 출고 요청을 물었는데 모델이 조회 도구를 부르지 않았으면, 모델의 말 대신 서버가 조회해서 답한다
+        Long askedOrderId = AssistantLookupFallback.orderIdAskedFor(req.message());
+        if (askedOrderId != null && toolCalls.get() == 0 && draft.type() != AssistantResponseType.CHANGE) {
+            log.info("모델이 조회 도구를 부르지 않아 서버가 출고 요청 {}번을 조회한다", askedOrderId);
+            String answer = AssistantLookupFallback.describe(
+                    assistantOutboundTools.getOutboundOrder(askedOrderId, new ToolContext(toolContext)));
+            // 다음 지시("그 수량으로 바꿔줘")에서 모델이 알 수 있게 대화에 남긴다
+            sessionService.appendMessage(conversationId, new AssistantMessage(answer));
+            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.ANSWER,
+                    List.of(), answer, List.of(), null);
+        }
+        // 4. AI의 답을 그대로 믿지 않고 검증한 뒤 반환한다
+        boolean fromDocuments = AssistantSourcePolicy.isFromDocuments(draft.answer(), req.fields(), toolCalls.get());
+        List<String> sources = !fromDocuments ? List.of() : documents.stream()
+                .map(document -> String.valueOf(document.getMetadata().get("source")))
+                .distinct()
+                .toList();
+        AssistantRes.MessageDto res = validator.validate(conversationId, draft, req.fields(), sources);
+        AssistantRes.MessageDto guarded = AssistantAmbiguityGuard.apply(res, req.message(), req.fields());
+        if (res.getType() == AssistantResponseType.CHANGE && guarded.getType() == AssistantResponseType.CLARIFY) {
+            rememberPending(conversationId, res.getChanges());
+        }
+        return guarded;
+    }
+
+    // 되묻기 전에 모델이 넣으려던 값이 하나로 같으면, 다음 답을 위해 세션에 적어 둔다
+    private void rememberPending(String conversationId, List<AssistantRes.ChangeDto> changes) {
+        List<String> values = changes.stream().map(AssistantRes.ChangeDto::getAfter).distinct().toList();
+        Session session = sessionRepository.findById(conversationId);
+        if (values.size() != 1 || session == null) {
+            return;
+        }
+        Map<String, Object> metadata = new HashMap<>(session.metadata());
+        metadata.put(PENDING_VALUE_KEY, values.get(0));
+        saveMetadata(session, metadata);
+    }
+
+    // 적어 둔 값이 있으면 지우고, 이번 메시지가 입력란 하나를 가리킬 때 그 입력란의 변경안을 돌려준다
+    private AssistantRes.MessageDto resolvePending(String conversationId, AssistantReq.MessageDto req) {
+        Session session = sessionRepository.findById(conversationId);
+        if (session == null || !session.metadata().containsKey(PENDING_VALUE_KEY)) {
+            return null;
+        }
+        // "입고 말고"처럼 고르지 않은 답이면 적어 둔 값을 그대로 두고 다시 묻는다
+        if (AssistantAmbiguityGuard.rejects(req.message(), req.fields())) {
+            String question = "알겠습니다. 그럼 어느 입력란을 바꿀까요? 입력란 이름을 말해 주세요.";
+            remember(conversationId, req.message(), question);
+            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.CLARIFY,
+                    List.of(), question, List.of(), null);
+        }
+        Map<String, Object> metadata = new HashMap<>(session.metadata());
+        String value = String.valueOf(metadata.remove(PENDING_VALUE_KEY));
+        saveMetadata(session, metadata);
+
+        AssistantReq.FieldDto field = AssistantAmbiguityGuard.pick(req.message(), req.fields());
+        if (field == null) {
+            return null;
+        }
+        AssistantDraft draft = new AssistantDraft(AssistantResponseType.CHANGE,
+                List.of(new AssistantDraft.Change(field.fieldId(), value)), null);
+        remember(conversationId, req.message(), "%s에 %s 변경안을 제안했습니다.".formatted(field.label(), value));
+        return validator.validate(conversationId, draft, req.fields());
+    }
+
+    // 모델을 거치지 않고 답한 대화는 advisor가 적어 주지 않으므로 직접 적는다
+    private void remember(String conversationId, String message, String answer) {
+        sessionService.appendMessage(conversationId, new UserMessage(message));
+        sessionService.appendMessage(conversationId, new AssistantMessage(answer));
+    }
+
+    // 세션의 다른 값은 그대로 두고 metadata만 바꿔 저장한다
+    private void saveMetadata(Session session, Map<String, Object> metadata) {
+        Session.Builder builder = Session.builder()
+                .id(session.id())
+                .createdAt(session.createdAt())
+                .expiresAt(session.expiresAt());
+        metadata.forEach(builder::metadata);
+        sessionRepository.save(builder.build());
+    }
+
+    // 대화 ID 관리: 새 대화면 발급하고, 남의 대화 ID면 403으로 막는다
+    private String resolveConversationId(Long userId, String conversationId) {
+        if (conversationId != null) {
+            Session session = sessionRepository.findById(conversationId);
+            if (session == null
+                    || (session.expiresAt() != null && session.expiresAt().isBefore(Instant.now()))
+                    || !userId.toString().equals(String.valueOf(session.metadata().get(OWNER_KEY)))) {
+                throw new ApiException(ErrorCode.FORBIDDEN);
+            }
+            return conversationId;
+        }
+        String newId = UUID.randomUUID().toString();
+        sessionRepository.deleteExpiredSessions(Instant.now());
+        sessionService.create(CreateSessionRequest.builder()
+                .id(newId)
+                .timeToLive(SESSION_TTL)
+                .metadata(OWNER_KEY, userId.toString())
+                .build());
+        return newId;
+    }
+
+    // 검색된 문서 조각과 추가 규칙을 system 프롬프트에 붙일 문자열로 만든다
+    private String toSystemExtra(List<Document> documents) {
+        String tools = """
+                
+                - 사용할 수 있는 도구는 getOutboundOrder 하나다. 호출할 때 도구 이름은 정확히 getOutboundOrder, 인자는 {"orderId": 번호}
+                - 저장된 출고 요청의 상태를 물으면 getOutboundOrder로 확인하고 type은 ANSWER
+                - 저장된 출고 요청의 값을 입력란에 넣어 달라면 먼저 getOutboundOrder로 값을 확인하고, type은 CHANGE, after에는 조회한 값을 넣는다
+                - 조회하지 못했으면 값을 지어내지 말고 type은 ANSWER로 조회하지 못했다고 답한다
+                """;
+        if (documents.isEmpty()) {
+            return tools;
+        }
+        String chunks = documents.stream()
+                .map(document -> "[" + document.getMetadata().get("source") + "]\n" + document.getText())
+                .collect(Collectors.joining("\n\n"));
+        return tools + """
+                - 규칙 질문은 type은 ANSWER, 아래 문서로만 답하고 문서에 없으면 모른다고 답한다.
+                
+                참고 문서
+                """ + chunks;
+    }
+}
