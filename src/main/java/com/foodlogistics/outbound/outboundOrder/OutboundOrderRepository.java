@@ -15,6 +15,9 @@ import java.util.Optional;
 
 public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Long> {
 
+    // 같은 조직의 출고 요청인지 확인 (인수인계 연결용)
+    boolean existsByIdAndOrganizationId(Long id, Long organizationId);
+
     // 반품 접수
     @Query("""
             select distinct o from OutboundOrder o

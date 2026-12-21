@@ -9,7 +9,12 @@ import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.board.boardComment.BoardCommentRepository;
 import com.foodlogistics.common.audit.AuditLog;
 import com.foodlogistics.common.audit.AuditLogRepository;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,12 +29,16 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
@@ -66,6 +75,18 @@ class BoardPostControllerTest {
 
     @Autowired
     AuditLogRepository auditLogRepository;
+
+    @Autowired
+    EntityManager entityManager;
+
+    @Autowired
+    CustomerRepository customerRepository;
+
+    @Autowired
+    OutboundOrderRepository outboundOrderRepository;
+
+    @Autowired
+    Clock outboundClock;
 
     private Organization organization;
 
@@ -142,6 +163,36 @@ class BoardPostControllerTest {
         ResultActions result = send(post(HANDOVERS), handoverJson(category, title, "본문"));
         result.andExpect(status().isCreated());
         return idOf(result);
+    }
+
+    // 출고 요청 번호를 함께 보내는 인수인계 본문, 번호가 null이면 필드를 보내지 않는다.
+    private static String handoverLinkJson(String category, String title, Long outboundOrderId) {
+        String order = outboundOrderId == null ? "" : ", \"outboundOrderId\": " + outboundOrderId;
+        return "{ \"category\": \"%s\", \"title\": \"%s\", \"content\": \"본문\"%s }"
+                .formatted(category, title, order);
+    }
+
+    // 조직마다 출고처 하나와 출고 요청 하나를 만든다.
+    private long saveOutboundOrder(Organization target) {
+        Customer customer = customerRepository.save(Customer.create(target, "BOARD-C", "게시판 테스트 출고처", null));
+        return outboundOrderRepository
+                .save(OutboundOrder.create(target, customer, LocalDateTime.now(outboundClock))).getId();
+    }
+
+    // 공지는 관리자만 쓸 수 있어 관리자로 바꿔 만든다.
+    private long createNoticeAsAdmin(String title) throws Exception {
+        loginAdmin();
+        return createNotice(title, false);
+    }
+
+    // 작성 시각은 서버가 정해서 API로 못 바꾸므로 DB 값을 직접 days일 전으로 돌린다.
+    private void backdate(long postId, int days) {
+        entityManager.flush();
+        entityManager.createNativeQuery("update board_post_tb set created_at = ? where id = ?")
+                .setParameter(1, LocalDateTime.now(outboundClock).minusDays(days).minusMinutes(1))
+                .setParameter(2, postId)
+                .executeUpdate();
+        entityManager.clear();
     }
 
     private long createComment(long postId, String content) throws Exception {
@@ -222,6 +273,95 @@ class BoardPostControllerTest {
                 .andExpect(jsonPath("$.data[*].title").value(contains("고정 공지")));
     }
 
+    // 노출 기간을 함께 보내는 공지 본문, 날짜가 null이면 필드를 보내지 않는다.
+    private static String periodNoticeJson(String title, LocalDate start, LocalDate end) {
+        String period = (start == null ? "" : ", \"displayStartDate\": \"" + start + "\"")
+                + (end == null ? "" : ", \"displayEndDate\": \"" + end + "\"");
+        return "{ \"title\": \"%s\", \"content\": \"본문\", \"pinned\": true%s }".formatted(title, period);
+    }
+
+    private LocalDate today() {
+        return LocalDate.now(outboundClock);
+    }
+
+    @Test
+    void 공지에_노출_기간을_붙이면_응답_상세_목록에_담긴다() throws Exception {
+        LocalDate start = today().minusDays(1);
+        LocalDate end = today().plusDays(5);
+
+        ResultActions created = send(post(NOTICES), periodNoticeJson("기간 공지", start, end));
+        created.andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.displayStartDate").value(start.toString()))
+                .andExpect(jsonPath("$.data.displayEndDate").value(end.toString()));
+        long id = idOf(created);
+
+        mockMvc.perform(get(NOTICES + "/{id}", id))
+                .andExpect(jsonPath("$.data.displayEndDate").value(end.toString()));
+        mockMvc.perform(get(NOTICES))
+                .andExpect(jsonPath("$.data.content[0].displayStartDate").value(start.toString()));
+    }
+
+    @Test
+    void 고정_공지는_오늘이_노출_기간_안일_때만_나온다() throws Exception {
+        send(post(NOTICES), periodNoticeJson("제한 없음", null, null)).andExpect(status().isCreated());
+        send(post(NOTICES), periodNoticeJson("진행 중", today().minusDays(2), today().plusDays(2)))
+                .andExpect(status().isCreated());
+        send(post(NOTICES), periodNoticeJson("오늘 시작", today(), null)).andExpect(status().isCreated());
+        send(post(NOTICES), periodNoticeJson("오늘 종료", null, today())).andExpect(status().isCreated());
+        send(post(NOTICES), periodNoticeJson("아직 전", today().plusDays(1), today().plusDays(3)))
+                .andExpect(status().isCreated());
+        send(post(NOTICES), periodNoticeJson("이미 지남", today().minusDays(3), today().minusDays(1)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get(NOTICES + "/pinned"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(4))
+                .andExpect(jsonPath("$.data[*].title",
+                        containsInAnyOrder("제한 없음", "진행 중", "오늘 시작", "오늘 종료")));
+        // 기간 밖 공지도 목록과 상세에서는 그대로 보인다.
+        mockMvc.perform(get(NOTICES))
+                .andExpect(jsonPath("$.data.totalElements").value(6));
+    }
+
+    @Test
+    void 종료일이_시작일보다_빠르면_400이고_같은_날은_허용한다() throws Exception {
+        send(post(NOTICES), periodNoticeJson("거꾸로", today().plusDays(2), today()))
+                .andExpect(status().isBadRequest());
+        send(post(NOTICES), periodNoticeJson("하루짜리", today(), today()))
+                .andExpect(status().isCreated());
+        long id = createNotice("수정 대상", true);
+        send(patch(NOTICES + "/{id}", id), periodNoticeJson("수정 대상", today().plusDays(2), today()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(NOTICES))
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+    }
+
+    @Test
+    void 공지_수정으로_기간을_바꾸고_보내지_않으면_기간이_지워진다() throws Exception {
+        long id = idOf(send(post(NOTICES), periodNoticeJson("기간 공지", today().plusDays(1), today().plusDays(2)))
+                .andExpect(status().isCreated()));
+        mockMvc.perform(get(NOTICES + "/pinned")).andExpect(jsonPath("$.data.length()").value(0));
+
+        send(patch(NOTICES + "/{id}", id), periodNoticeJson("기간 공지", today().minusDays(1), today().plusDays(1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayEndDate").value(today().plusDays(1).toString()));
+        mockMvc.perform(get(NOTICES + "/pinned")).andExpect(jsonPath("$.data.length()").value(1));
+
+        send(patch(NOTICES + "/{id}", id), periodNoticeJson("기간 공지", null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayStartDate").doesNotExist())
+                .andExpect(jsonPath("$.data.displayEndDate").doesNotExist());
+    }
+
+    @Test
+    void 인수인계_응답에는_노출_기간이_없다() throws Exception {
+        loginStaff(writerId);
+        send(post(HANDOVERS), handoverLinkJson("INBOUND", "입고 인계", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.displayStartDate").doesNotExist())
+                .andExpect(jsonPath("$.data.displayEndDate").doesNotExist());
+    }
+
     @Test
     void 공지_목록은_제목으로_검색하고_본문을_빼고_페이징한다() throws Exception {
         createNotice("냉동창고 점검", false);
@@ -296,6 +436,168 @@ class BoardPostControllerTest {
                 .andExpect(jsonPath("$.data.content[*].title").value(contains("출고 인계")));
         mockMvc.perform(get(HANDOVERS).param("status", "UNKNOWN"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void mine이_true면_로그인한_사용자가_쓴_인수인계만_조회한다() throws Exception {
+        loginStaff(writerId);
+        long mineOpen = createHandover("INBOUND", "내 미처리 인계");
+        long mineDone = createHandover("INBOUND", "내 완료 인계");
+        send(patch(HANDOVERS + "/{id}/status", mineDone), "{ \"status\": \"DONE\" }")
+                .andExpect(status().isOk());
+        loginStaff(otherStaffId);
+        createHandover("OUTBOUND", "남의 인계");
+
+        loginStaff(writerId);
+        mockMvc.perform(get(HANDOVERS).param("mine", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].id").value(containsInAnyOrder((int) mineDone, (int) mineOpen)));
+        // 처리 상태와 함께 쓰면 내 미처리 글만 남는다
+        mockMvc.perform(get(HANDOVERS).param("mine", "true").param("status", "OPEN"))
+                .andExpect(jsonPath("$.data.content[*].title").value(contains("내 미처리 인계")));
+    }
+
+    @Test
+    void mine이_true면_다른_작성자의_writerId를_보내도_내_글만_조회한다() throws Exception {
+        loginStaff(writerId);
+        createHandover("INBOUND", "내 인계");
+        loginStaff(otherStaffId);
+        createHandover("OUTBOUND", "남의 인계");
+
+        loginStaff(writerId);
+        mockMvc.perform(get(HANDOVERS)
+                        .param("mine", "true")
+                        .param("writerId", String.valueOf(otherStaffId)))
+                .andExpect(jsonPath("$.data.content[*].title").value(contains("내 인계")));
+    }
+
+    @Test
+    void mine이_false이거나_없으면_모든_작성자의_글을_조회한다() throws Exception {
+        loginStaff(writerId);
+        createHandover("INBOUND", "내 인계");
+        loginStaff(otherStaffId);
+        createHandover("OUTBOUND", "남의 인계");
+
+        loginStaff(writerId);
+        mockMvc.perform(get(HANDOVERS).param("mine", "false"))
+                .andExpect(jsonPath("$.data.content[*].title").value(containsInAnyOrder("내 인계", "남의 인계")));
+        mockMvc.perform(get(HANDOVERS))
+                .andExpect(jsonPath("$.data.content[*].title").value(containsInAnyOrder("내 인계", "남의 인계")));
+    }
+
+    @Test
+    void mine이_true여도_다른_조직의_글은_보이지_않는다() throws Exception {
+        loginStaff(writerId);
+        createHandover("INBOUND", "내 인계");
+        Organization other = saveOrganization("다른 조직");
+        long otherOrgUser = userRepository.save(User.builder()
+                .loginId("board-other-org")
+                .encodedPassword("encoded-password")
+                .name("board-other-org")
+                .organization(other)
+                .build()).getId();
+        login(other, otherOrgUser, "ROLE_INBOUND_STAFF");
+
+        mockMvc.perform(get(HANDOVERS).param("mine", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content").value(empty()));
+    }
+
+    @Test
+    void staleDays를_보내면_처리_전이고_그_일수가_지난_인수인계만_조회한다() throws Exception {
+        loginStaff(writerId);
+        long oldOpen = createHandover("INBOUND", "오래된 미처리");
+        long recentOpen = createHandover("INBOUND", "최근 미처리");
+        long oldDone = createHandover("INBOUND", "오래된 완료");
+        send(patch(HANDOVERS + "/{id}/status", oldDone), "{ \"status\": \"DONE\" }")
+                .andExpect(status().isOk());
+        backdate(oldOpen, 5);
+        backdate(recentOpen, 2);
+        backdate(oldDone, 5);
+
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].title").value(contains("오래된 미처리")));
+        // 경계 2일 지난 글은 staleDays=2부터 포함된다
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "2"))
+                .andExpect(jsonPath("$.data.content[*].title").value(containsInAnyOrder("오래된 미처리", "최근 미처리")));
+    }
+
+    @Test
+    void staleDays와_함께_보낸_DONE_상태는_무시하고_처리_전_글만_조회한다() throws Exception {
+        loginStaff(writerId);
+        long oldOpen = createHandover("INBOUND", "오래된 미처리");
+        long oldDone = createHandover("INBOUND", "오래된 완료");
+        send(patch(HANDOVERS + "/{id}/status", oldDone), "{ \"status\": \"DONE\" }")
+                .andExpect(status().isOk());
+        backdate(oldOpen, 5);
+        backdate(oldDone, 5);
+
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "3").param("status", "DONE"))
+                .andExpect(jsonPath("$.data.content[*].title").value(contains("오래된 미처리")));
+    }
+
+    @Test
+    void staleDays가_음수면_400이고_0이면_지금까지_처리_전인_글을_모두_조회한다() throws Exception {
+        loginStaff(writerId);
+        createHandover("INBOUND", "방금 쓴 미처리");
+
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "-1"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "0"))
+                .andExpect(jsonPath("$.data.content[*].title").value(contains("방금 쓴 미처리")));
+    }
+
+    @Test
+    void staleDays는_mine_분류와_함께_쓸_수_있고_다른_조직_글은_제외한다() throws Exception {
+        loginStaff(writerId);
+        long mineOld = createHandover("INBOUND", "내 오래된 입고");
+        long mineOldOutbound = createHandover("OUTBOUND", "내 오래된 출고");
+        loginStaff(otherStaffId);
+        long otherOld = createHandover("INBOUND", "남의 오래된 입고");
+        backdate(mineOld, 5);
+        backdate(mineOldOutbound, 5);
+        backdate(otherOld, 5);
+
+        loginStaff(writerId);
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "3").param("mine", "true").param("category", "INBOUND"))
+                .andExpect(jsonPath("$.data.content[*].title").value(contains("내 오래된 입고")));
+
+        Organization other = saveOrganization("다른 조직");
+        long otherOrgUser = userRepository.save(User.builder()
+                .loginId("board-stale-other-org")
+                .encodedPassword("encoded-password")
+                .name("board-stale-other-org")
+                .organization(other)
+                .build()).getId();
+        login(other, otherOrgUser, "ROLE_INBOUND_STAFF");
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "3"))
+                .andExpect(jsonPath("$.data.content").value(empty()));
+    }
+
+    @Test
+    void 응답의_stale은_처리_전이고_기본_3일이_지난_글에만_true다() throws Exception {
+        loginStaff(writerId);
+        long oldOpen = createHandover("INBOUND", "오래된 미처리");
+        long recentOpen = createHandover("INBOUND", "최근 미처리");
+        long oldDone = createHandover("INBOUND", "오래된 완료");
+        send(patch(HANDOVERS + "/{id}/status", oldDone), "{ \"status\": \"DONE\" }")
+                .andExpect(status().isOk());
+        backdate(oldOpen, 5);
+        backdate(recentOpen, 1);
+        backdate(oldDone, 5);
+
+        mockMvc.perform(get(HANDOVERS))
+                .andExpect(jsonPath("$.data.content[?(@.title=='오래된 미처리')].stale").value(contains(true)))
+                .andExpect(jsonPath("$.data.content[?(@.title=='최근 미처리')].stale").value(contains(false)))
+                .andExpect(jsonPath("$.data.content[?(@.title=='오래된 완료')].stale").value(contains(false)));
+        mockMvc.perform(get(HANDOVERS + "/{id}", oldOpen))
+                .andExpect(jsonPath("$.data.stale").value(true));
+        mockMvc.perform(get(HANDOVERS + "/{id}", oldDone))
+                .andExpect(jsonPath("$.data.stale").value(false));
+        // staleDays를 보내면 그 일수가 표시 기준이 된다
+        mockMvc.perform(get(HANDOVERS).param("staleDays", "0"))
+                .andExpect(jsonPath("$.data.content[?(@.title=='최근 미처리')].stale").value(contains(true)));
     }
 
     @Test
@@ -385,6 +687,188 @@ class BoardPostControllerTest {
         loginAdmin();
         mockMvc.perform(delete(HANDOVERS + "/{id}/comments/{commentId}", id, another))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void 출고_분류_인수인계에_출고_요청_번호를_붙이면_응답_상세_목록에_담긴다() throws Exception {
+        long order = saveOutboundOrder(organization);
+        loginStaff(writerId);
+
+        ResultActions created = send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "출고 인계", order));
+        created.andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.outboundOrderId").value((int) order));
+        long id = idOf(created);
+
+        mockMvc.perform(get(HANDOVERS + "/{id}", id))
+                .andExpect(jsonPath("$.data.outboundOrderId").value((int) order));
+        mockMvc.perform(get(HANDOVERS))
+                .andExpect(jsonPath("$.data.content[0].outboundOrderId").value((int) order));
+    }
+
+    @Test
+    void 출고_요청_번호를_보내지_않으면_연결이_없고_출고_분류도_번호_없이_작성된다() throws Exception {
+        loginStaff(writerId);
+
+        send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "번호 없는 출고 인계", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.outboundOrderId").doesNotExist());
+        send(post(HANDOVERS), handoverLinkJson("INBOUND", "입고 인계", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.outboundOrderId").doesNotExist());
+    }
+
+    @Test
+    void 출고가_아닌_분류에_출고_요청_번호를_붙이면_400이다() throws Exception {
+        long order = saveOutboundOrder(organization);
+        loginStaff(writerId);
+
+        send(post(HANDOVERS), handoverLinkJson("INBOUND", "입고 인계", order))
+                .andExpect(status().isBadRequest());
+        long id = createHandover("OUTBOUND", "출고 인계");
+        send(patch(HANDOVERS + "/{id}", id), handoverLinkJson("QUALITY", "품질 인계", order))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(HANDOVERS))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+    }
+
+    @Test
+    void 없는_출고_요청이나_다른_조직의_출고_요청이나_0_음수_번호는_연결할_수_없다() throws Exception {
+        Organization other = saveOrganization("다른 조직");
+        long foreignOrder = saveOutboundOrder(other);
+        loginStaff(writerId);
+
+        send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "없는 번호", 999999L))
+                .andExpect(status().isNotFound());
+        send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "남의 조직 번호", foreignOrder))
+                .andExpect(status().isNotFound());
+        send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "0번", 0L))
+                .andExpect(status().isBadRequest());
+        send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "음수", -3L))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(HANDOVERS))
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    @Test
+    void 수정으로_출고_요청_번호를_바꾸고_보내지_않으면_연결이_지워진다() throws Exception {
+        long first = saveOutboundOrder(organization);
+        Customer another = customerRepository.save(Customer.create(organization, "BOARD-C2", "다른 출고처", null));
+        long second = outboundOrderRepository
+                .save(OutboundOrder.create(organization, another, LocalDateTime.now(outboundClock))).getId();
+        loginStaff(writerId);
+        long id = idOf(send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "출고 인계", first))
+                .andExpect(status().isCreated()));
+
+        send(patch(HANDOVERS + "/{id}", id), handoverLinkJson("OUTBOUND", "출고 인계", second))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.outboundOrderId").value((int) second));
+        send(patch(HANDOVERS + "/{id}", id), handoverLinkJson("OUTBOUND", "출고 인계", null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.outboundOrderId").doesNotExist());
+        mockMvc.perform(get(HANDOVERS + "/{id}", id))
+                .andExpect(jsonPath("$.data.outboundOrderId").doesNotExist());
+    }
+
+    @Test
+    void 분류를_출고에서_바꾸면서_번호를_함께_보내지_않으면_연결이_지워진다() throws Exception {
+        long order = saveOutboundOrder(organization);
+        loginStaff(writerId);
+        long id = idOf(send(post(HANDOVERS), handoverLinkJson("OUTBOUND", "출고 인계", order))
+                .andExpect(status().isCreated()));
+
+        send(patch(HANDOVERS + "/{id}", id), handoverLinkJson("INBOUND", "입고로 변경", null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("INBOUND"))
+                .andExpect(jsonPath("$.data.outboundOrderId").doesNotExist());
+    }
+
+    @Test
+    void 작성자는_댓글을_수정하고_상세에_수정_시각이_담긴다() throws Exception {
+        loginStaff(writerId);
+        long handover = createHandover("INBOUND", "인계");
+        long comment = createComment(handover, "처음 내용");
+        mockMvc.perform(get(HANDOVERS + "/{id}", handover))
+                .andExpect(jsonPath("$.data.comments[0].updatedAt").doesNotExist());
+
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment), "{ \"content\": \"고친 내용\" }")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value((int) comment))
+                .andExpect(jsonPath("$.data.content").value("고친 내용"))
+                .andExpect(jsonPath("$.data.writerId").value((int) writerId))
+                .andExpect(jsonPath("$.data.updatedAt").isNotEmpty());
+
+        mockMvc.perform(get(HANDOVERS + "/{id}", handover))
+                .andExpect(jsonPath("$.data.comments[0].content").value("고친 내용"))
+                .andExpect(jsonPath("$.data.comments[0].updatedAt").isNotEmpty());
+    }
+
+    @Test
+    void 댓글_수정은_작성자_본인만_할_수_있고_관리자도_403이다() throws Exception {
+        loginStaff(writerId);
+        long handover = createHandover("INBOUND", "인계");
+        long comment = createComment(handover, "처음 내용");
+
+        loginAdmin();
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment), "{ \"content\": \"관리자가 고침\" }")
+                .andExpect(status().isForbidden());
+        loginStaff(otherStaffId);
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment), "{ \"content\": \"남이 고침\" }")
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get(HANDOVERS + "/{id}", handover))
+                .andExpect(jsonPath("$.data.comments[0].content").value("처음 내용"))
+                .andExpect(jsonPath("$.data.comments[0].updatedAt").doesNotExist());
+    }
+
+    @Test
+    void 댓글_수정에서_빈_내용과_1001자는_400이고_1000자는_된다() throws Exception {
+        loginStaff(writerId);
+        long handover = createHandover("INBOUND", "인계");
+        long comment = createComment(handover, "처음 내용");
+
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment), "{ \"content\": \"\" }")
+                .andExpect(status().isBadRequest());
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment), "{ \"content\": \"   \" }")
+                .andExpect(status().isBadRequest());
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment), "{}")
+                .andExpect(status().isBadRequest());
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment),
+                "{ \"content\": \"%s\" }".formatted("가".repeat(1001)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(HANDOVERS + "/{id}", handover))
+                .andExpect(jsonPath("$.data.comments[0].content").value("처음 내용"));
+
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment),
+                "{ \"content\": \"%s\" }".formatted("가".repeat(1000)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void 없는_댓글이나_다른_글의_댓글이나_공지_주소로는_수정할_수_없다() throws Exception {
+        loginStaff(writerId);
+        long first = createHandover("INBOUND", "첫 글");
+        long second = createHandover("INBOUND", "둘째 글");
+        long comment = createComment(first, "첫 글의 댓글");
+        long notice = createNoticeAsAdmin("공지");
+
+        loginStaff(writerId);
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", first, 999999L), "{ \"content\": \"수정\" }")
+                .andExpect(status().isNotFound());
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", second, comment), "{ \"content\": \"수정\" }")
+                .andExpect(status().isNotFound());
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", notice, comment), "{ \"content\": \"수정\" }")
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 다른_조직의_댓글은_수정할_수_없다() throws Exception {
+        loginStaff(writerId);
+        long handover = createHandover("INBOUND", "인계");
+        long comment = createComment(handover, "우리 댓글");
+
+        login(saveOrganization("남의 조직"), 9L, "ROLE_INBOUND_STAFF");
+        send(patch(HANDOVERS + "/{id}/comments/{commentId}", handover, comment), "{ \"content\": \"침입\" }")
+                .andExpect(status().isNotFound());
     }
 
     @Test

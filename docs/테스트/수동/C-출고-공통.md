@@ -77,6 +77,11 @@
 | C-B12 | 빈 제목, 제목 201자, 본문 10001자, 댓글 1001자, `sort=title` | 400 `VALIDATION_FAILED` | 통과 | 2026-12-15. 제목 200자는 201로 작성됨(경계) |
 | C-B13 | 로그인하지 않고 목록 조회 | 401 | 통과 | 2026-12-15. 공지·인수인계 목록 모두 401 |
 | C-B14 | 상태를 `DONE`으로 바꾸고 글·댓글을 삭제한 뒤 관리자가 `GET /api/audit-logs` 조회 | 처리자와 함께 `HANDOVER_STATUS_CHANGED`, `BOARD_COMMENT_DELETED`, `HANDOVER_DELETED`, `NOTICE_DELETED`가 남는다 | 통과 | 2026-12-15. 4종 모두 처리자와 함께 확인, 직원 계정으로 조회하면 403. 감사 로그 API는 Swagger 그룹에 없어 직접 호출 |
+| C-B15 | 새 마이그레이션(`V20261221_1`~`_3`)을 적용한 MySQL로 앱을 실행 | `board_comment_tb.updated_at`, `board_post_tb.outbound_order_id`·`display_start_date`·`display_end_date`가 생기고 앱이 정상 시작한다 | 통과 | 2026-12-21, local, MySQL 8.4(일회용), `feat/124-board` 작업 트리. 마이그레이션 26개 적용(`V20261221_1`~`_3` 포함), 세 컬럼이 생기고 앱이 정상 시작했다 |
+| C-B16 | 인수인계 목록에 `mine=true`, `staleDays=3` 조건 | 내 글만, 처리 전이고 3일 지난 글만 나온다. `stale`이 `true`다. 음수 `staleDays`는 400 | 통과 | 2026-12-21, local, MySQL 8.4(일회용), `feat/124-board` 작업 트리. `mine=true`는 내 글만(3·4·1번), `staleDays=3`은 처리 전이고 5일 지난 글만(2·1번)이며 `DONE` 글은 제외, 둘을 함께 쓰면 1번만 나온다. 응답의 `stale`은 처리 전이고 오래된 글에만 `true`. `staleDays=-1`은 400 |
+| C-B17 | 작성자와 다른 직원, 관리자가 `PATCH /api/handovers/{id}/comments/{commentId}` 호출 | 작성자만 200과 `updatedAt`, 나머지는 403 | 통과 | 2026-12-21, local, MySQL 8.4(일회용), `feat/124-board` 작업 트리. 작성자는 200과 `updatedAt`, 다른 직원과 관리자는 403 "작성자만 수정할 수 있습니다." |
+| C-B18 | 분류 `OUTBOUND`로 출고 요청 번호를 붙여 작성, 다른 분류·없는 번호로 작성 | 연결되면 `outboundOrderId`가 담기고, 다른 분류는 400, 없는 번호나 다른 조직의 번호는 404 | 통과 | 2026-12-21, local, MySQL 8.4(일회용), `feat/124-board` 작업 트리. 출고 분류에 출고 요청 번호를 붙이면 201과 `outboundOrderId`, 입고 분류는 400, 없는 번호와 다른 조직의 번호는 404. 출고 요청은 3-출고 그룹으로 먼저 만든다 |
+| C-B19 | 공지를 노출 기간과 함께 고정 작성(지난 기간, 오늘 포함 기간, 앞으로 올 기간)한 뒤 `GET /api/notices/pinned` | 오늘이 기간 안인 공지만 나온다. 목록에는 모두 보인다. 종료일이 시작일보다 빠르면 400 | 통과 | 2026-12-21, local, MySQL 8.4(일회용), `feat/124-board` 작업 트리. 고정 공지 조회에는 기간 없는 공지와 오늘이 기간 안인 공지만 나오고 지난·앞으로 올 기간은 빠짐. 목록에는 4건 모두 보임. 종료일이 시작일보다 빠르면 400 |
 
 ## 할당 미리 보기·일괄 할당 테스트
 

@@ -882,18 +882,19 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 | PATCH | `/api/handovers/{id}/status` | 처리 상태 변경 |
 | DELETE | `/api/handovers/{id}` | 삭제(작성자, `ORG_ADMIN`) |
 | POST | `/api/handovers/{id}/comments` | 댓글 작성 |
+| PATCH | `/api/handovers/{id}/comments/{commentId}` | 댓글 수정(작성자만) |
 | DELETE | `/api/handovers/{id}/comments/{commentId}` | 댓글 삭제(작성자, `ORG_ADMIN`) |
 
 #### 요청
 
 | 요청 | 항목 |
 |---|---|
-| 공지 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `pinned`(작성은 생략하면 `false`, 수정은 필수) |
-| 인수인계 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `category`(필수) |
+| 공지 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `pinned`(작성은 생략하면 `false`, 수정은 필수), `displayStartDate`·`displayEndDate`(선택, `yyyy-MM-dd`. 종료일이 시작일보다 빠르면 `400`. 수정에서 보내지 않으면 기간 제한이 지워진다) |
+| 인수인계 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `category`(필수), `outboundOrderId`(선택, 1 이상. `category`가 `OUTBOUND`일 때만 가능하며 같은 조직의 출고 요청이 아니면 `404`. 수정에서 보내지 않으면 연결이 지워진다) |
 | 처리 상태 변경 | `status`(`OPEN`, `DONE`) |
-| 댓글 작성 | `content`(필수, 1000자 이하) |
+| 댓글 작성·수정 | `content`(필수, 1000자 이하) |
 | 공지 목록 조건 | `keyword`, `page`, `size` |
-| 인수인계 목록 조건 | `category`, `status`, `writerId`, `keyword`, `page`, `size` |
+| 인수인계 목록 조건 | `category`, `status`, `writerId`, `keyword`, `mine`, `staleDays`, `page`, `size`. `mine=true`는 내가 쓴 글만이며 `writerId`와 함께 보내면 `mine`이 우선한다. `staleDays=n`은 처리 전(`OPEN`)이고 n일 이상 지난 글만이며 `status`를 무시하고 음수는 `400`이다 |
 
 - 조직 ID와 작성자 ID는 요청에서 받지 않고 로그인 정보에서 정한다.
 - 감사 로그를 남긴다: 처리 상태 변경(`HANDOVER_STATUS_CHANGED`, 값이 바뀔 때만), 삭제(`NOTICE_DELETED`, `HANDOVER_DELETED`, `BOARD_COMMENT_DELETED`). 작성과 수정은 남기지 않는다.
@@ -903,9 +904,11 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 
 | 대상 | 항목 |
 |---|---|
-| 목록 한 건 | `id`, `title`, `writerId`, `createdAt`, `pinned`, `category`, `status`(공지는 `category`·`status`가 `null`, 인수인계는 `pinned`가 `false`) |
+| 목록 한 건 | `id`, `title`, `writerId`, `createdAt`, `pinned`, `category`, `status`(공지는 `category`·`status`가 `null`, 인수인계는 `pinned`가 `false`), `stale`(처리 전이고 3일 이상 지난 인수인계는 `true`), `outboundOrderId`(인수인계만, 없으면 `null`), `displayStartDate`·`displayEndDate`(공지만, 없으면 `null`) |
 | 상세 | 목록 항목, `content`, `updatedAt`, `comments`(최신순, 공지는 빈 목록). 인수인계 상세·수정·상태 변경 응답에 댓글을 담는다 |
-| 댓글 | `id`, `writerId`, `content`, `createdAt` |
+| 댓글 | `id`, `writerId`, `content`, `createdAt`, `updatedAt`(수정한 적 없으면 `null`) |
+
+- `GET /api/notices/pinned`는 오늘이 노출 기간 안인 고정 공지만 돌려준다. 시작일과 종료일 당일도 포함하며 기간이 없으면 항상 나온다. 목록과 상세에서는 기간 밖 공지도 보인다.
 
 #### 상태 코드
 

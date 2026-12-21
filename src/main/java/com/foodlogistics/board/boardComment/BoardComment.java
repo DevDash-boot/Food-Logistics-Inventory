@@ -41,6 +41,9 @@ public class BoardComment {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Column
+    private LocalDateTime updatedAt; // 수정하지 않은 댓글은 null
+
     // 댓글 작성
     public static BoardComment create(BoardPost post, User writer, String content) {
         if (post == null || post.getPostType() != BoardPostType.HANDOVER) {
@@ -49,17 +52,28 @@ public class BoardComment {
         if (writer == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "작성자는 필수입니다.");
         }
+        validateContent(content);
+        BoardComment comment = new BoardComment();
+        comment.post = post;
+        comment.writer = writer;
+        comment.content = content;
+        return comment;
+    }
+
+    // 댓글 내용 수정
+    public void edit(String content) {
+        validateContent(content);
+        this.content = content;
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    private static void validateContent(String content) {
         if (content == null || content.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "댓글 내용은 필수입니다.");
         }
         if (content.length() > MAX_CONTENT_LENGTH) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "댓글은 1000자 이하여야 합니다.");
         }
-        BoardComment comment = new BoardComment();
-        comment.post = post;
-        comment.writer = writer;
-        comment.content = content;
-        return comment;
     }
 
     // 삭제 권한 확인용
