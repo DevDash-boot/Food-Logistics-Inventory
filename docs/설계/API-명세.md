@@ -381,7 +381,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | PATCH | `/api/suppliers/{id}` | 거래처 이름·상태 수정 |
 | DELETE | `/api/suppliers/{id}` | 거래처 논리 삭제 |
 | POST | `/api/products` | 상품 등록 및 카테고리·유통기한 정책 지정 |
-| GET | `/api/products` | 상품 목록 |
+| GET | `/api/products` | 상품 목록(`categoryGroup` 대분류, `categoryId` 상세 카테고리 필터) |
 | GET | `/api/products/{id}` | 상품 상세 |
 | PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리·유통기한 정책 수정 |
 | DELETE | `/api/products/{id}` | 상품 논리 삭제 |
@@ -415,6 +415,20 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 - 상품 등록·수정에서 `categoryId`를 지정하면 로그인 조직의 상세 카테고리를 연결하고 그 대분류를 사용한다. 함께 보낸 `categoryGroup`이 상세의 대분류와 다르면 `400`이다. 해당 조직에서 상세 ID를 찾지 못하면 `404`다.
 - 두 필드를 모두 생략하면 등록은 `UNCATEGORIZED`를 적용하고 수정은 기존 분류를 유지한다. 대분류만 지정하면 상세 연결을 비운다. 상품 등록·조회·수정 응답에 `categoryGroup`, `categoryId`, `categoryName`을 포함하며, 상세 미지정 시 ID와 이름은 `null`이다.
 - 상세 삭제 요청의 본문은 비워 둔다. 로그인 조직에서 대상을 찾지 못하면 `404`, 상품이 참조 중이면 `409`, 삭제 성공은 본문 없는 `204`다. 삭제 후 같은 조직과 대분류에서 같은 이름을 다시 등록할 수 있다.
+
+#### 상품 목록 필터 (#4)
+
+- `GET /api/products`는 로그인 조직의 상품 중 `ACTIVE`와 `INACTIVE`를 조회한다. `categoryGroup`과 `categoryId`는 선택 사항이며, 둘 다 생략하면 미분류를 포함한 전체 목록을 반환한다.
+- 대분류만 지정하면 해당 대분류의 모든 하위 상세 카테고리 상품과 상세 미지정 상품을 함께 조회한다. 두 조건을 함께 지정하면 모두 일치하는 상품만 반환한다.
+- 해당 조직에 없는 상세 카테고리 ID를 지정하거나 대분류와 상세 카테고리가 서로 맞지 않으면 `200`과 빈 `data.content`를 반환한다. 유효하지 않은 대분류 코드, 0 이하의 `categoryId`, 음수 `page`는 `400`이다.
+- `page`는 0부터 시작하며 기본값은 0이다. 페이지당 20건으로 고정한다. `sort`는 `ID`(기본값, 내림차순), `SKU` 또는 `NAME`(오름차순)을 지원한다. SKU나 상품명이 같으면 상품 ID 오름차순으로 정렬한다.
+
+| 요청 예시 | 조회 대상 |
+|---|---|
+| `GET /api/products?categoryGroup=DAIRY` | 유제품 전체 |
+| `GET /api/products?categoryId=1` | 상세 카테고리 ID가 1인 상품 |
+| `GET /api/products?categoryGroup=DAIRY&categoryId=1&sort=NAME&page=0` | 유제품 중 상세 카테고리 ID가 1인 상품을 상품명순으로 조회한 첫 페이지 |
+| `GET /api/products?categoryGroup=UNCATEGORIZED` | 대분류가 미분류인 상품 |
 
 ### 입고·검수
 
