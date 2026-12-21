@@ -51,6 +51,18 @@
 | `ValidatedPageableArgumentResolverTest` | `page`·`size`·`sort` 검증 규칙과 경계값 |
 | `HealthControllerTest` | 배포 상태 확인 API |
 
+## 마이그레이션 파일 이름 (`common`)
+
+```powershell
+.\gradlew.bat test --tests "com.foodlogistics.common.MigrationVersionTest"
+```
+
+| 클래스 | 확인하는 것 |
+|---|---|
+| `MigrationVersionTest` | `db/migration`의 파일 이름이 `V<버전>__<설명>.sql` 형식인지, 버전이 겹치지 않는지(Flyway처럼 끝의 0만 다른 버전도 같은 버전). SQL 내용은 보지 않는다 |
+
 ## 아직 확인하지 못하는 것
+
+- 마이그레이션 SQL이 MySQL에서 실제로 적용되는지는 확인하지 않는다. 파일 이름만 검사한다.
 
 - `@AllowedSort`가 붙지 않은 목록 API에는 페이징 검증이 적용되지 않는다.
