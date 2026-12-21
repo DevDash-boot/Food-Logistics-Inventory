@@ -16,6 +16,8 @@ import org.springdoc.core.models.GroupedOpenApi;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+// TODO 남은 부분 - SwaggerResponseSchemaTest의 대조 범위를 출고 흐름 API에서 입고·재고·반품·구독 등 다른 파트 API로 넓힌다
+//   같은 방식으로 CASE 호출을 추가하고 불일치는 해당 파트에 알린다
 @Configuration
 public class OpenApiConfig {
 
