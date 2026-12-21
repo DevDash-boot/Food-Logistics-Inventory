@@ -31,7 +31,7 @@ public class SupplierService {
 
     @Transactional
     public Supplier addSupplier(Long organizationId, SupplierRequest.AddSupplier addSupplier) {
-        String code = addSupplier.code();
+        String code = addSupplier.code().strip();
 
         Organization organization = findOrganizationById(organizationId);
 
