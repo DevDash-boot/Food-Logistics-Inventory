@@ -187,6 +187,20 @@ class PickingFlowApiTest {
     }
 
     @Test
+    void 진행_이력에_할당과_피킹과_검수가_시각순으로_함께_나온다() throws Exception {
+        PickingTask task = allocateTwoLots();
+        start(task).andExpect(status().isOk());
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        inspect("PASSED", null).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/outbound-orders/{id}/history", orderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].action").value(org.hamcrest.Matchers.hasItems(
+                        "OUTBOUND_ALLOCATED", "PICKING_STARTED", "PICKING_COMPLETED")))
+                .andExpect(jsonPath("$.data[0].action").value("OUTBOUND_ALLOCATED"));
+    }
+
+    @Test
     void 부족_수량은_사유를_함께_기록한다() throws Exception {
         PickingTask task = startedTask();
 

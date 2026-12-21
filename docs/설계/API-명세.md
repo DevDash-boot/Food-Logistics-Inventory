@@ -189,9 +189,11 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | Method | Path | 허용 역할 | 적용 |
 |---|---|---|---|
 | POST | `/api/users` | `ORG_ADMIN` | 적용 |
-| POST | `/api/outbound-orders/**` (등록·취소·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
-| PATCH | `/api/outbound-orders/**` (수량 수정, 우선순위 변경) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/outbound-orders/**` (등록·취소·복사·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/outbound-orders/**` (수량 수정, 우선순위 변경, 요청일·출고처 변경) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/customers/{id}` (이름·주소 수정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/customers/{id}/deactivate`, `/api/customers/{id}/activate` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/picking-tasks/**` (시작·완료) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/productivity` (작업자 생산성) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/productivity/daily` (생산성 일자별 추이) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
@@ -233,7 +235,7 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 - `requestedDate`는 신청 시각(`Asia/Seoul` 기준) 기준으로 가장 이른 출고일 이후여야 한다. 오전 12시 이전에 신청하면 오늘부터, 12시 이후에 신청하면 내일부터 요청할 수 있다. 그보다 이른 날짜면 `400 VALIDATION_FAILED`다.
 - `customerId`(출고처)는 필수다. 없으면 `400 VALIDATION_FAILED`(필드 `customerId`), 같은 조직에 없는 출고처면 `404 NOT_FOUND`, 사용 중지된 출고처면 `400 VALIDATION_FAILED`다.
 - 같은 상품은 한 라인으로만 요청한다. 같은 `productId`가 두 번 있으면 `400 VALIDATION_FAILED`다.
-- `productId`는 같은 조직에 등록된 상품이어야 한다. 없는 상품이거나 다른 조직의 상품이면 `404 NOT_FOUND`다.
+- `productId`는 같은 조직에 등록된 상품이어야 한다. 없는 상품이거나 다른 조직의 상품이면 `404 NOT_FOUND`이고, 거래가 중지(`INACTIVE`)되거나 삭제된 상품이면 `400 VALIDATION_FAILED`다. 요청 복사도 같은 규칙을 따른다.
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
 - 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `customerId`, `customerName`, `lines`를 담는다. 목록·상세 조회 응답에도 `customerId`, `customerName`이 들어간다.
 
@@ -246,6 +248,13 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 - `code`(최대 50자)와 `name`(최대 100자)은 필수, `address`(최대 255자)는 선택이다.
 - 응답은 `201 Created`이며 `data`에 `id`, `code`, `name`, `address`, `active`(등록 시 `true`)를 담는다.
 - 출고처 검색(`GET /api/customers?keyword=&active=&page=&size=`)은 `keyword`로 이름·코드 일부를 찾고, 결과를 페이지 응답으로 돌려준다.
+
+출고처 수정·사용 중지(#8). 모두 응답은 `200 OK`이고 `data`는 등록 응답과 같은 구조다.
+
+- `PATCH /api/customers/{id}`는 이름과 주소를 수정한다. 본문은 `{ "name": "새 출고처", "address": "부산" }`이고 `name`은 필수(최대 100자), `address`는 선택(최대 255자)이다. 코드는 바꿀 수 없다. 이름이 비면 `400 VALIDATION_FAILED`다.
+- `POST /api/customers/{id}/deactivate`는 출고처를 사용 중지(`active=false`)한다. 이미 만든 출고 요청은 그대로 두고, 이 출고처로 새 출고 요청을 등록·복사하거나 요청의 출고처를 바꾸는 것만 `400 VALIDATION_FAILED`로 막는다. 이미 중지된 출고처면 `409 INVALID_STATE`다.
+- `POST /api/customers/{id}/activate`는 다시 사용한다. 이미 사용 중이면 `409 INVALID_STATE`다.
+- 사용 중지된 출고처도 이름·주소를 수정할 수 있다. 없는 출고처나 다른 조직의 출고처는 `404 NOT_FOUND`, 다른 담당 역할은 `403 FORBIDDEN`이다.
 
 출고 요청 상품 수량 수정(`PATCH /api/outbound-orders/{id}/lines/{lineId}`, #8).
 
@@ -260,138 +269,41 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 - 판단 순서는 다음과 같다. ① 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다. ② 요청 상태가 수정 불가(`ALLOCATED` 이후·`CANCELLED`)이면 라인 존재 여부와 관계없이 `409 INVALID_STATE`다. ③ 요청 상태가 수정 가능한데 `lineId`가 없으면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
 
-출고 요청 취소(`POST /api/outbound-orders/{id}/cancel`, #8). 요청 본문은 없다.
+출고 요청 취소(`POST /api/outbound-orders/{id}/cancel`, #8). 요청 본문은 선택이고, 보내면 취소 사유를 기록한다.
 
+```json
+{ "reason": "CUSTOMER_REQUEST", "memo": "출고처 요청으로 취소" }
+```
+
+- `reason`은 본문을 보내면 필수이고 `CUSTOMER_REQUEST`(출고처 요청), `DUPLICATE_ORDER`(중복 요청), `WRONG_ENTRY`(입력 오류), `OUT_OF_STOCK`(재고 부족), `OTHER`(기타) 중 하나다. 없거나 없는 값이면 `400`이다. `OTHER`는 `memo`가 필수다(`400 VALIDATION_FAILED`). `memo`는 500자 이하다.
+- 본문 없이 취소하면 사유 없이 취소하고 `cancelReason`·`cancelMemo`는 `null`이다.
 - `REQUESTED`·`WAITING_STOCK` 상태에서만 취소할 수 있고, 취소하면 `CANCELLED`가 된다. 그 밖의 상태(이미 취소된 요청 포함)는 `409 INVALID_STATE`다.
 - 부분 할당으로 `WAITING_STOCK`이어도 `ALLOCATED` 할당이 남아 있으면 취소할 수 없고 `409 INVALID_STATE`다. 먼저 `release`로 할당을 해제해야 한다. (#6)
 - 취소된 요청은 수정·할당(#6)할 수 없다.
 - 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
-- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+- 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조이고 `cancelReason`, `cancelMemo`가 포함된다. 감사 로그 `OUTBOUND_CANCELLED`에 사유와 메모를 남긴다.
 
-출고 요청 재고 확인(`GET /api/outbound-orders/{id}/stock-check`, #8). 요청 본문은 없다.
-
-- 조회 전용이다. 요청 상태(`status`)와 수량은 바꾸지 않는다. 상태 판단은 등록·수정 시 `applyStockCheck`가 한다.
-- 요청 상태와 관계없이 조회할 수 있다(`REQUESTED`·`WAITING_STOCK`·`ALLOCATED`·`CANCELLED` 등 모든 상태 허용).
-- 상품별 출고 가능 수량은 B의 재고 계약(`ShippableStockPort`)으로 가져온다. 만료 LOT·격리·할당된 수량은 제외한 값이다. 출고 요청일 기준으로 출고 허용 잔여 일수(#5 정책값)에 못 미치는 LOT도 제외하며, 판정 규칙과 계약 형태는 #6에서 확정한다.
-- `shortage`는 `max(0, requestedQuantity - availableQuantity)`다.
-- `allAvailable`은 모든 라인의 `shortage`가 0이면 `true`다.
-- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
-- 응답은 `200 OK`이며 `data`는 다음과 같다.
+출고 요청일·출고처 변경(`PATCH /api/outbound-orders/{id}`, #8). 접수 상태에서 요청일이나 출고처를 바꾼다.
 
 ```json
-{
-  "id": 1,
-  "allAvailable": false,
-  "lines": [
-    { "lineId": 10, "productId": 1, "requestedQuantity": 20, "availableQuantity": 15, "shortage": 5 }
-  ]
-}
+{ "requestedDate": "2026-12-28T09:00:00", "customerId": 2 }
 ```
 
-FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문은 없다.
+- 두 값 모두 선택이고 보내지 않은 값은 바꾸지 않는다. 둘 다 없으면 `400 VALIDATION_FAILED`다.
+- `REQUESTED`·`WAITING_STOCK` 상태에서만 바꿀 수 있고, 그 밖의 상태나 `ALLOCATED` 할당이 남아 있으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직이면 `404 NOT_FOUND`다.
+- 요청일은 등록과 같은 규칙이다. 가장 이른 출고일보다 이르면 `400 VALIDATION_FAILED`다. 출고처는 같은 조직의 사용 중인 출고처여야 한다(없으면 `404`, 사용 중지면 `400 VALIDATION_FAILED`).
+- 바꾼 뒤 가용 재고를 다시 판단해 `REQUESTED` 또는 `WAITING_STOCK`으로 맞춘다. 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
+- 감사 로그 `OUTBOUND_UPDATED`에 요청일·출고처·상태의 변경 전후를 남긴다.
 
-- `REQUESTED`·`WAITING_STOCK` 상태에서만 할당할 수 있다. 그 밖의 상태는 `409 INVALID_STATE`다.
-- 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
-- 모든 라인이 충족되면 출고 요청은 `ALLOCATED`가 된다. 재고가 부족하면 가능한 만큼 할당하고 `WAITING_STOCK`이 된다.
-- 이미 `ALLOCATED` 상태인 할당이 있으면 다시 할당하지 않고 기존 결과를 돌려준다. 부분 할당(`WAITING_STOCK`) 뒤에는 부족분만 추가 할당하지 않는다. 부족분은 할당을 해제(`release`)한 뒤 다시 할당한다.
-- 할당 대상 LOT는 출고 요청일(`requestedDate`의 날짜)을 기준으로 고른다. 유통기한까지 남은 일수가 상품의 출고 허용 잔여 일수(`minShippableDays`, #5)보다 적은 LOT와 격리 LOT, 가용 수량이 0인 LOT는 제외한다. 잔여 일수가 기준과 같으면 포함한다. `minShippableDays`가 0이면 유통기한 당일까지 출고할 수 있고, 유통기한이 출고 요청일보다 이르면(만료) 제외한다.
-- 대상 LOT는 유통기한 오름차순(같으면 LOT id, 위치 재고 id 순)으로 분할 할당하고, 가용 수량을 넘겨 할당하지 않는다.
-- 동시 요청은 출고 요청과 후보 재고를 잠가 처리하므로 같은 재고가 중복·초과 할당되지 않는다. 중간에 실패하면 재고 수량과 할당이 함께 롤백된다.
-- 응답은 `200 OK`이며 `data`는 다음과 같다. 바깥 `status`는 출고 요청 상태, `allocations[].status`는 할당 상태다.
+출고 요청 복사(`POST /api/outbound-orders/{id}/copy`, #8). 지난 요청과 같은 출고처·상품·수량·우선순위로 새 요청을 만든다.
 
 ```json
-{
-  "outboundOrderId": 1,
-  "status": "ALLOCATED",
-  "allocations": [
-    { "id": 100, "outboundLineId": 10, "inventoryBalanceId": 5, "inventoryLotId": 3, "quantity": 20, "status": "ALLOCATED",
-      "expirationDate": "2027-01-20", "fefoRank": 1, "remainingDays": 30 }
-  ]
-}
+{ "requestedDate": "2026-12-28T09:00:00" }
 ```
 
-- 할당 근거 필드: `expirationDate`는 LOT 유통기한, `fefoRank`는 같은 출고 라인 안에서 유통기한이 빠른 순서(1부터), `remainingDays`는 출고 요청일부터 유통기한까지 남은 일수다. LOT를 찾지 못하면 세 필드는 `null`이다.
-
-할당 결과 조회(`GET /api/outbound-orders/{id}/allocations`, #6). 응답은 `200 OK`이며 `data`는 위 `allocations`와 같은 구조의 배열이다. 할당이 없으면 빈 배열이고, 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
-
-할당 미리 보기(`GET /api/outbound-orders/{id}/allocation-preview`, #6). 할당하지 않고 어느 LOT에서 몇 개가 잡힐지 계산만 한다.
-
-- 재고, 할당, 피킹, 출고 요청 상태를 바꾸지 않고 감사 로그도 남기지 않는다.
-- **확정이 아닌 계산값이다.** 재고를 잠그지 않으므로 응답 직후 다른 요청이 재고를 쓰면 실제 할당과 달라질 수 있다. 계산 시각은 `calculatedAt`이다. 같은 시점이라면 실제 `allocate`와 같은 후보·순서·기준(출고 허용 잔여 일수, 리콜 LOT 제외)으로 계산한다.
-- `REQUESTED`·`WAITING_STOCK` 상태이고 `ALLOCATED` 할당이 없을 때만 볼 수 있다. 이미 할당된 요청이나 그 밖의 상태는 `409 INVALID_STATE`, 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
-- 응답은 `200 OK`이며 `data`는 다음과 같다. 재고가 부족해도 오류가 아니며 `shortage`로 알려 준다.
-
-```json
-{
-  "outboundOrderId": 1,
-  "status": "REQUESTED",
-  "fullyAllocatable": false,
-  "calculatedAt": "2026-12-21T10:30:00",
-  "lines": [
-    {
-      "outboundLineId": 10, "productId": 1, "requestedQuantity": 20,
-      "allocatableQuantity": 15, "shortage": 5,
-      "picks": [
-        { "inventoryBalanceId": 5, "inventoryLotId": 3, "expirationDate": "2027-01-20",
-          "fefoRank": 1, "remainingDays": 30, "quantity": 15 }
-      ]
-    }
-  ]
-}
-```
-
-- `fullyAllocatable`은 모든 라인의 `shortage`가 0이면 `true`다. `allocatableQuantity`는 `requestedQuantity - shortage`이며 `picks[].quantity`의 합과 같다.
-
-일괄 할당(`POST /api/outbound-orders/allocate-batch`, #6). 여러 출고 요청을 우선순위와 납기 순으로 차례로 할당한다.
-
-- 요청 본문은 `{ "outboundOrderIds": [1, 2, 3] }`이다. 1건 이상 50건 이하여야 하고 `null` 원소는 허용하지 않는다. 어기면 `400 VALIDATION_FAILED`다. 출고 담당과 조직 관리자만 호출할 수 있다.
-- **처리 순서는 서버가 정한다.** 요청한 id 순서와 상관없이 우선순위(`HIGH`, `NORMAL`, `LOW`), 요청일(납기)이 빠른 순, 요청 id 순으로 처리한다. 앞 요청이 재고를 가져가면 뒤 요청은 남은 만큼만 받으므로 순서가 곧 규칙이다. 같은 id를 여러 번 보내도 한 번만 처리한다.
-- 요청마다 따로 처리하고 커밋한다. 한 건이 실패해도 앞서 끝난 요청의 할당은 남고 나머지는 계속 처리한다. 응답은 일부가 실패해도 `200 OK`이며, 건별 결과는 `items`에 담긴다.
-- `items`는 실제로 처리한 순서이고, 대상이 아니어서 건너뛴 요청은 그 뒤에 요청한 순서로 붙는다.
-- 응답 `data`의 건수는 `requested`(요청한 서로 다른 id 수), `allocated`, `waiting`, `skipped`, `failed`이며 네 건수의 합이 `requested`와 같다.
-
-| `outcome` | 의미 |
-|---|---|
-| `ALLOCATED` | 전부 할당했다. 출고 요청은 `ALLOCATED`가 된다. |
-| `WAITING_STOCK` | 재고가 모자라 가능한 만큼만 할당하고 `WAITING_STOCK`이 됐다. 실패가 아니며 앞 요청이 재고를 먼저 가져간 결과다. 부족분은 할당 해제 후 다시 할당한다. |
-| `SKIPPED` | 없는 요청, 다른 조직의 요청, 이미 할당됐거나 할당할 수 없는 상태의 요청이다. 존재 여부가 드러나지 않도록 없는 요청과 다른 조직의 요청은 같은 문구다. |
-| `FAILED` | 할당 중 오류가 났다. `message`에 사유가 있다. 잠금 충돌이면 다시 시도하면 된다. |
-
-```json
-{
-  "requested": 3, "allocated": 1, "waiting": 1, "skipped": 1, "failed": 0,
-  "items": [
-    { "outboundOrderId": 7, "outcome": "ALLOCATED", "allocatedQuantity": 8, "message": null },
-    { "outboundOrderId": 5, "outcome": "WAITING_STOCK", "allocatedQuantity": 2, "message": null },
-    { "outboundOrderId": 999, "outcome": "SKIPPED", "allocatedQuantity": 0, "message": "할당할 수 있는 출고 요청이 아닙니다." }
-  ]
-}
-```
-
-할당 해제(`POST /api/outbound-orders/{id}/release`, #6). 요청 본문은 없다.
-
-- `ALLOCATED` 상태인 할당을 모두 `RELEASED`로 바꾸고, 할당 수량을 가용 수량으로 되돌린다. 출고 요청은 `REQUESTED`가 된다.
-- 검수 중(`INSPECTING`)인 요청은 실제로 나가는(피킹 수량이 있는) LOT 중 출고 기준에 미달한 것이 있을 때만 해제할 수 있고, 이때는 `PICKED` 할당을 해제한다(#10). 기준을 모두 만족하면 `409 INVALID_STATE`다.
-- 해제할 할당이 없으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
-- 응답은 `200 OK`이며 `data`는 할당 응답과 같은 구조다. 바깥 `status`는 `REQUESTED`, `allocations[].status`는 `RELEASED`다.
-- 해제 뒤에 다시 `allocate`를 호출해 재할당할 수 있다.
-- 할당과 해제는 감사 로그(`OUTBOUND_ALLOCATED`, `OUTBOUND_ALLOCATION_RELEASED`)를 남긴다. 기존 할당 결과를 돌려주는 재호출은 남기지 않는다.
-
-### 식품 기능 추가분 (제안)
-
-식품 WMS 기능 논의로 추가한 요청·응답 항목이다. 필드·경로 이름은 **제안**이며, 담당 파트가 이미 진행 중인 구현(브랜치·PR·코드)에서 다른 이름을 쓰고 있으면 그 이름을 기준으로 이 문서와 [ERD](ERD.md)를 고친다. 고칠 때는 관련 이슈에도 바뀐 이름을 적는다.
-
-입고 검수의 측정 온도는 `inspectionLines[].lots[].temperature`로 구현했다. [입고·검수](#입고검수)에 판정 조건과 요청 예시를 정리했다.
-
-상품별 유통기한 정책(#5)은 상품 등록·수정 시 아래 필드로 지정한다. 다음은 `PATCH /api/products/{id}`로 두 값을 변경하는 예시다.
-
-```json
-{ "imminentDays": 7, "minShippableDays": 3 }
-```
-
-- 두 필드는 0 이상의 정수다. 등록 시 생략하면 `imminentDays`는 7일, `minShippableDays`는 1일이다. 수정 시 생략하거나 `null`을 보낸 필드는 기존 값을 유지한다. 등록·목록·상세·수정 응답에 두 값을 포함한다.
-- `imminentDays`는 임박 재고 조회에 적용한다. 0이면 유통기한이 오늘인 재고만 임박 목록에 포함한다.
-- `minShippableDays`의 출고 적용(출고 요청일 기준 판정)은 #6에서 한다.
+- 본문은 선택이다. `requestedDate`를 생략하면 지금 요청할 수 있는 가장 이른 출고일(오전 12시 이전이면 오늘, 이후면 내일)의 0시로 정한다. 보낸 요청일은 등록과 같은 규칙이고 어기면 `400 VALIDATION_FAILED`다.
+- 취소·출고 완료된 요청도 복사할 수 있고 원본은 바꾸지 않는다. 출고처는 사용 중이어야 하고(중지됐으면 `400 VALIDATION_FAILED`), 상품은 다시 조회한다. 원본이 없거나 다른 조직이면 `404 NOT_FOUND`다.
+- 새 요청은 재고를 판단해 `REQUESTED` 또는 `WAITING_STOCK`이고, 응답은 `201 Created`이며 `data`는 등록 응답과 같은 구조다. 감사 로그 `OUTBOUND_REQUESTED`에 "출고 요청 복사, 원본 {번호}"를 남긴다.
 
 출고 요청 등록의 출고처(`customerId`, 필수)와 출고처 등록·검색 API는 구현되어 위 구현 예시에 반영했다(#8).
 
@@ -400,6 +312,7 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
 - 로그인한 사용자가 역할과 관계없이 자기 조직의 건수를 조회한다. 요청 파라미터는 없다.
 - `statusCounts`는 모든 출고 요청 상태를 키로 갖고, 건수가 없는 상태는 `0`이다.
 - `todayScheduled`는 출고 요청일이 오늘(Asia/Seoul, 00:00 이상 다음 날 00:00 미만)이고 `SHIPPED`·`CANCELLED`가 아닌 요청의 건수다.
+- `overdue`는 출고 요청일이 오늘 0시 이전이고 `SHIPPED`·`CANCELLED`가 아닌 요청의 건수다. 목록의 `dueFilter=OVERDUE`와 같은 기준이다.
 - 응답은 `200 OK`이며 `data`는 다음과 같다.
 
 ```json
@@ -408,7 +321,8 @@ FEFO 재고 할당(`POST /api/outbound-orders/{id}/allocate`, #6). 요청 본문
     "REQUESTED": 3, "WAITING_STOCK": 1, "ALLOCATED": 2, "PICKING": 1,
     "INSPECTING": 0, "SHIPPED": 12, "CANCELLED": 0
   },
-  "todayScheduled": 5
+  "todayScheduled": 5,
+  "overdue": 2
 }
 ```
 
@@ -751,24 +665,30 @@ LOT 상세의 `data` 예시
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 필수, #8) |
-| GET | `/api/outbound-orders?status=&priority=&from=&to=&page=&size=` | 출고 요청 목록. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. 없는 값은 400 `INVALID_REQUEST`(#9) |
+| GET | `/api/outbound-orders?status=&priority=&dueFilter=&from=&to=&page=&size=` | 출고 요청 목록. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. `dueFilter`(#8)는 `OVERDUE`(오늘 0시 이전), `TODAY`(오늘), `SOON`(내일부터 3일 안)이고 출고 완료·취소 요청은 빼며 `from`·`to`와 함께 쓰면 겹치는 구간만 남는다. 없는 값은 400 `INVALID_REQUEST`(#9) |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
+| PATCH | `/api/outbound-orders/{id}` | 출고 요청일·출고처 변경(접수 상태만, #8) |
+| POST | `/api/outbound-orders/{id}/copy` | 지난 출고 요청 복사(`201`, #8) |
 | PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
 | PATCH | `/api/outbound-orders/{id}/priority` | 출고 우선순위 변경(#9). 본문 `{ "priority": "HIGH" }`. 할당·피킹 중에도 가능하고 취소·출고 완료는 409 `INVALID_STATE`. 값이 없으면 400 `VALIDATION_FAILED`, 없는 값이면 400 `INVALID_REQUEST` |
-| POST | `/api/outbound-orders/{id}/cancel` | 출고 요청 취소(할당 전만) |
+| POST | `/api/outbound-orders/{id}/cancel` | 출고 요청 취소(할당 전만). 본문 `{ "reason", "memo" }`는 선택이고 사유를 기록한다(#8) |
 | GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
+| GET | `/api/outbound-orders/{id}/history` | 출고 요청 진행 이력(조회 전용, #8). 요청과 피킹 작업의 감사 로그를 시각순 배열로 준다. 항목은 `id`, `action`, `actorId`, `actorName`, `summary`, `createdAt`. 없는 요청·다른 조직은 `404 NOT_FOUND`. 이력은 감사 로그가 남는 단계(등록, 수량·요청일 변경, 할당·해제, 피킹 시작·완료·담당자 변경, 검수, 확정, 취소)만 나온다 |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당 |
 | GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
 | GET | `/api/outbound-orders/{id}/allocation-preview` | 할당 미리 보기(저장 없는 계산값, #6) |
 | POST | `/api/outbound-orders/allocate-batch` | 여러 출고 요청 일괄 할당(우선순위·납기 순, #6) |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
-| GET | `/api/outbound-orders/summary` | 출고 현황 요약(#8, #9). `statusCounts`(상태별 건수), `todayScheduled`(오늘 출고 예정), `urgentPending`(우선순위 `HIGH`이고 출고 완료·취소가 아닌 요청 수, 출고일 무관), `todayPickingCompleted`(오늘 완료한 피킹 작업 수) |
+| GET | `/api/outbound-orders/summary` | 출고 현황 요약(#8, #9). `statusCounts`(상태별 건수), `todayScheduled`(오늘 출고 예정), `urgentPending`(우선순위 `HIGH`이고 출고 완료·취소가 아닌 요청 수, 출고일 무관), `todayPickingCompleted`(오늘 완료한 피킹 작업 수), `overdue`(납기 초과 진행 중 요청 수, #8) |
 | POST | `/api/lot-recalls` | LOT 리콜 등록(`ORG_ADMIN`, `201`, #8) |
 | POST | `/api/lot-recalls/{id}/release` | LOT 리콜 해제(`ORG_ADMIN`, `200`, #8) |
 | GET | `/api/lot-recalls` | 리콜 중인 LOT 목록(#8) |
 | POST | `/api/customers` | 출고처 등록(#8) |
 | GET | `/api/customers` | 출고처 검색·목록(#8) |
+| PATCH | `/api/customers/{id}` | 출고처 이름·주소 수정(#8) |
+| POST | `/api/customers/{id}/deactivate` | 출고처 사용 중지(#8) |
+| POST | `/api/customers/{id}/activate` | 출고처 다시 사용(#8) |
 | GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9). 우선순위 높은 순(상→중→하), 납기(`requestedDate`) 빠른 순, 작업 번호순으로 고정되고 `sort`는 순서에 영향이 없다 |
 | GET | `/api/picking-tasks/productivity?from=&to=` | 작업자별 피킹 생산성(#9). 완료일 기준 기간(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `assigneeId`, `assigneeName`, `completedCount`, `averageSeconds`(시작→완료 평균 초), `shortRate`(부족 라인/전체 라인, 0.0~1.0). `from`이 `to`보다 늦으면 400 |
 | GET | `/api/picking-tasks/productivity/daily?from=&to=&assigneeId=` | 생산성 일자별 추이(#9). `from`·`to`(`yyyy-MM-dd`)는 필수이고 둘 다 포함, 최대 92일. `assigneeId`는 선택(특정 작업자만). 응답 `[{ date, completedCount, averageSeconds, shortRate }]`를 날짜 오름차순으로 주며 작업이 없는 날은 0으로 채운다. 기간 누락·역전·92일 초과는 400 `VALIDATION_FAILED` |

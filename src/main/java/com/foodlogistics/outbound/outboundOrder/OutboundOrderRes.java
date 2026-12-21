@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.common.audit.AuditLog;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -10,7 +11,8 @@ import java.util.Map;
 public class OutboundOrderRes {
     // 출고 요청 응답
     public record OrderDto(Long id, OutboundStatus status, LocalDateTime requestedDate,
-                           Long customerId, String customerName, List<LineDto> lines, OutboundPriority priority) {
+                           Long customerId, String customerName, List<LineDto> lines, OutboundPriority priority,
+                           OutboundCancelReason cancelReason, String cancelMemo) {
         public OrderDto(OutboundOrder order) {
             this(order, order.getLines().stream().map(LineDto::new).toList());
         }
@@ -24,7 +26,8 @@ public class OutboundOrderRes {
 
         private OrderDto(OutboundOrder order, List<LineDto> lines) {
             this(order.getId(), order.getStatus(), order.getRequestedDate(),
-                    order.getCustomer().getId(), order.getCustomer().getName(), lines, order.getPriority());
+                    order.getCustomer().getId(), order.getCustomer().getName(), lines, order.getPriority(),
+                    order.getCancelReason(), order.getCancelMemo());
         }
     }
 
@@ -41,9 +44,18 @@ public class OutboundOrderRes {
         }
     }
 
+    // 진행 이력 한 건
+    public record HistoryDto(Long id, String action, Long actorId, String actorName, String summary,
+                             LocalDateTime createdAt) {
+        public HistoryDto(AuditLog log) {
+            this(log.getId(), log.getAction(), log.getUser().getId(), log.getUser().getName(),
+                    log.getChangeSummary(), log.getCreatedAt());
+        }
+    }
+
     // 출고 현황 요약 응답
     public record SummaryDto(Map<OutboundStatus, Long> statusCounts, long todayScheduled,
-                             long urgentPending, long todayPickingCompleted) { }
+                             long urgentPending, long todayPickingCompleted, long overdue) { }
 
     // 재고 확인 상품별 결과
     public record StockCheckLineDto(Long lineId, Long productId, Integer requestedQuantity,

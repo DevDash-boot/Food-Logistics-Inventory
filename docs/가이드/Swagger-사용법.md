@@ -363,10 +363,15 @@ REQUESTED ─할당→ ALLOCATED ─피킹 시작→ PICKING ─피킹 완료→
 | 하고 싶은 것 | API | 참고 |
 |---|---|---|
 | 출고처 목록 | `GET /api/customers` | `sort`는 `id`·`name`·`code` |
-| 출고 요청 목록 | `GET /api/outbound-orders` | `sort`는 `id`·`requestedDate`, `from`·`to`는 `2026-12-01` 형식 |
+| 출고 요청 목록 | `GET /api/outbound-orders` | `sort`는 `id`·`requestedDate`·`priority`, `from`·`to`는 `2026-12-01` 형식. `dueFilter`로 납기 초과(`OVERDUE`)·오늘(`TODAY`)·임박(`SOON`)만 볼 수 있다 |
 | 출고 요청 상세 | `GET /api/outbound-orders/{id}` | 라인 ID 확인 |
 | 요청 수량 수정 | `PATCH /api/outbound-orders/{id}/lines/{lineId}` | `{"requestedQuantity": 20}`. `REQUESTED`·`WAITING_STOCK`에서만 |
-| 출고 요청 취소 | `POST /api/outbound-orders/{id}/cancel` | `REQUESTED`·`WAITING_STOCK`에서만 |
+| 요청일·출고처 변경 | `PATCH /api/outbound-orders/{id}` | `{"requestedDate": "2026-12-28T09:00:00", "customerId": 2}`. 둘 다 선택이지만 하나는 보내야 한다. `REQUESTED`·`WAITING_STOCK`에서만 |
+| 출고 요청 복사 | `POST /api/outbound-orders/{id}/copy` | 본문은 선택(`{"requestedDate": "..."}`). 같은 출고처·상품·수량으로 새 요청을 만든다 |
+| 출고 요청 진행 이력 | `GET /api/outbound-orders/{id}/history` | 등록·할당·피킹·검수·확정·취소를 시각순으로 본다 |
+| 출고 요청 취소 | `POST /api/outbound-orders/{id}/cancel` | `REQUESTED`·`WAITING_STOCK`에서만. 본문은 선택이고 `{"reason": "CUSTOMER_REQUEST", "memo": "..."}`로 사유를 남긴다. `OTHER`는 메모 필수 |
+| 출고처 수정 | `PATCH /api/customers/{id}` | `{"name": "새 출고처", "address": "부산"}`. 코드는 바꿀 수 없다 |
+| 출고처 사용 중지·재사용 | `POST /api/customers/{id}/deactivate`, `POST /api/customers/{id}/activate` | 중지하면 새 출고 요청에만 쓸 수 없다 |
 | 할당 해제 | `POST /api/outbound-orders/{id}/release` | 피킹을 시작하기 전. 해제하면 `REQUESTED` |
 
 ### 4-4. 반품 (D) — `4-반품`

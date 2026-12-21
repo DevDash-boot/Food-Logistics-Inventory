@@ -121,6 +121,15 @@ public class PickingService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
         pickingTask.start(user, LocalDateTime.now(outboundClock));
         pickingTask.getOutboundOrder().startPicking();
+
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "PICKING_STARTED",
+                "PickingTask",
+                pickingTask.getId(),
+                "피킹 시작. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+        ));
         return toDto(organizationId, pickingTask);
     }
 

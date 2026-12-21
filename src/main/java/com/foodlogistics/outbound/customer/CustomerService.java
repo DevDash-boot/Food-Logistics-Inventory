@@ -36,6 +36,36 @@ public class CustomerService {
         return PageResponse.from(pages.map(CustomerRes.CustomerDto::new));
     }
 
+    // 출고처 이름·배송지 수정
+    @Transactional
+    public CustomerRes.CustomerDto update(Long organizationId, Long id, CustomerReq.UpdateDto req) {
+        Customer customer = findCustomer(organizationId, id);
+        customer.update(req.name(), req.address());
+        return new CustomerRes.CustomerDto(customer);
+    }
+
+    // 출고처 사용 중지
+    @Transactional
+    public CustomerRes.CustomerDto deactivate(Long organizationId, Long id) {
+        Customer customer = findCustomer(organizationId, id);
+        customer.deactivate();
+        return new CustomerRes.CustomerDto(customer);
+    }
+
+    // 출고처 다시 사용
+    @Transactional
+    public CustomerRes.CustomerDto activate(Long organizationId, Long id) {
+        Customer customer = findCustomer(organizationId, id);
+        customer.activate();
+        return new CustomerRes.CustomerDto(customer);
+    }
+
+    // 같은 조직의 출고처 조회
+    private Customer findCustomer(Long organizationId, Long id) {
+        return customerRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고처를 찾을 수 없습니다."));
+    }
+
     // 출고 요청 등록 때 쓰는 출고처 조회: 같은 조직의 활성 출고처만 허용
     public Customer getActiveCustomer(Long organizationId, Long customerId) {
         Customer customer = customerRepository.findByIdAndOrganizationId(customerId, organizationId)

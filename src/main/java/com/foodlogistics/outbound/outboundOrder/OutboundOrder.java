@@ -49,6 +49,14 @@ public class OutboundOrder {
 
     private LocalDateTime shippedAt;
 
+    // 취소 사유와 메모, 사유 없이 취소한 요청은 비어 있다.
+    @Enumerated(EnumType.STRING)
+    @Column(length = 30)
+    private OutboundCancelReason cancelReason;
+
+    @Column(length = 500)
+    private String cancelMemo;
+
     private OutboundOrder(Organization organization, Customer customer, LocalDateTime requestedDate) {
         this.organization = organization;
         this.customer = customer;
@@ -136,10 +144,34 @@ public class OutboundOrder {
         this.shippedAt = shippedAt;
     }
 
-    // 출고 요청 취소
+    // 출고 요청 취소, 사유 없이도 취소할 수 있다.
     public void cancel() {
+        cancel(null, null);
+    }
+
+    // 사유를 남기는 출고 요청 취소
+    public void cancel(OutboundCancelReason reason, String memo) {
         validateModifiable();
+        if (reason == OutboundCancelReason.OTHER && (memo == null || memo.isBlank())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "기타 사유는 메모가 필요합니다.");
+        }
         this.status = OutboundStatus.CANCELLED;
+        this.cancelReason = reason;
+        this.cancelMemo = memo == null || memo.isBlank() ? null : memo.strip();
+    }
+
+    // 요청일·출고처 변경, null인 값은 바꾸지 않는다.
+    public void changeRequestInfo(LocalDateTime requestedDate, Customer customer) {
+        validateModifiable();
+        if (requestedDate == null && customer == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "변경할 요청일이나 출고처를 보내야 합니다.");
+        }
+        if (requestedDate != null) {
+            this.requestedDate = requestedDate;
+        }
+        if (customer != null) {
+            this.customer = customer;
+        }
     }
 
     // 우선순위 변경

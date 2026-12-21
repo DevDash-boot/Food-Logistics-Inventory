@@ -345,6 +345,8 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string cancel_reason "nullable, 취소 사유 (#8)"
+    string cancel_memo "nullable, 취소 메모 500자 (#8)"
   }
   Customer {
     bigint id PK
@@ -828,6 +830,8 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string cancel_reason "nullable, 취소 사유 (#8)"
+    string cancel_memo "nullable, 취소 메모 500자 (#8)"
   }
   Customer {
     bigint id PK

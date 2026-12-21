@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import java.util.List;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
@@ -73,12 +74,41 @@ public class OutboundOrderController {
         return ApiResponse.ok(res);
     }
 
+    // 출고 요청 진행 이력
+    @GetMapping("/api/outbound-orders/{id}/history")
+    public ResponseEntity<ApiResponse<List<OutboundOrderRes.HistoryDto>>> history(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        return ApiResponse.ok(outboundOrderService.history(principal.organizationId(), id));
+    }
+
     // 출고 요청 취소
     @PostMapping("/api/outbound-orders/{id}/cancel")
     public ResponseEntity<ApiResponse<OrderDto>> cancel(
             @AuthenticationPrincipal JwtPrincipal principal,
-            @PathVariable Long id) {
-        OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id);
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) OutboundOrderReq.CancelDto cancelDto) {
+        OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id, cancelDto);
+        return ApiResponse.ok(res);
+    }
+
+    // 지난 출고 요청 복사
+    @PostMapping("/api/outbound-orders/{id}/copy")
+    public ResponseEntity<ApiResponse<OrderDto>> copy(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestBody(required = false) OutboundOrderReq.CopyDto copyDto) {
+        OrderDto res = outboundOrderService.copy(principal.organizationId(), principal.userId(), id, copyDto);
+        return ApiResponse.created(res);
+    }
+
+    // 출고 요청일·출고처 변경
+    @PatchMapping("/api/outbound-orders/{id}")
+    public ResponseEntity<ApiResponse<OrderDto>> update(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody OutboundOrderReq.UpdateDto updateDto) {
+        OrderDto res = outboundOrderService.update(principal.organizationId(), principal.userId(), id, updateDto);
         return ApiResponse.ok(res);
     }
 

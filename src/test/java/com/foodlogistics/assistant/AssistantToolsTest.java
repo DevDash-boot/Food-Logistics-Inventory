@@ -6,6 +6,7 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -91,6 +92,7 @@ class AssistantToolsTest {
         organizationId = organization.getId();
         Long customerId = customerRepository.save(Customer.create(organization, "AI001", "테스트 출고처", null)).getId();
         Long productId = productRepository.save(Product.builder()
+                .status(InventoryStatus.ACTIVE)
                 .organization(organization).sku("AI-SKU").name("AI 조회 테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         User user = userRepository.save(User.builder()
                 .loginId("ai-tool-tester")

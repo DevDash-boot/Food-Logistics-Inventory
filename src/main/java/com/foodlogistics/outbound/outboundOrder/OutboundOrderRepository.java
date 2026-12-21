@@ -46,6 +46,9 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             and (:from is null or o.requestedDate >= :from)
             and (:toExclusive is null or o.requestedDate < :toExclusive)
             and (:priority is null or o.priority = :priority)
+            and (:openOnly = false or o.status not in (
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
             """,
             countQuery = """
                     select count(o) from OutboundOrder o
@@ -54,12 +57,16 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                     and (:from is null or o.requestedDate >= :from)
                     and (:toExclusive is null or o.requestedDate < :toExclusive)
                     and (:priority is null or o.priority = :priority)
+                    and (:openOnly = false or o.status not in (
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
                     """)
     Page<OutboundOrder> search(@Param("organizationId") Long organizationId,
                                @Param("status") OutboundStatus status,
                                @Param("from") LocalDateTime from,
                                @Param("toExclusive") LocalDateTime toExclusive,
                                @Param("priority") OutboundPriority priority,
+                               @Param("openOnly") boolean openOnly,
                                Pageable pageable);
 
     // 출고 요청 목록을 우선순위순
@@ -71,6 +78,9 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             and (:from is null or o.requestedDate >= :from)
             and (:toExclusive is null or o.requestedDate < :toExclusive)
             and (:priority is null or o.priority = :priority)
+            and (:openOnly = false or o.status not in (
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
             order by (case o.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
@@ -85,6 +95,9 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                     and (:from is null or o.requestedDate >= :from)
                     and (:toExclusive is null or o.requestedDate < :toExclusive)
                     and (:priority is null or o.priority = :priority)
+                    and (:openOnly = false or o.status not in (
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
                     """)
     Page<OutboundOrder> searchOrderedByPriority(@Param("organizationId") Long organizationId,
                                                 @Param("status") OutboundStatus status,
@@ -92,6 +105,7 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                                                 @Param("toExclusive") LocalDateTime toExclusive,
                                                 @Param("priority") OutboundPriority priority,
                                                 @Param("sign") int sign,
+                                                @Param("openOnly") boolean openOnly,
                                                 Pageable pageable);
 
     // 우리 조직의 상태별 건수
@@ -102,6 +116,17 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             group by o.status
             """)
     List<OutboundStatusCount> countByStatus(@Param("organizationId") Long organizationId);
+
+    // 납기 초과 건수
+    @Query("""
+            select count(o) from OutboundOrder o
+            where o.organization.id = :organizationId
+            and o.requestedDate < :before
+            and o.status in :statuses
+            """)
+    long countOverdue(@Param("organizationId") Long organizationId,
+                      @Param("before") LocalDateTime before,
+                      @Param("statuses") Collection<OutboundStatus> statuses);
 
     // 오늘 출고 예정 건수
     @Query("""

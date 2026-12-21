@@ -27,6 +27,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -223,6 +224,97 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.totalElements").value(0));
     }
 
+    // ---------- 수정·사용 중지 ----------
+
+    private Long savedCustomerId(String code) {
+        return customerRepository.save(Customer.create(organization, code, "기존 출고처", "서울")).getId();
+    }
+
+    private ResultActions patchCustomer(Long id, String json) throws Exception {
+        return mockMvc.perform(patch(BASE + "/{id}", id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json));
+    }
+
+    @Test
+    void 이름과_주소를_수정하면_200이고_코드와_사용_여부는_그대로다() throws Exception {
+        Long id = savedCustomerId("C001");
+
+        patchCustomer(id, "{ \"name\": \"새 출고처\", \"address\": \"부산\" }")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.code").value("C001"))
+                .andExpect(jsonPath("$.data.name").value("새 출고처"))
+                .andExpect(jsonPath("$.data.address").value("부산"))
+                .andExpect(jsonPath("$.data.active").value(true));
+        Customer saved = customerRepository.findById(id).orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(saved.getName()).isEqualTo("새 출고처");
+    }
+
+    @Test
+    void 수정할_때_이름이_비어_있거나_길면_400_VALIDATION_FAILED() throws Exception {
+        Long id = savedCustomerId("C001");
+
+        patchCustomer(id, "{ \"name\": \"\" }")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        patchCustomer(id, "{ \"name\": \"" + "가".repeat(101) + "\" }")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void 없는_출고처와_다른_조직의_출고처는_404_NOT_FOUND() throws Exception {
+        Long id = savedCustomerId("C001");
+        TestSecurityContextHolder.setAuthentication(loginOf(saveOrganization("남의 조직")));
+
+        patchCustomer(999_999L, "{ \"name\": \"새 출고처\" }")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        patchCustomer(id, "{ \"name\": \"새 출고처\" }").andExpect(status().isNotFound());
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id)).andExpect(status().isNotFound());
+        mockMvc.perform(post(BASE + "/{id}/activate", id)).andExpect(status().isNotFound());
+        org.assertj.core.api.Assertions.assertThat(customerRepository.findById(id).orElseThrow().isActive()).isTrue();
+    }
+
+    @Test
+    void 사용_중지하면_active가_false가_되고_다시_사용할_수_있다() throws Exception {
+        Long id = savedCustomerId("C001");
+
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.active").value(false));
+        mockMvc.perform(get(BASE).param("active", "false"))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+
+        mockMvc.perform(post(BASE + "/{id}/activate", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.active").value(true));
+    }
+
+    @Test
+    void 이미_같은_상태면_409_INVALID_STATE() throws Exception {
+        Long id = savedCustomerId("C001");
+
+        mockMvc.perform(post(BASE + "/{id}/activate", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"));
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id)).andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"));
+    }
+
+    @Test
+    void 사용_중지한_출고처도_이름을_수정할_수_있다() throws Exception {
+        Long id = savedCustomerId("C001");
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id)).andExpect(status().isOk());
+
+        patchCustomer(id, "{ \"name\": \"새 출고처\" }")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.active").value(false));
+    }
+
     // ---------- 권한 ----------
 
     private void loginAs(String authority) {
@@ -246,5 +338,37 @@ class CustomerControllerTest {
         createCustomer("C001", "가나마트", null)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void 조직_관리자는_출고처를_수정하고_사용_중지할_수_있다() throws Exception {
+        Long id = savedCustomerId("C001");
+        loginAs("ROLE_ORG_ADMIN");
+
+        patchCustomer(id, "{ \"name\": \"새 출고처\" }").andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id)).andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/{id}/activate", id)).andExpect(status().isOk());
+    }
+
+    @Test
+    void 다른_담당_역할은_출고처_수정과_사용_중지가_403_FORBIDDEN() throws Exception {
+        Long id = savedCustomerId("C001");
+        loginAs("ROLE_INBOUND_STAFF");
+
+        patchCustomer(id, "{ \"name\": \"새 출고처\" }")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id)).andExpect(status().isForbidden());
+        mockMvc.perform(post(BASE + "/{id}/activate", id)).andExpect(status().isForbidden());
+        org.assertj.core.api.Assertions.assertThat(customerRepository.findById(id).orElseThrow().getName())
+                .isEqualTo("기존 출고처");
+    }
+
+    @Test
+    void 로그인하지_않으면_출고처_수정이_401() throws Exception {
+        Long id = savedCustomerId("C001");
+        TestSecurityContextHolder.clearContext();
+
+        patchCustomer(id, "{ \"name\": \"새 출고처\" }").andExpect(status().isUnauthorized());
     }
 }

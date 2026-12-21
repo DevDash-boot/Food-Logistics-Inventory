@@ -14,15 +14,16 @@
 
 | 클래스 | 확인하는 것 |
 |---|---|
-| `OutboundOrderTest` | 출고 요청의 생성, 라인 추가, 상태 전이 규칙 |
+| `OutboundOrderTest` | 출고 요청의 생성, 라인 추가, 상태 전이 규칙, 요청일·출고처 변경(보내지 않은 값 유지, 상태별 가능 여부), 취소 사유(`OTHER`의 메모 필수, 재취소 거부) |
 | `OutboundRequestDatePolicyTest` | 신청 시각에 따른 가장 이른 출고일 |
-| `OutboundOrderServiceTest` | 등록·조회·수정·취소, 출고처 검사, 없는 상품·다른 조직 상품 `404`, 조직 범위 |
+| `OutboundOrderServiceTest` | 등록·조회·수정·취소, 출고처 검사, 없는 상품·다른 조직 상품 `404`, 조직 범위. 요청일·출고처 변경(검증·재고 재판단·감사 로그), 출고 요청 복사(우선순위·수량 복사, 취소 원본, 사용 중지 출고처 거부, 원본 번호 감사 로그), 취소 사유(저장·감사 로그), 거래가 중지·삭제된 상품의 등록·복사 거부 |
 | `OutboundOrderStockCheckTest` | 부족 수량 계산, 상태를 바꾸지 않는 조회 |
-| `OutboundOrderControllerTest` | 출고 요청 API의 정상 흐름과 응답 형식, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
+| `OutboundOrderControllerTest` | 출고 요청 API의 정상 흐름과 응답 형식, 요청일 변경·복사·사유 취소·진행 이력(시각순, 요청별 분리, 없는 요청·다른 조직 `404`)의 상태 코드, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
 | `OutboundOrderApiContractTest` | 출고 요청 API의 `400`·`404`·`405`·`409`·`415` |
 | `OutboundOrderPagingTest` | 출고 요청 목록의 페이징·정렬 검증 |
 | `OutboundOrderAllocatableIdsRepositoryTest` | 일괄 할당 대상 조회의 정렬(우선순위·납기·번호), 요청하지 않은·취소·할당된 요청과 다른 조직 제외, 대기 요청 포함 |
-| `OutboundOrderSummaryApiTest` | 상태별 건수와 0건 상태, 오늘 출고 예정의 날짜 경계, 출고 완료·취소 제외, 조직 범위, 다른 담당 역할 조회 허용, 미인증 `401` |
+| `OutboundOrderSummaryApiTest` | 상태별 건수와 0건 상태, 오늘 출고 예정의 날짜 경계, 출고 완료·취소 제외, 납기 초과 건수(목록 `OVERDUE`와 일치), 조직 범위, 다른 담당 역할 조회 허용, 미인증 `401` |
+| `OutboundOrderDueFilterApiTest` | 목록의 납기 조건 `OVERDUE`·`TODAY`·`SOON`의 경계 시각, 출고 완료·취소 제외, `from`·`to`와 겹치는 구간, 상태·우선순위 조건과의 조합, 우선순위 정렬·페이징의 총 건수, 조직 범위, 없는 값 `400` |
 
 `FakeShippableStockPort`는 테스트용 가짜 재고 구현이고, `ShippableStockTestConfig`가 모든 상품의 출고 가능 수량을 100으로 주입한다. 실제 재고로 구한 출고 가능 수량은 `allocation` 패키지의 `InventoryShippableStockAdapterIntegrationTest`가 확인한다.
 
@@ -34,7 +35,8 @@
 
 | 클래스 | 확인하는 것 |
 |---|---|
-| `CustomerControllerTest` | 출고처 등록·검색, 길이 경계, 중복 코드, 조직 범위, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
+| `CustomerControllerTest` | 출고처 등록·검색, 길이 경계, 중복 코드, 조직 범위, 이름·주소 수정, 사용 중지·재사용과 같은 상태 `409`, 없는 출고처·다른 조직 `404`, `ORG_ADMIN` 허용과 다른 담당 역할의 `403`, 미인증 `401` |
+| `CustomerTest` | 출고처 엔터티의 수정(코드 불변, 이름 필수)과 사용 중지·재사용 규칙 |
 | `CustomerPagingTest` | 출고처 목록의 페이징·정렬 검증 |
 
 ## FEFO 할당 (`outbound/allocation`)
