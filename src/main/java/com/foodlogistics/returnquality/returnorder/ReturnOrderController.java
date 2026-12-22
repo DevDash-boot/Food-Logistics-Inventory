@@ -3,6 +3,7 @@ package com.foodlogistics.returnquality.returnorder;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.returnquality.disposal.ReturnDisposalReq;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import com.foodlogistics.common.web.AllowedSort;
@@ -57,5 +58,57 @@ public class ReturnOrderController {
             @Valid @RequestBody ReturnInspectionReq request) {
         ReturnInspection inspection = returnOrderService.inspection(principal.organizationId(), principal.userId(), id, request);
         return ApiResponse.created(new ReturnOrderRes.InspectionRes(inspection));
+    }
+
+    @PostMapping("/{id}/restock")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> restock(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody ReturnRestockReq request
+
+    ) {
+        ReturnOrderRes result = returnOrderService.restock(
+                principal.organizationId(),
+                principal.userId(),
+                id,
+                requestKey,
+                request
+        );
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/{id}/dispose")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> dispose(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody ReturnDisposalReq request
+    ) {
+        ReturnOrderRes result = returnOrderService.dispose(
+                principal.organizationId(),
+                principal.userId(),
+                id,
+                requestKey,
+                request
+        );
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/{id}/quarantine")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> quarantine(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody ReturnQuarantineReq request
+    ) {
+        ReturnOrderRes result = returnOrderService.quarantine(
+                principal.organizationId(),
+                principal.userId(),
+                id,
+                requestKey,
+                request
+        );
+        return ApiResponse.ok(result);
     }
 }

@@ -63,7 +63,66 @@ public class ReturnOrder {
         status = ReturnOrderStatus.INSPECTING;
     }
 
-    public void completeDisposal(int disposalQuantity) {
+    public void validateDisposal(int quantity, long alreadyDisposedQuantity) {
+        validateDisposalState();
+
+        long totalReturnQuantity = lines.stream()
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (quantity <= 0 || alreadyDisposedQuantity < 0 || alreadyDisposedQuantity + quantity > totalReturnQuantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "폐기 누계는 1 이상이고 전체 반품 수량을 초과할 수 없습니다");
+        }
+    }
+
+    public void completeDisposal(long disposedQuantity) {
+        validateDisposalState();
+        long totalReturnQuantity = lines.stream()
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (disposedQuantity != totalReturnQuantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "전체 반품 수량의 폐기가 끝난 뒤 완료할 수 있습니다");
+        }
+        this.status = ReturnOrderStatus.DISPOSED;
+    }
+
+    public void validateQuarantine(int quantity, long alreadyQuarantinedQuantity) {
+        validateQuarantineState();
+
+        long totalReturnQuantity = lines.stream()
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (quantity <= 0
+                || alreadyQuarantinedQuantity < 0
+                || alreadyQuarantinedQuantity + quantity > totalReturnQuantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "격리 누계는 1 이상이고 전체 반품 수량을 초과할 수 없습니다");
+        }
+    }
+
+    public void completeQuarantine(long quarantinedQuantity) {
+        validateQuarantineState();
+
+        long totalReturnQuantity = lines.stream()
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (quarantinedQuantity != totalReturnQuantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "전체 반품 수량의 격리가 끝난 뒤 완료할 수 있습니다");
+        }
+        this.status = ReturnOrderStatus.QUARANTINED;
+    }
+
+    private void validateQuarantineState() {
+        if (status != ReturnOrderStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 반품만 격리할 수 있습니다");
+        }
+        ReturnInspection latestInspection = inspections.stream()
+                .max(Comparator.comparing(ReturnInspection::getInspectedAt))
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "반품 검수 후 격리할 수 있습니다"));
+        if (latestInspection.getResult() != InspectionResult.QUARANTINE) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "격리 판정을 받은 반품만 격리할 수 있습니다");
+        }
+    }
+
+    private void validateDisposalState() {
         if (status != ReturnOrderStatus.INSPECTING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 반품만 폐기할 수 있습니다");
         }
@@ -73,13 +132,39 @@ public class ReturnOrder {
         if (latestInspection.getResult() != InspectionResult.DISPOSE) {
             throw new ApiException(ErrorCode.INVALID_STATE, "폐기 판정을 받은 반품만 폐기할 수 있습니다");
         }
-        int totalReturnQuantity = lines.stream()
-                .mapToInt(ReturnLine::getQuantity)
-                .sum();
-        if (disposalQuantity <= 0 || disposalQuantity > totalReturnQuantity) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "폐기 수량은 1 이상이고 반품 수량을 초과할 수 없습니다");
+    }
+
+    // 재입고 판정과 반품 상품 수량 확인
+    public void validateRestock(Long productId, int quantity) {
+        if (status != ReturnOrderStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 반품만 재입고할 수 있습니다");
         }
-        this.status = ReturnOrderStatus.DISPOSED;
+        ReturnInspection latestInspection = inspections.stream()
+                .max(Comparator.comparing(ReturnInspection::getInspectedAt))
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "반품 검수 후 재입고할 수 있습니다"));
+        if (latestInspection.getResult() != InspectionResult.RESTOCKABLE) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "재판매 가능 판정을 받은 반품만 재입고할 수 있습니다");
+        }
+        long returnedQuantity = lines.stream()
+                .filter(line -> line.getProductId().equals(productId))
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (productId == null || quantity <= 0 || quantity > returnedQuantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "반품 상품이 없거나 재입고 수량이 올바르지 않습니다");
+        }
+    }
+
+    public void completeRestock() {
+        if (status != ReturnOrderStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 반품만 재입고 완료할 수 있습니다");
+        }
+        ReturnInspection latestInspection = inspections.stream()
+                .max(Comparator.comparing(ReturnInspection::getInspectedAt))
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "반품 검수 후 재입고할 수 있습니다"));
+        if (latestInspection.getResult() != InspectionResult.RESTOCKABLE) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "재판매 가능 판정을 받은 반품만 재입고할 수 있습니다");
+        }
+        this.status = ReturnOrderStatus.RESTOCKED;
     }
 
     public static ReturnOrder create(OutboundOrder outboundOrder, String reason) {

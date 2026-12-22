@@ -90,6 +90,24 @@ public class QualityHold {
         inspection.getFailQuantity() , inspection.getReason() , inspection.getInspector());
     }
 
+    // 반품 상품을 격리 기록으로 생성
+    public static QualityHold fromReturn(
+            ReturnOrder returnOrder,
+            InventoryLot lot,
+            int quantity,
+            String reason,
+            User processor
+    ) {
+        return new QualityHold(
+                null,
+                returnOrder,
+                lot,
+                quantity,
+                reason,
+                processor
+        );
+    }
+
     public void returnToSupplier(int quantity) {
         if(this.sourceType != QualityHoldSourceType.INBOUND) {
             throw new ApiException(ErrorCode.INVALID_STATE , "불합격 상품만 반송 가능합니다");
