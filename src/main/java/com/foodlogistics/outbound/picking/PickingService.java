@@ -164,7 +164,7 @@ public class PickingService {
 
     // 묶음 소속 검사 없는 시작
     @Transactional
-    PickingRes.PickingTaskDto startTask(Long organizationId, Long userId, Long taskId) {
+    public PickingRes.PickingTaskDto startTask(Long organizationId, Long userId, Long taskId) {
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
@@ -192,8 +192,8 @@ public class PickingService {
 
     // 묶음 소속 검사 없는 완료
     @Transactional
-    PickingRes.PickingTaskDto completeTask(Long organizationId, Long userId,
-                                           Long taskId, PickingReq.CompleteDto completeDto) {
+    public PickingRes.PickingTaskDto completeTask(Long organizationId, Long userId,
+                                                  Long taskId, PickingReq.CompleteDto completeDto) {
         Map<Long, PickingReq.LineDto> inputs = new HashMap<>();
         for (PickingReq.LineDto lineDto : completeDto.lines()) {
             if (inputs.put(lineDto.pickingLineId(), lineDto) != null) {
