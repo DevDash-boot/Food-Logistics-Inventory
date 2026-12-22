@@ -163,4 +163,31 @@ class ShipmentRealStockRollbackTest {
         assertThatThrownBy(() -> lotTraceService.trace(Long.MAX_VALUE, lotId))
                 .isInstanceOf(ApiException.class);
     }
+
+    @Test
+    void 할당_뒤_만료된_LOT가_있으면_확정을_막고_재고와_이력을_바꾸지_않는다() {
+        // 앞쪽 재고의 LOT만 만료 처리
+        tx.executeWithoutResult(status -> {
+            Long lotId = em.find(InventoryBalance.class, firstBalanceId).getInventoryLot().getId();
+            em.createQuery("update InventoryLot l set l.expirationDate = :date where l.id = :id")
+                    .setParameter("date", LocalDate.now().minusDays(1))
+                    .setParameter("id", lotId)
+                    .executeUpdate();
+        });
+
+        assertThatThrownBy(() -> shipmentService.confirm(orgId, userId, orderId))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_STATE))
+                .hasMessageContaining("출고 기준에 미달한 LOT");
+
+        for (long balanceId : new long[]{firstBalanceId, secondBalanceId}) {
+            assertThat(balance(balanceId).getAllocatedQuantity()).isEqualTo(7);
+            assertThat(balance(balanceId).getAvailableQuantity()).isEqualTo(3);
+            assertThat(history(balanceId)).extracting(InventoryTransaction::getType)
+                    .containsExactly(InventoryTransactionType.ALLOCATION);
+        }
+        OutboundOrder order = outboundOrderRepository.findById(orderId).orElseThrow();
+        assertThat(order.getStatus()).isEqualTo(OutboundStatus.INSPECTING);
+        assertThat(order.getShippedAt()).isNull();
+    }
 }
