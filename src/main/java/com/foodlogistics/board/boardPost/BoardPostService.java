@@ -11,6 +11,7 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.common.audit.AuditLogEvent;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -21,6 +22,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Slf4j
@@ -28,11 +32,15 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class BoardPostService {
+    private static final int DEFAULT_STALE_DAYS = 3;  // 응답에서 오래 열림으로 표시하는 기본 일수
+
     private final BoardPostRepository boardPostRepository;
     private final OrganizationRepository organizationRepository;
     private final BoardCommentRepository boardCommentRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final UserRepository userRepository;
+    private final Clock outboundClock;
+    private final OutboundOrderRepository outboundOrderRepository;
 
     private User getWriter(Long writerId) {
         return userRepository.findById(writerId)
@@ -59,7 +67,8 @@ public class BoardPostService {
     public BoardPostRes.DetailDto createNotice(Long organizationId, Long writerId, BoardPostReq.CreateNoticeDto req) {
         Organization organization = organizationRepository.findById(organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "조직을 찾을 수 없습니다."));
-        BoardPost post = BoardPost.createNotice(organization, getWriter(writerId), req.title(), req.content(), req.pinned());
+        BoardPost post = BoardPost.createNotice(organization, getWriter(writerId), req.title(),
+                req.content(), req.pinned(), req.displayStartDate(), req.displayEndDate());
         return new BoardPostRes.DetailDto(boardPostRepository.save(post));
     }
 
@@ -70,13 +79,14 @@ public class BoardPostService {
                     Sort.by(Sort.Direction.DESC, "createdAt"));
         }
         Page<BoardPost> page = boardPostRepository.searchPage(organizationId, BoardPostType.NOTICE,
-                null, null, null, searchDto.keyword(), pageable);
+                null, null, null, searchDto.keyword(), null, pageable);
         return PageResponse.from(page.map(BoardPostRes.ListDto::new));
     }
 
-    // 공지사항 고정
+    // 공지사항 고정, 오늘이 노출 기간 안인 공지만
     public List<BoardPostRes.ListDto> findPinnedNotices(Long organizationId) {
-        return boardPostRepository.findPinned(organizationId, BoardPostType.NOTICE).stream()
+        LocalDate today = LocalDate.now(outboundClock);
+        return boardPostRepository.findPinned(organizationId, BoardPostType.NOTICE, today).stream()
                 .map(BoardPostRes.ListDto::new)
                 .toList();
     }
@@ -90,7 +100,7 @@ public class BoardPostService {
     @Transactional
     public BoardPostRes.DetailDto updateNotice(Long organizationId, Long id, BoardPostReq.UpdateNoticeDto req) {
         BoardPost post = getNotice(organizationId, id);
-        post.updateNotice(req.title(), req.content(), req.pinned());
+        post.updateNotice(req.title(), req.content(), req.pinned(), req.displayStartDate(), req.displayEndDate());
         boardPostRepository.flush();
         return new BoardPostRes.DetailDto(post);
     }
@@ -127,24 +137,54 @@ public class BoardPostService {
         }
     }
 
+    // 연결할 출고 요청이 같은 조직에 있는지 확인, 번호가 없으면 건너뜀
+    private void checkOutboundOrder(Long organizationId, Long outboundOrderId) {
+        if (outboundOrderId != null
+                && !outboundOrderRepository.existsByIdAndOrganizationId(outboundOrderId, organizationId)) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다.");
+        }
+    }
+
     // 인수인계 작성
     @Transactional
     public BoardPostRes.DetailDto createHandover(Long organizationId, Long writerId, BoardPostReq.CreateHandoverDto req) {
         Organization organization = organizationRepository.findById(organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "조직을 찾을 수 없습니다."));
-        BoardPost post = BoardPost.createHandover(organization, getWriter(writerId), req.category(), req.title(), req.content());
+        BoardPost post = BoardPost.createHandover(organization, getWriter(writerId), req.category(), req.title(),
+                req.content(), req.outboundOrderId());
+        checkOutboundOrder(organizationId, req.outboundOrderId());
         return new BoardPostRes.DetailDto(boardPostRepository.save(post));
     }
 
     // 인수인계 목록
-    public PageResponse<BoardPostRes.ListDto> searchHandovers(Long organizationId, BoardPostReq.HandoverSearchDto searchDto, Pageable pageable) {
+    public PageResponse<BoardPostRes.ListDto> searchHandovers(Long organizationId, Long userId,
+                                                              BoardPostReq.HandoverSearchDto searchDto, Pageable pageable) {
         if (pageable.getSort().isUnsorted()) {
             pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                     Sort.by(Sort.Direction.DESC, "createdAt"));
         }
+        // mine이 true면 요청의 writerId는 무시하고 로그인 사용자의 글만 조회
+        Long writerId = Boolean.TRUE.equals(searchDto.mine()) ? userId : searchDto.writerId();
+        // staleDays가 있으면 처리 전 글 중 그 일수 이상 지난 글만 조회
+        BoardPostStatus status = searchDto.status();
+        LocalDateTime createdBefore = null;
+        if (searchDto.staleDays() != null) {
+            if (searchDto.staleDays() < 0) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "staleDays는 0 이상이어야 합니다.");
+            }
+            status = BoardPostStatus.OPEN;
+            createdBefore = staleLine(searchDto.staleDays());
+        }
+        // 응답의 stale 표시 기준은 요청한 staleDays, 없으면 기본 일수
+        LocalDateTime staleLine = createdBefore != null ? createdBefore : staleLine(DEFAULT_STALE_DAYS);
         Page<BoardPost> page = boardPostRepository.searchPage(organizationId, BoardPostType.HANDOVER,
-                searchDto.category(), searchDto.status(), searchDto.writerId(), searchDto.keyword(), pageable);
-        return PageResponse.from(page.map(BoardPostRes.ListDto::new));
+                searchDto.category(), status, writerId, searchDto.keyword(), createdBefore, pageable);
+        return PageResponse.from(page.map(post -> new BoardPostRes.ListDto(post, staleLine)));
+    }
+
+    // 지금부터 days일 전 시각
+    private LocalDateTime staleLine(int days) {
+        return LocalDateTime.now(outboundClock).minusDays(days);
     }
 
     // 인수인계 상세
@@ -156,7 +196,7 @@ public class BoardPostService {
     private BoardPostRes.DetailDto toHandoverDetail(BoardPost post) {
         List<BoardCommentRes.ListDto> comments = boardCommentRepository.findComments(post.getId())
                 .stream().map(BoardCommentRes.ListDto::new).toList();
-        return new BoardPostRes.DetailDto(post, comments);
+        return new BoardPostRes.DetailDto(post, comments, staleLine(DEFAULT_STALE_DAYS));
     }
 
     // 인수인계 수정
@@ -164,7 +204,8 @@ public class BoardPostService {
     public BoardPostRes.DetailDto updateHandover(JwtPrincipal principal, Long id, BoardPostReq.UpdateHandoverDto req) {
         BoardPost post = getHandover(principal.organizationId(), id);
         checkWriterOrAdmin(post, principal);
-        post.updateHandover(req.category(), req.title(), req.content());
+        post.updateHandover(req.category(), req.title(), req.content(), req.outboundOrderId());
+        checkOutboundOrder(principal.organizationId(), req.outboundOrderId());
         boardPostRepository.flush();
         return toHandoverDetail(post);
     }

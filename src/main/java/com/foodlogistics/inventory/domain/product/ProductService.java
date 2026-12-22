@@ -76,12 +76,20 @@ public class ProductService {
     }
 
     public PageResponse<ProductResponse.ListProducts> getProduct(
-            Long organizationId, int page, ProductSort sortOption
+            Long organizationId,
+            int page,
+            ProductSort sortOption,
+            ProductCategoryGroup categoryGroup,
+            Long categoryId
     ) {
 
         findOrganizationById(organizationId);
 
         if (page < 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED);
+        }
+
+        if (categoryId != null && categoryId <= 0) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED);
         }
 
@@ -94,7 +102,7 @@ public class ProductService {
         Pageable pageable = PageRequest.of(page, 20, sort);
 
         Page<ProductResponse.ListProducts> products = productRepository
-                .findByOrganizationIdAndStatusNot(organizationId, InventoryStatus.DELETED, pageable)
+                .findProducts(organizationId, InventoryStatus.DELETED, categoryGroup, categoryId, pageable)
                 .map(ProductResponse.ListProducts::from);
 
         return PageResponse.from(products);

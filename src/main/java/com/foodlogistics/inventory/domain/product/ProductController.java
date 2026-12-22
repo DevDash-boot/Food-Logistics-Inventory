@@ -3,6 +3,7 @@ package com.foodlogistics.inventory.domain.product;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import com.foodlogistics.inventory.domain.product.dto.ProductRequest;
 import com.foodlogistics.inventory.domain.product.dto.ProductResponse;
 import jakarta.validation.Valid;
@@ -32,9 +33,11 @@ public class ProductController {
     public ResponseEntity<ApiResponse<PageResponse<ProductResponse.ListProducts>>> productList(
             @AuthenticationPrincipal JwtPrincipal principal,
             @RequestParam(name = "page", defaultValue = "0") int page,
-            @RequestParam(name = "sort", defaultValue = "ID") ProductSort sort 
+            @RequestParam(name = "sort", defaultValue = "ID") ProductSort sort,
+            @RequestParam(name = "categoryGroup", required = false) ProductCategoryGroup categoryGroup,
+            @RequestParam(name = "categoryId", required = false) Long categoryId
     ) {
-        PageResponse<ProductResponse.ListProducts> listProducts = productService.getProduct(principal.organizationId(), page, sort);
+        PageResponse<ProductResponse.ListProducts> listProducts = productService.getProduct(principal.organizationId(), page, sort, categoryGroup, categoryId);
 
         return ApiResponse.ok(listProducts);
     }
