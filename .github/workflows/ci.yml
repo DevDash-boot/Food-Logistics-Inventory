@@ -178,7 +178,7 @@ jobs:
   #   확인 시점: 12/23 배포 검증에서 일부러 실패하는 이미지를 올려 롤백이 되는지 한 번 확인한다 (EC2 켜진 시간에만)
   #   주의: 서버는 09:00~18:00에만 켠다, 중지(Stop)만 쓰고 종료(Terminate)는 하지 않는다
   deploy:
-    needs: [test, migration-mysql]  # 테스트와 MySQL 마이그레이션 검증이 통과해야 실행
+    needs: [test, migration-mysql, frontend]  # 테스트, MySQL 마이그레이션 검증, 프론트 검사가 모두 통과해야 실행
     # 저장소 변수 DEPLOY_ENABLED=true일 때만 배포 (EC2를 꺼 둘 때는 없거나 false)
     if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest  # 어디서 : Github가 빌려주는 리눅스 컴퓨터
