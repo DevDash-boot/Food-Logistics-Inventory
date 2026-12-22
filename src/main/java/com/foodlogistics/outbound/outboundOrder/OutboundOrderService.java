@@ -1,6 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
 import com.foodlogistics.common.audit.AuditLogRepository;
+import com.foodlogistics.outbound.outboundSetting.OutboundSettingService;
 import com.foodlogistics.outbound.picking.PickingTask;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.product.Product;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -51,6 +53,7 @@ public class OutboundOrderService {
     private final ProductRepository productRepository;
     private final PickingRepository pickingRepository;
     private final AuditLogRepository auditLogRepository;
+    private final OutboundSettingService outboundSettingService;
     private static final int SOON_DAYS = 3;   // 납기 임박 기준 일수
 
     // 출고 요청 등록
@@ -66,6 +69,7 @@ public class OutboundOrderService {
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
             order.addLine(findProduct(organizationId, lineDto.productId()), lineDto.requestedQuantity());
         }
+        order.markSameDayTarget(isSameDayTarget(organizationId));
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         OutboundOrder saved = outboundOrderRepository.save(order);
         eventPublisher.publishEvent(new AuditLogEvent(
@@ -322,6 +326,12 @@ public class OutboundOrderService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "조직을 찾을 수 없습니다."));
     }
 
+    // 마감 시각 이전 등록 여부
+    private boolean isSameDayTarget(Long organizationId) {
+        LocalTime cutoffTime = outboundSettingService.getCutoff(organizationId).cutoffTime();
+        return LocalTime.now(outboundClock).isBefore(cutoffTime);
+    }
+
     // 같은 조직의 출고 요청 조회
     private OutboundOrder findOrder(Long organizationId, Long id) {
         return outboundOrderRepository.findDetail(id, organizationId)
@@ -368,6 +378,7 @@ public class OutboundOrderService {
         for (OutboundLine line : source.getLines()) {
             order.addLine(findProduct(organizationId, line.getProductId()), line.getRequestedQuantity());
         }
+        order.markSameDayTarget(isSameDayTarget(organizationId));
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         OutboundOrder saved = outboundOrderRepository.save(order);
         eventPublisher.publishEvent(new AuditLogEvent(
@@ -380,4 +391,6 @@ public class OutboundOrderService {
         ));
         return new OutboundOrderRes.OrderDto(saved);
     }
+
+
 }

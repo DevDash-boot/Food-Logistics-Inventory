@@ -16,6 +16,7 @@ import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspectionRepository;
 import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +86,9 @@ class PickingFlowApiTest {
     PickingRepository pickingRepository;
 
     @Autowired
+    ShippingInspectionRepository shippingInspectionRepository;
+
+    @Autowired
     FakeAllocationStockPort stock;
 
     private Organization organization;
@@ -123,7 +127,9 @@ class PickingFlowApiTest {
                 .andExpect(jsonPath("$.data.content[0].outboundStatus").value("ALLOCATED"))
                 .andExpect(jsonPath("$.data.content[0].lines.length()").value(2))
                 .andExpect(jsonPath("$.data.content[0].lines[0].allocatedQuantity").value(6))
-                .andExpect(jsonPath("$.data.content[0].lines[1].allocatedQuantity").value(4));
+                .andExpect(jsonPath("$.data.content[0].lines[1].allocatedQuantity").value(4))
+                .andExpect(jsonPath("$.data.content[0].lines[0].expirationDate")
+                        .value(REQUESTED_AT.toLocalDate().plusDays(30).toString()));
     }
 
     @Test
@@ -232,6 +238,71 @@ class PickingFlowApiTest {
         inspect("PASSED", null).andExpect(status().isCreated());
     }
 
+    @Test
+    void 검수하면_검수_시각이_기록된다() throws Exception {
+        completedTask();
+        LocalDateTime before = LocalDateTime.now().minusMinutes(1);
+
+        inspect("FAILED", "수량 불일치").andExpect(status().isCreated());
+
+        LocalDateTime inspectedAt = shippingInspectionRepository
+                .findTopByOutboundOrderIdOrderByIdDesc(orderId).orElseThrow().getInspectedAt();
+        assertThat(inspectedAt).isNotNull().isAfter(before).isBefore(LocalDateTime.now().plusMinutes(1));
+    }
+
+    @Test
+    void 검수_불합격_사유는_공백을_지워_합산하고_건수순으로_나온다() throws Exception {
+        PickingTask task = completedTask();
+        inspect("FAILED", "수량 불일치").andExpect(status().isCreated());
+        start(task).andExpect(status().isOk());
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        inspect("FAILED", " 수량 불일치 ").andExpect(status().isCreated());
+        start(task).andExpect(status().isOk());
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        inspect("FAILED", "LOT 불일치").andExpect(status().isCreated());
+        start(task).andExpect(status().isOk());
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        inspect("PASSED", null).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].reason").value("수량 불일치"))
+                .andExpect(jsonPath("$.data[0].count").value(2))
+                .andExpect(jsonPath("$.data[1].reason").value("LOT 불일치"))
+                .andExpect(jsonPath("$.data[1].count").value(1));
+    }
+
+    @Test
+    void 검수_불합격_사유_통계는_기간_밖과_다른_조직을_제외한다() throws Exception {
+        completedTask();
+        inspect("FAILED", "수량 불일치").andExpect(status().isCreated());
+        String today = LocalDate.now().toString();
+
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons").param("from", today).param("to", today))
+                .andExpect(jsonPath("$.data.length()").value(1));
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons")
+                        .param("to", LocalDate.now().minusDays(1).toString()))
+                .andExpect(jsonPath("$.data.length()").value(0));
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons")
+                        .param("from", LocalDate.now().plusDays(1).toString()))
+                .andExpect(jsonPath("$.data.length()").value(0));
+        expectValidationFailed(mockMvc.perform(get("/api/shipping-inspections/fail-reasons")
+                .param("from", LocalDate.now().plusDays(1).toString()).param("to", today)));
+
+        login(organization.getId() + 1000, "ROLE_OUTBOUND_STAFF");
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons"))
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void 검수_불합격_사유_통계는_출고_담당자와_관리자만_볼_수_있다() throws Exception {
+        login(organization.getId(), "ROLE_INBOUND_STAFF");
+        expectForbidden(mockMvc.perform(get("/api/shipping-inspections/fail-reasons")));
+        login(organization.getId(), "ROLE_ORG_ADMIN");
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons")).andExpect(status().isOk());
+    }
+
     // ---------- 순서 위반 ----------
 
     @Test
@@ -297,6 +368,49 @@ class PickingFlowApiTest {
         expectValidationFailed(mockMvc.perform(post(ORDER + "/inspection", orderId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}")));
+    }
+
+    // ---------- 보류 ----------
+
+    @Test
+    void 불합격_보류면_해제하기_전까지_시작할_수_없다() throws Exception {
+        PickingTask task = completedTask();
+
+        hold("FAILED").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.outboundStatus").value("PICKING"));
+        mockMvc.perform(get("/api/picking-tasks").param("status", "ON_HOLD"))
+                .andExpect(jsonPath("$.data.content[0].pickingStatus").value("ON_HOLD"));
+        expectAllocationStatus("ALLOCATED");
+        expectInvalidState(start(task));
+        expectInvalidState(mockMvc.perform(post(ORDER + "/release", orderId)));
+
+        mockMvc.perform(post(TASK + "/resume", task.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pickingStatus").value("PENDING"));
+        start(task).andExpect(status().isOk());
+    }
+
+    @Test
+    void 합격에_보류를_선택하면_400이다() throws Exception {
+        completedTask();
+
+        expectValidationFailed(hold("PASSED"));
+        inspect("PASSED", null).andExpect(status().isCreated());
+    }
+
+    @Test
+    void 보류가_아닌_작업의_해제는_409이고_다른_역할은_403이다() throws Exception {
+        PickingTask task = allocateTwoLots();
+
+        expectInvalidState(mockMvc.perform(post(TASK + "/resume", task.getId())));
+        login(organization.getId(), "ROLE_INBOUND_STAFF");
+        mockMvc.perform(post(TASK + "/resume", task.getId())).andExpect(status().isForbidden());
+    }
+
+    private ResultActions hold(String result) throws Exception {
+        return mockMvc.perform(post(ORDER + "/inspection", orderId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"result\":\"" + result + "\",\"reason\":\"재고 확인\",\"hold\":true}"));
     }
 
     // ---------- 권한·조직 ----------

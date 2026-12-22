@@ -131,7 +131,7 @@ class ShipmentTransactionTest {
                 .toList();
         pickingService.complete(organization.getId(), userId, taskId, new PickingReq.CompleteDto(lines));
         inspectionService.inspect(organization.getId(), userId, orderId,
-                new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null));
+                new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null, null));
     }
 
     @AfterEach

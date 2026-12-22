@@ -57,6 +57,10 @@ public class OutboundOrder {
     @Column(length = 500)
     private String cancelMemo;
 
+
+    @Column(nullable = false)
+    private boolean sameDayTarget;  // 당일 피킹 대상 여부
+
     private OutboundOrder(Organization organization, Customer customer, LocalDateTime requestedDate) {
         this.organization = organization;
         this.customer = customer;
@@ -197,4 +201,9 @@ public class OutboundOrder {
             throw new ApiException(ErrorCode.INVALID_STATE, "할당 이후이거나 취소된 출고 요청은 수정할 수 없습니다.");
         }
     }
+
+    public void markSameDayTarget(boolean sameDayTarget) {
+        this.sameDayTarget = sameDayTarget;
+    }
+
 }

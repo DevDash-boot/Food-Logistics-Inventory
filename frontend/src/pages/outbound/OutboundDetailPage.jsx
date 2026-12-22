@@ -4,7 +4,7 @@ import * as api from '../../api/outbound.js'
 import DesignSwitcher from '../../components/DesignSwitcher.jsx'
 import { useDesign } from '../../components/useDesign.js'
 import { OUTBOUND_DESIGNS } from './designs.js'
-import { STATUS_LABELS, formatDateTime } from './status.js'
+import { CANCEL_REASON_LABELS, STATUS_LABELS, formatDateTime } from './status.js'
 import './outbound.css'
 import './outbound-views.css'
 import './outbound-detail-views.css'
@@ -38,6 +38,8 @@ function OutboundDetailPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reason, setReason] = useState('')
+  const [cancelReason, setCancelReason] = useState('CUSTOMER_REQUEST')
+  const [cancelMemo, setCancelMemo] = useState('')
   // 방금 확정한 결과. 확정 응답에만 LOT별 실출고 수량과 출고 시각이 있다.
   const [confirmed, setConfirmed] = useState(null)
   // 피킹 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
@@ -132,6 +134,12 @@ function OutboundDetailPage() {
             #{order.id} {order.customerName} <span className="ob-badge">{STATUS_LABELS[status]}</span>
           </h1>
           <p className="ob-muted">출고일 {formatDateTime(order.requestedDate)}</p>
+          {status === 'CANCELLED' && order.cancelReason && (
+            <p className="ob-muted">
+              취소 사유 {CANCEL_REASON_LABELS[order.cancelReason] ?? order.cancelReason}
+              {order.cancelMemo && ` · ${order.cancelMemo}`}
+            </p>
+          )}
         </div>
         <div className="ob-row">
           <Link to="/outbound" className="ob-btn">
@@ -206,14 +214,17 @@ function OutboundDetailPage() {
         </section>
       )}
 
-      {task && task.pickingStatus !== 'PENDING' && (
+      {task && (
         <section className="ob-section">
           <h2>피킹</h2>
           <div className="ob-table-wrap">
             <table className="ob-table ob-table-cards">
               <thead>
                 <tr>
+                  <th className="ob-num">순서</th>
+                  <th>위치</th>
                   <th>LOT</th>
+                  <th>유통기한</th>
                   <th className="ob-num">할당 수량</th>
                   <th>피킹 수량</th>
                   <th>부족 사유</th>
@@ -222,9 +233,12 @@ function OutboundDetailPage() {
               <tbody>
                 {task.lines.map((line) => (
                   <tr key={line.id}>
-                    <td data-label="LOT">LOT {line.inventoryLotId}</td>
+                    <td className="ob-num" data-label="순서">{line.pickSequence}</td>
+                    <td data-label="위치">{line.locationCode ?? '-'}</td>
+                    <td data-label="LOT">{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
+                    <td data-label="유통기한">{line.expirationDate ?? '-'}</td>
                     <td className="ob-num" data-label="할당 수량">{line.allocatedQuantity}</td>
-                    {status === 'PICKING' ? (
+                    {status === 'PICKING' && task.pickingStatus === 'IN_PROGRESS' ? (
                       <>
                         <td data-label="피킹 수량">
                           <input
@@ -269,7 +283,35 @@ function OutboundDetailPage() {
 
       {beforeAllocation && (
         <div className="ob-actions">
-          {button('요청 취소', () => run(() => api.cancelOrder(id), '이 출고 요청을 취소할까요?'), 'ob-btn-danger')}
+          <select
+            className="ob-input"
+            aria-label="취소 사유"
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+          >
+            {Object.entries(CANCEL_REASON_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <input
+            className="ob-input"
+            aria-label="취소 메모"
+            placeholder={cancelReason === 'OTHER' ? '취소 메모 (필수)' : '취소 메모 (선택)'}
+            maxLength={500}
+            value={cancelMemo}
+            onChange={(e) => setCancelMemo(e.target.value)}
+          />
+          {button(
+            '요청 취소',
+            () =>
+              run(
+                () => api.cancelOrder(id, cancelReason, cancelMemo.trim() || null),
+                '이 출고 요청을 취소할까요?',
+              ),
+            'ob-btn-danger',
+          )}
           {hasAllocated
             ? button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))
             : button('FEFO 할당', () => run(() => api.allocateOrder(id)), 'ob-btn-primary')}
@@ -285,9 +327,15 @@ function OutboundDetailPage() {
 
       {status === 'PICKING' && task && (
         <div className="ob-actions">
-          {task.pickingStatus === 'PENDING'
-            ? button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')
-            : button('피킹 완료', completePicking, 'ob-btn-primary')}
+          {task.pickingStatus === 'PENDING' &&
+            button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
+          {task.pickingStatus === 'IN_PROGRESS' && button('피킹 완료', completePicking, 'ob-btn-primary')}
+          {task.pickingStatus === 'ON_HOLD' && (
+            <>
+              <span className="ob-muted">검수 불합격으로 보류 중입니다.</span>
+              {button('보류 해제', () => run(() => api.resumePicking(task.id)), 'ob-btn-primary')}
+            </>
+          )}
         </div>
       )}
 
@@ -304,6 +352,7 @@ function OutboundDetailPage() {
                 onChange={(e) => setReason(e.target.value)}
               />
               {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
+              {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true)), 'ob-btn-danger')}
               {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
             </div>
           </section>

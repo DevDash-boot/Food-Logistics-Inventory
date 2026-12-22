@@ -41,7 +41,7 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                                                @Param("from") LocalDateTime from,
                                                @Param("toExclusive") LocalDateTime toExclusive);
 
-    // 목록 검색: 우선순위 높은 순, 납기 빠른 순, 작업 번호순으로 고정
+    // 목록 검색, 우선순위·당일 대상·납기·작업 번호순 고정
     @Query("""
             select pt from PickingTask pt
             where pt.outboundOrder.organization.id = :organizationId
@@ -51,6 +51,7 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
                          else 2 end asc,
+                     pt.outboundOrder.sameDayTarget desc,
                      pt.outboundOrder.requestedDate asc,
                      pt.id asc
             """)
@@ -142,4 +143,13 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
     long countCompleted(@Param("organizationId") Long organizationId,
                         @Param("from") LocalDateTime from,
                         @Param("toExclusive") LocalDateTime toExclusive);
+
+    // 묶음에 속한 작업 ID
+    @Query("""
+            select pt.id from PickingTask pt
+            where pt.wave.id = :waveId
+            and pt.outboundOrder.organization.id = :organizationId
+            order by pt.id
+            """)
+    List<Long> findIdsByWaveId(@Param("waveId") Long waveId, @Param("organizationId") Long organizationId);
 }

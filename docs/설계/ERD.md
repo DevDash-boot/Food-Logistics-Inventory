@@ -33,6 +33,7 @@ erDiagram
   Organization ||--o{ Warehouse : owns
   Organization ||--o{ InboundOrder : owns
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o| OutboundSetting : configures
   Organization ||--o{ Customer : owns
   Customer ||--o{ OutboundOrder : receives
   Organization ||--o{ ReturnOrder : owns
@@ -73,6 +74,7 @@ erDiagram
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o| PickingTask : creates
+  PickingWave |o--o{ PickingTask : groups
   PickingTask ||--|{ PickingLine : includes
   Allocation ||--o{ PickingLine : fulfills
   OutboundOrder ||--o{ ShippingInspection : inspected
@@ -347,6 +349,7 @@ erDiagram
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
+    boolean same_day_target "당일 대상 여부 (#9)"
   }
   Customer {
     bigint id PK
@@ -376,7 +379,17 @@ erDiagram
     bigint id PK
     bigint outbound_order_id FK
     bigint assignee_id FK
+    bigint picking_wave_id FK "묶음이 없으면 NULL"
     string status
+  }
+  PickingWave {
+    bigint id PK
+    bigint organization_id FK
+    bigint assignee_id FK
+    string status
+    datetime created_at
+    datetime started_at
+    datetime completed_at
   }
   PickingLine {
     bigint id PK
@@ -385,11 +398,19 @@ erDiagram
     int quantity
     string short_reason
   }
+  OutboundSetting {
+    bigint id PK
+    bigint organization_id FK "unique"
+    time cutoff_time "당일 출고 마감 시각 (#9)"
+    datetime updated_at
+    bigint updated_by
+  }
   ShippingInspection {
     bigint id PK
     bigint outbound_order_id FK
     string result
     string reason
+    datetime inspected_at "nullable, 컬럼 추가 전 이력은 null"
   }
   ReturnOrder {
     bigint id PK
@@ -450,7 +471,7 @@ erDiagram
 | 계정·감사 | A·D | `account`, `common` | Organization, User, Role, UserRole, RefreshToken, AuditLog |
 | 입고 | A | `inbound` | InboundOrder, InboundLine, ReceivingInspection, PutawayTask, PutawayLine. 거래처는 `inventory.domain.supplier.Supplier` 참조 |
 | 재고·창고 | B | `inventory` | Product, Warehouse, StorageLocation, InventoryLot, InventoryBalance, InventoryTransaction, InventoryMovement, Stocktake, StocktakeLine, InventoryAdjustment |
-| 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingLine, ShippingInspection |
+| 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingWave, PickingLine, ShippingInspection, OutboundSetting |
 | 반품·품질 | D | `returnquality` | ReturnOrder, ReturnLine, ReturnInspection, QualityHold, ReturnToSupplier, DisposalRecord |
 | 구독·결제 | D | `subscription` | SubscriptionPlan, Subscription, BillingKey, Payment, PaymentWebhookEvent |
 | 게시판 | C | `board` | BoardPost, BoardComment |
@@ -799,6 +820,7 @@ erDiagram
 ```mermaid
 erDiagram
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o| OutboundSetting : configures
   Organization ||--o{ Customer : owns
   Customer ||--o{ OutboundOrder : receives
   OutboundOrder ||--|{ OutboundLine : includes
@@ -808,6 +830,7 @@ erDiagram
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o| PickingTask : creates
+  PickingWave |o--o{ PickingTask : groups
   PickingTask ||--|{ PickingLine : includes
   Allocation ||--o{ PickingLine : fulfills
   OutboundOrder ||--o{ ShippingInspection : inspected
@@ -832,6 +855,7 @@ erDiagram
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
+    boolean same_day_target "당일 대상 여부 (#9)"
   }
   Customer {
     bigint id PK
@@ -861,7 +885,17 @@ erDiagram
     bigint id PK
     bigint outbound_order_id FK
     bigint assignee_id FK
+    bigint picking_wave_id FK "묶음이 없으면 NULL"
     string status
+  }
+  PickingWave {
+    bigint id PK
+    bigint organization_id FK
+    bigint assignee_id FK
+    string status
+    datetime created_at
+    datetime started_at
+    datetime completed_at
   }
   PickingLine {
     bigint id PK
@@ -869,6 +903,13 @@ erDiagram
     bigint allocation_id FK
     int quantity
     string short_reason
+  }
+  OutboundSetting {
+    bigint id PK
+    bigint organization_id FK "unique"
+    time cutoff_time "당일 출고 마감 시각 (#9)"
+    datetime updated_at
+    bigint updated_by
   }
   ShippingInspection {
     bigint id PK
@@ -1098,7 +1139,7 @@ erDiagram
 | OutboundOrder, OutboundLine | 구현됨(상품은 `Product` 연관관계) | #8 |
 | Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
-| PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |
+| PickingTask, PickingWave, PickingLine, ShippingInspection, OutboundSetting | 구현됨 | #9 |
 | 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(실제 재고 차감과 `SHIPMENT`·`RELEASE` 거래 이력) | #10 |
 | 취소 사유(`OutboundOrder.cancel_reason`, `cancel_memo`) | 구현됨(`V20261221_5`). 사유 enum `CUSTOMER_REQUEST`·`DUPLICATE_ORDER`·`WRONG_ENTRY`·`OUT_OF_STOCK`·`OTHER`, 사유 없이 취소하면 둘 다 NULL | #8 |
 | BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함). 12/21 추가: `board_comment_tb.updated_at`, `board_post_tb.outbound_order_id`(출고 요청 번호, 외래키 없이 번호만 보관), `display_start_date`·`display_end_date`(공지 노출 기간) | #124 |
@@ -1120,7 +1161,8 @@ erDiagram
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
 - `Allocation`: `ALLOCATED`, `PICKED`, `SHIPPED`, `RELEASED`
-- `PickingTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`
+- `PickingTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`. `ON_HOLD`는 검수 불합격 보류이며 해제하면 `PENDING`이다
+- `PickingWave`: `PENDING`, `IN_PROGRESS`, `COMPLETED`. 작업 2건 이상을 묶고, 대기 중에 1건 이하로 남으면 묶음을 지운다
 - `ShippingInspection.result`: `PASSED`, `FAILED`(`reason` 필수)
 - 출고 확정은 최신 `ShippingInspection.result`가 `PASSED`일 때만 가능하다. `OutboundOrder`는 `INSPECTING` → `SHIPPED`, `Allocation`은 `PICKED` → `SHIPPED`가 되고 `OutboundOrder.shipped_at`에 확정 시각을 남긴다(확정 전에는 비어 있음). `Allocation.quantity`는 할당 수량 그대로 두며 실출고 수량은 `PickingLine.quantity`다.
 - 검수 중인 요청에 출고 기준 미달 LOT가 있어 할당을 해제하면 `OutboundOrder`는 `INSPECTING` → `REQUESTED`, `Allocation`은 `PICKED` → `RELEASED`가 되고 `PickingTask`·`PickingLine`은 삭제한다. 최신 검수가 `PASSED`면 `FAILED`(`출고 기준 미달로 할당 해제`) 이력을 추가해 이전 합격을 무효로 한다.

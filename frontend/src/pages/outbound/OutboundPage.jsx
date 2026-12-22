@@ -4,6 +4,7 @@ import { fetchOrders, fetchSummary } from '../../api/outbound.js'
 import DesignSwitcher from '../../components/DesignSwitcher.jsx'
 import { useDesign } from '../../components/useDesign.js'
 import OutboundViews from './OutboundViews.jsx'
+import PickingTaskBoard from './PickingTaskBoard.jsx'
 import { OUTBOUND_DESIGNS } from './designs.js'
 import { STATUS_LABELS } from './status.js'
 import './outbound.css'
@@ -48,6 +49,8 @@ function OutboundPage({ stage }) {
   const [result, setResult] = useState(null)
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
+  // 피킹 작업이 바뀌면 올려서 목록과 건수를 다시 읽는다.
+  const [reloadKey, setReloadKey] = useState(0)
   // 달력은 min/max로 막히지만 직접 입력하면 뒤집힐 수 있다.
   const invalidRange = Boolean(from && to && from > to)
 
@@ -66,13 +69,13 @@ function OutboundPage({ stage }) {
     return () => {
       ignore = true
     }
-  }, [status, from, to, page, invalidRange])
+  }, [status, from, to, page, invalidRange, reloadKey])
 
   useEffect(() => {
     fetchSummary()
       .then(setSummary)
       .catch((e) => setError(e.message))
-  }, [])
+  }, [reloadKey])
 
   const change = (setter) => (value) => {
     setter(value)
@@ -92,7 +95,19 @@ function OutboundPage({ stage }) {
             + 출고 요청
           </Link>
         )}
+        {stage === 'picking' && (
+          <Link to="/outbound/picking/manage" className="ob-btn">
+            피킹 관리
+          </Link>
+        )}
       </div>
+
+      {stage === 'picking' && (
+        <>
+          <PickingTaskBoard onChanged={() => setReloadKey((key) => key + 1)} />
+          <h2>피킹 대상 출고 요청</h2>
+        </>
+      )}
 
       {summary && (
         <div className="ob-chips" role="group" aria-label="상태">

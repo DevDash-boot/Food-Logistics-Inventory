@@ -1,0 +1,58 @@
+/* 피킹 작업 목록·관리 화면 */
+.pk-board {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.pk-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.pk-task-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pk-priority-HIGH {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.pk-qty {
+  width: 5rem;
+}
+
+.pk-manage {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.pk-manage h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+}
+
+.pk-assignee {
+  width: 6rem;
+}
+
+.pk-select {
+  margin-right: var(--space-2);
+}
+
+.pk-wave-tasks {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.pk-wave-tasks li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

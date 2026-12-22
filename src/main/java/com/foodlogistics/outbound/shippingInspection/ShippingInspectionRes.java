@@ -13,4 +13,11 @@ public class ShippingInspectionRes {
                     shippingInspection.getOutboundOrder().getStatus());
         }
     }
+
+    // 검수 불합격 사유별 통계 응답
+    public record FailReasonDto(String reason, long count) {
+        public FailReasonDto(ShippingInspectionRepository.FailReasonRow row) {
+            this(row.reason(), row.count());
+        }
+    }
 }

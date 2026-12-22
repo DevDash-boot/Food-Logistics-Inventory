@@ -109,4 +109,13 @@ public class PickingController {
                 id, reassignDto.assigneeId());
         return ApiResponse.ok(res);
     }
+
+    // 보류 해제
+    @PostMapping("/api/picking-tasks/{id}/resume")
+    public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> resume(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        PickingRes.PickingTaskDto res = pickingService.resume(principal.organizationId(), principal.userId(), id);
+        return ApiResponse.ok(res);
+    }
 }

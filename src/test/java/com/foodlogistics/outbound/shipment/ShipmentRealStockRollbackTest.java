@@ -103,7 +103,7 @@ class ShipmentRealStockRollbackTest {
                 .toList();
         pickingService.complete(orgId, userId, taskId, new PickingReq.CompleteDto(lines));
         inspectionService.inspect(orgId, userId, orderId,
-                new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null));
+                new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null, null));
     }
 
     private <T> T save(T entity) {
