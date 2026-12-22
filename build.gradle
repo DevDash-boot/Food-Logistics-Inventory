@@ -74,5 +74,6 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    maxHeapSize = '1g'
     systemProperty 'jwt.secret', 'local-gradle-test-placeholder'
 }
