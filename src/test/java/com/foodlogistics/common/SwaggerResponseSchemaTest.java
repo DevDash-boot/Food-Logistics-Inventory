@@ -1,5 +1,33 @@
 package com.foodlogistics.common;
 
+import com.foodlogistics.account.user.RoleCode;
+import com.foodlogistics.account.user.RoleRepository;
+import com.foodlogistics.account.user.UserRole;
+import com.foodlogistics.account.user.UserRoleRepository;
+import com.foodlogistics.assistant.AssistantRes;
+import com.foodlogistics.assistant.AssistantResponseType;
+import com.foodlogistics.assistant.AssistantService;
+import com.foodlogistics.common.audit.AuditLog;
+import com.foodlogistics.common.audit.AuditLogRepository;
+import com.foodlogistics.inventory.domain.InventoryStatus;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransaction;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
+import com.foodlogistics.subscription.billing.PaymentWebhookService;
+import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
+import com.foodlogistics.subscription.portone.PortOneWebhookVerifier;
+import jakarta.persistence.EntityManager;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -29,6 +57,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
@@ -46,13 +75,16 @@ import java.util.List;
 import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Swagger 응답 스키마의 필드가 실제 응답 JSON의 필드와 같은지 확인한다. (#14 14-1 ③)
-// 출고 흐름(등록 조회 → 할당 → 피킹 → 검수 → 확정)의 C 파트 API 응답을 호출해 중첩 객체와 목록 항목까지 비교한다.
+// 전 파트의 API를 업무 흐름 순서로 호출해 중첩 객체와 목록 첫 항목까지 비교한다.
+// Swagger에 있는 /api 는 모두 호출하거나 NOT_COMPARED에 사유를 적어야 한다.
 // /v3/api-docs는 local 프로필에서만 열리므로 local 프로필로 띄운다.
-// 다른 파트 API는 같은 방식으로 CASE 호출을 추가해 넓힌다.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("local")
@@ -62,7 +94,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.flyway.enabled=false",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "JWT_SECRET=0123456789012345678901234567890123456789012345678901234567890123",
+        "wms.assistant.enabled=true"
 })
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
@@ -72,7 +106,31 @@ class SwaggerResponseSchemaTest {
 
     // 스키마에는 있지만 값이 null이면 응답에서 빠지는 필드(NON_NULL), 키는 "위치 필드"
     private static final java.util.Set<String> OMITTED_WHEN_NULL = java.util.Set.of(
-            "GET /api/outbound-orders.data.content[].lines[] availableQuantity"
+            // 가용 수량은 출고 요청 상세와 목록의 일부 상태에서만 채운다
+            "GET /api/outbound-orders.data.content[].lines[] availableQuantity",
+            "POST /api/outbound-orders.data.lines[] availableQuantity",
+            "PATCH /api/outbound-orders/{id}/lines/{lineId}.data.lines[] availableQuantity",
+            "PATCH /api/outbound-orders/{id}/priority.data.lines[] availableQuantity",
+            "POST /api/outbound-orders/{id}/cancel.data.lines[] availableQuantity",
+            // 반품 검수 전에는 검수 결과가 없다
+            "POST /api/returns.data inspection",
+            "GET /api/returns.data.content[] inspection",
+            "GET /api/returns/{id}.data inspection"
+    );
+
+    // 대조하지 않는 API와 사유
+    private static final java.util.Map<String, String> NOT_COMPARED = java.util.Map.of(
+            "POST /api/assistant/index/reload", "문서 검색(Ollama)을 켠 환경에서만 성공한다"
+    );
+
+    // 비어 있어도 되는 목록
+    private static final java.util.Set<String> EMPTY_ALLOWED = java.util.Set.of(
+            "GET /api/assistant/sources.data",
+            // 댓글이 달리기 전의 게시글
+            "POST /api/notices.data.comments",
+            "GET /api/notices/{id}.data.comments",
+            "PATCH /api/notices/{id}.data.comments",
+            "POST /api/handovers.data.comments"
     );
 
     // 호출한 API 한 건: 메서드, 명세 경로, 상태, 실제 응답
@@ -81,6 +139,16 @@ class SwaggerResponseSchemaTest {
 
     @MockitoBean
     private SubscriptionAccessService subscriptionAccessService;
+
+    // 외부 연동(포트원, AI)은 가짜로 바꾼다
+    @MockitoBean
+    private PortOnePaymentGateway portOnePaymentGateway;
+    @MockitoBean
+    private PortOneWebhookVerifier portOneWebhookVerifier;
+    @MockitoBean
+    private PaymentWebhookService paymentWebhookService;
+    @MockitoBean
+    private AssistantService assistantService;
 
     @Autowired
     MockMvc mockMvc;
@@ -100,63 +168,91 @@ class SwaggerResponseSchemaTest {
     PickingRepository pickingRepository;
     @Autowired
     FakeAllocationStockPort allocationStock;
+    @Autowired
+    InventoryLotRepository inventoryLotRepository;
+    @Autowired
+    InventoryBalanceRepository inventoryBalanceRepository;
+    @Autowired
+    InventoryTransactionRepository inventoryTransactionRepository;
+    @Autowired
+    StorageLocalRepository storageLocationRepository;
+    @Autowired
+    AuditLogRepository auditLogRepository;
+    @Autowired
+    UserRoleRepository userRoleRepository;
+    @Autowired
+    RoleRepository roleRepository;
+    @Autowired
+    EntityManager entityManager;
 
+    private final List<Call> calls = new ArrayList<>();
+    private Organization organization;
     private Product product;
+    private Customer customer;
+    private Long userId;
     private Long orderId;
+    private Long lotId;
 
     @BeforeEach
     void setUp() {
         allocationStock.reset();
-        Organization organization = organizationRepository.save(
+        organization = organizationRepository.save(
                 new Organization(null, OrganizationStatus.ACTIVE, "스키마 대조 조직"));
         product = productRepository.save(Product.builder()
-                .organization(organization).sku("SKU-SCHEMA").name("스키마 상품").storageType(StorageType.CHILLED).build());
-        Customer customer = customerRepository.save(Customer.create(organization, "C-SCHEMA", "스키마 출고처", null));
+                .organization(organization).sku("SKU-SCHEMA").name("스키마 상품").storageType(StorageType.CHILLED).status(InventoryStatus.ACTIVE).build());
+        customer = customerRepository.save(Customer.create(organization, "C-SCHEMA", "스키마 출고처", null));
         OutboundOrder order = OutboundOrder.create(organization, customer, LocalDateTime.now().plusDays(7));
         order.addLine(product, 10);
         orderId = outboundOrderRepository.save(order).getId();
-        Long userId = userRepository.save(User.builder()
+        userId = userRepository.save(User.builder()
                 .loginId("schema-" + organization.getId())
                 .encodedPassword("test-hash")
                 .name("스키마 대조 테스트")
                 .organization(organization)
                 .build()).getId();
+        userRoleRepository.save(new UserRole(userRepository.findById(userId).orElseThrow(),
+                roleRepository.findByRoleCode(RoleCode.ORG_ADMIN)));
 
         JwtPrincipal principal = new JwtPrincipal(userId, organization.getId(), "schema-tester",
-                List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
+                Arrays.stream(RoleCode.values())
+                        .<GrantedAuthority>map(role -> new SimpleGrantedAuthority("ROLE_" + role.name()))
+                        .toList());
         TestSecurityContextHolder.setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
     }
 
     @Test
-    void 출고_흐름_API_응답의_필드가_Swagger_스키마와_같다() throws Exception {
-        allocationStock.addLot(1, 1, product.getId(), LocalDate.now().plusDays(100), 6);
-        allocationStock.addLot(2, 2, product.getId(), LocalDate.now().plusDays(200), 4);
-
-        List<Call> calls = new ArrayList<>();
-        calls.add(call(HttpMethod.GET, "/api/outbound-orders/{id}", 200, null, orderId));
-        calls.add(call(HttpMethod.GET, "/api/outbound-orders", 200, null));
-        calls.add(call(HttpMethod.GET, "/api/outbound-orders/summary", 200, null));
-        calls.add(call(HttpMethod.GET, "/api/outbound-orders/{id}/stock-check", 200, null, orderId));
-        calls.add(call(HttpMethod.GET, "/api/customers", 200, null));
-        calls.add(call(HttpMethod.POST, "/api/outbound-orders/{id}/allocate", 200, null, orderId));
-        calls.add(call(HttpMethod.GET, "/api/outbound-orders/{id}/allocations", 200, null, orderId));
-        calls.add(call(HttpMethod.GET, "/api/picking-tasks", 200, null));
-
-        PickingTask task = pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
-        List<PickingLine> lines = new ArrayList<>(task.getLines());
-        calls.add(call(HttpMethod.POST, "/api/picking-tasks/{id}/start", 200, null, task.getId()));
-        calls.add(call(HttpMethod.POST, "/api/picking-tasks/{id}/complete", 200,
-                "{\"lines\":[" + lineJson(lines.get(0), 6) + "," + lineJson(lines.get(1), 4) + "]}", task.getId()));
-        calls.add(call(HttpMethod.POST, "/api/outbound-orders/{id}/inspection", 201,
-                "{\"result\":\"PASSED\",\"reason\":null}", orderId));
-        calls.add(call(HttpMethod.POST, "/api/outbound-orders/{id}/confirm", 200, null, orderId));
+    void 전체_API_응답의_필드가_Swagger_스키마와_같다() throws Exception {
+        outboundFlow();
+        outboundExceptionFlow();
+        returnFlow();
+        inboundFlow();
+        masterDataFlow();
+        inventoryFlow();
+        boardFlow();
+        accountFlow();
+        subscriptionFlow();
+        etcFlow();
 
         JsonNode docs = objectMapper.readTree(
                 mockMvc.perform(request(HttpMethod.GET, "/v3/api-docs")).andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString());
 
         TreeSet<String> differences = new TreeSet<>();
+        TreeSet<String> notCalled = new TreeSet<>();
+        java.util.Set<String> called = calls.stream()
+                .map(call -> call.method() + " " + call.specPath())
+                .collect(Collectors.toSet());
+        JsonNode paths = docs.path("paths");
+        for (String path : names(paths)) {
+            for (String method : names(paths.path(path))) {
+                String key = method.toUpperCase() + " " + path;
+                if (path.startsWith("/api/") && !called.contains(key) && !NOT_COMPARED.containsKey(key)) {
+                    notCalled.add(key);
+                }
+            }
+        }
+
         for (Call call : calls) {
             // 201은 ResponseEntity 상태가 동적이라 Swagger에 200으로만 나올 수 있어 2xx 첫 응답으로 대신한다
             JsonNode responses = docs.path("paths").path(call.specPath())
@@ -164,6 +260,10 @@ class SwaggerResponseSchemaTest {
             JsonNode content = responses.path(String.valueOf(call.status())).path("content");
             if (content.isMissingNode()) {
                 content = responses.path("200").path("content");
+            }
+            // 204처럼 본문이 없는 응답은 비교할 필드가 없다
+            if (call.body().isMissingNode()) {
+                continue;
             }
             if (content.isMissingNode()) {
                 differences.add(call.method() + " " + call.specPath() + " Swagger에 " + call.status() + " 응답이 없다");
@@ -173,23 +273,328 @@ class SwaggerResponseSchemaTest {
             compare(docs, schema, call.body(), call.method() + " " + call.specPath(), differences);
         }
 
+        assertThat(notCalled).as("대조하지 않은 API").isEmpty();
         assertThat(differences).as("실제 응답과 Swagger 스키마의 필드가 다른 곳").isEmpty();
+    }
+
+    // ---------- 업무 흐름 ----------
+
+    // 등록 조회 → 할당 → 피킹 → 검수 → 확정, 이후 LOT 추적과 리콜
+    private void outboundFlow() throws Exception {
+        InventoryLot lot = saveLot("LOT-SCHEMA-OUT", LocalDate.now().plusDays(100));
+        lotId = lot.getId();
+        InventoryLot lot2 = saveLot("LOT-SCHEMA-OUT2", LocalDate.now().plusDays(200));
+        allocationStock.addLot(1, lotId, product.getId(), lot.getExpirationDate(), 6);
+        allocationStock.addLot(2, lot2.getId(), product.getId(), lot2.getExpirationDate(), 4);
+
+        get("/api/outbound-orders/{id}", orderId);
+        get("/api/outbound-orders");
+        get("/api/outbound-orders/summary");
+        get("/api/outbound-orders/{id}/stock-check", orderId);
+        post("/api/customers", 201, "{\"code\":\"C-NEW\",\"name\":\"새 출고처\",\"address\":\"서울\"}");
+        get("/api/customers");
+        post("/api/outbound-orders/{id}/allocate", 200, null, orderId);
+        get("/api/outbound-orders/{id}/allocations", orderId);
+        get("/api/picking-tasks");
+
+        PickingTask task = pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
+        List<PickingLine> lines = new ArrayList<>(task.getLines());
+        String completeBody = "{\"lines\":[" + lineJson(lines.get(0), 6, null) + "," + lineJson(lines.get(1), 4, null) + "]}";
+        Long taskId = task.getId();
+        post("/api/picking-tasks/{id}/start", 200, null, taskId);
+        post("/api/picking-tasks/{id}/complete", 200, completeBody, taskId);
+        post("/api/outbound-orders/{id}/inspection", 201, "{\"result\":\"PASSED\",\"reason\":null}", orderId);
+        post("/api/outbound-orders/{id}/confirm", 200, null, orderId);
+
+        getAt("/api/outbound-orders/lot-trace?lotId={lotId}", "/api/outbound-orders/lot-trace", lotId);
+        long recallId = post("/api/lot-recalls", 201, "{\"lotId\":" + lotId + ",\"reason\":\"세균 검출\"}")
+                .path("data").path("recall").path("id").asLong();
+        get("/api/lot-recalls");
+        post("/api/lot-recalls/{id}/release", 200, null, recallId);
+    }
+
+    // 수량·우선순위 변경, 할당 해제, 취소, 담당자 변경, 부족 피킹, 피킹 통계
+    private void outboundExceptionFlow() throws Exception {
+        allocationStock.reset();
+        allocationStock.addLot(3, lotId, product.getId(), LocalDate.now().plusDays(100), 100);
+
+        JsonNode created = newOrder(5);
+        long changed = created.path("id").asLong();
+        long lineId = created.path("lines").get(0).path("id").asLong();
+        patch("/api/outbound-orders/{id}/lines/{lineId}", "{\"requestedQuantity\":3}", changed, lineId);
+        patch("/api/outbound-orders/{id}/priority", "{\"priority\":\"HIGH\"}", changed);
+        post("/api/outbound-orders/{id}/allocate", 200, null, changed);
+        post("/api/outbound-orders/{id}/release", 200, null, changed);
+        post("/api/outbound-orders/{id}/cancel", 200, null, changed);
+
+        // 진행 중인 작업 (방치 작업 조회, 담당자 변경)
+        PickingTask stalled = startedTask(2);
+        ReflectionTestUtils.setField(stalled, "startedAt", LocalDateTime.now().minusHours(5));
+        pickingRepository.saveAndFlush(stalled);
+        getAt("/api/picking-tasks/stalled?minutes=30", "/api/picking-tasks/stalled");
+        Long otherId = userRepository.save(User.builder()
+                .loginId("schema-other-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("다른 작업자")
+                .organization(organizationRepository.findById(organization.getId()).orElseThrow())
+                .build()).getId();
+        patch("/api/picking-tasks/{id}/assignee", "{\"assigneeId\":" + otherId + "}", stalled.getId());
+
+        // 부족 사유가 있는 완료, 평균보다 훨씬 오래 걸린 작업
+        PickingTask slow = startedTask(2);
+        Long slowId = slow.getId();
+        post("/api/picking-tasks/{id}/complete", 200,
+                "{\"lines\":[" + lineJson(slow.getLines().iterator().next(), 1, "파손") + "]}", slowId);
+        PickingTask completed = pickingRepository.findById(slowId).orElseThrow();
+        ReflectionTestUtils.setField(completed, "startedAt", LocalDateTime.now().minusHours(10));
+        pickingRepository.saveAndFlush(completed);
+
+        String range = "?from=" + LocalDate.now().minusDays(1) + "&to=" + LocalDate.now().plusDays(1);
+        getAt("/api/picking-tasks/productivity" + range, "/api/picking-tasks/productivity");
+        getAt("/api/picking-tasks/productivity/daily" + range, "/api/picking-tasks/productivity/daily");
+        getAt("/api/picking-tasks/slow" + range + "&factor=1.1", "/api/picking-tasks/slow");
+        getAt("/api/picking-tasks/short-reasons" + range, "/api/picking-tasks/short-reasons");
+    }
+
+    // 출고 완료 건의 반품 접수 → 검수
+    private void returnFlow() throws Exception {
+        long returnId = post("/api/returns", 201, "{\"outboundOrderId\":" + orderId
+                + ",\"reason\":\"파손\",\"lines\":[{\"productId\":" + product.getId() + ",\"quantity\":1}]}")
+                .path("data").path("id").asLong();
+        get("/api/returns");
+        get("/api/returns/{id}", returnId);
+        post("/api/returns/{id}/inspection", 201, "{\"result\":\"QUARANTINE\",\"note\":\"외관 확인\"}", returnId);
+        get("/api/returns/{id}", returnId);
+    }
+
+    // 입고 등록 → 수정 → 검수(일부 불합격) → 확정 → 격리분 반송
+    private void inboundFlow() throws Exception {
+        long supplierId = dataId(post("/api/suppliers", 201, "{\"code\":\"SUP-IN\",\"name\":\"입고 거래처\"}"));
+        String orderBody = "{\"supplierId\":" + supplierId + ",\"expectedDate\":\"" + LocalDate.now().plusDays(1)
+                + "\",\"inboundLines\":[{\"expectedQuantity\":10,\"productId\":" + product.getId() + "}]}";
+        long inboundId = post("/api/inbound-orders", 201, orderBody).path("data").path("inboundOrderId").asLong();
+        patch("/api/inbound-orders/{id}", "{\"expectedDate\":\"" + LocalDate.now().plusDays(2) + "\"}", inboundId);
+        get("/api/inbound-orders");
+        long inboundLineId = get("/api/inbound-orders/{id}", inboundId)
+                .path("data").path("lineDetailRes").get(0).path("inboundLineId").asLong();
+        post("/api/inbound-orders/{id}/inspection", 200, "{\"inspectionLines\":[{\"inboundLineId\":" + inboundLineId
+                + ",\"lots\":[{\"receivedQuantity\":10,\"manufactureDate\":\"" + LocalDate.now().minusDays(1) + "T00:00:00"
+                + "\",\"expirationDate\":\"" + LocalDate.now().plusDays(30) + "T00:00:00"
+                + "\",\"reason\":\"포장 파손\",\"temperature\":5,\"passQuantity\":8,\"failQuantity\":2}]}]}", inboundId);
+        post("/api/inbound-orders/{id}/confirm", 200, null, inboundId);
+        get("/api/inbound-orders/{id}", inboundId);
+        long holdId = get("/api/inbound-orders/quality-holds")
+                .path("data").path("content").get(0).path("qualityHoldId").asLong();
+        post("/api/inbound-orders/{id}/return-to-supplier", 200, "{\"qualityHoldId\":" + holdId
+                + ",\"returnQuantity\":1,\"reason\":\"불량\",\"remainingQuantity\":2}", inboundId);
+        get("/api/inbound-orders/return-to-supplier");
+
+        long cancelId = post("/api/inbound-orders", 201, orderBody).path("data").path("inboundOrderId").asLong();
+        post("/api/inbound-orders/{id}/cancel", 200, null, cancelId);
+    }
+
+    // 카테고리·상품·거래처·창고·보관 위치의 등록, 조회, 수정, 삭제
+    private void masterDataFlow() throws Exception {
+        long categoryId = dataId(post("/api/product-categories", 201, "{\"categoryGroup\":\"DAIRY\",\"name\":\"치즈\"}"));
+        getAt("/api/product-categories?categoryGroup=DAIRY", "/api/product-categories");
+        patch("/api/product-categories/{id}", "{\"name\":\"버터\"}", categoryId);
+        delete("/api/product-categories/{id}", categoryId);
+
+        long productId = dataId(post("/api/products", 201,
+                "{\"sku\":\"SKU-NEW\",\"name\":\"새 상품\",\"storageType\":\"CHILLED\"}"));
+        get("/api/products");
+        get("/api/products/{id}", productId);
+        patch("/api/products/{id}", "{\"name\":\"바꾼 상품\"}", productId);
+        delete("/api/products/{id}", productId);
+
+        long supplierId = dataId(post("/api/suppliers", 201, "{\"code\":\"SUP-DEL\",\"name\":\"삭제 거래처\"}"));
+        get("/api/suppliers");
+        patch("/api/suppliers/{id}", "{\"name\":\"바꾼 거래처\"}", supplierId);
+        delete("/api/suppliers/{id}", supplierId);
+
+        long warehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-DEL\",\"name\":\"삭제 창고\"}"));
+        get("/api/warehouses");
+        patch("/api/warehouses/{id}", "{\"name\":\"바꾼 창고\"}", warehouseId);
+        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"A-01\",\"storageType\":\"CHILLED\",\"capacity\":100}", warehouseId));
+        get("/api/warehouses/{id}/locations", warehouseId);
+        call(HttpMethod.PATCH, "/api/storage-locations/{locationId}?warehouseId=" + warehouseId,
+                "/api/storage-locations/{locationId}", 200, "{\"code\":\"A-02\"}", locationId);
+        call(HttpMethod.DELETE, "/api/storage-locations/{id}?warehouseId=" + warehouseId,
+                "/api/storage-locations/{id}", 204, null, locationId);
+        delete("/api/warehouses/{id}", warehouseId);
+    }
+
+    // 재고 반영은 아직 연동 전이라 잔고와 거래 이력을 직접 저장하고 조회한다
+    private void inventoryFlow() throws Exception {
+        long warehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-INV\",\"name\":\"재고 창고\"}"));
+        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"B-01\",\"storageType\":\"CHILLED\",\"capacity\":100}", warehouseId));
+        InventoryBalance balance = InventoryBalance.builder()
+                .inventoryLot(saveLot("LOT-SCHEMA-INV", LocalDate.now().plusDays(1)))
+                .storageLocation(storageLocationRepository.findById(locationId).orElseThrow())
+                .build();
+        balance.increaseAvailable(10);
+        balance = inventoryBalanceRepository.save(balance);
+        inventoryTransactionRepository.save(InventoryTransaction.putaway(
+                balance, 10, 1L, userRepository.findById(userId).orElseThrow()));
+
+        get("/api/inventory");
+        get("/api/inventory/lots/{lotNumber}", "LOT-SCHEMA-INV");
+        get("/api/inventory/expiring");
+        get("/api/inventory/transactions");
+    }
+
+    private void boardFlow() throws Exception {
+        String notice = "{\"title\":\"공지\",\"content\":\"내용\",\"pinned\":true}";
+        long noticeId = dataId(post("/api/notices", 201, notice));
+        get("/api/notices");
+        get("/api/notices/pinned");
+        get("/api/notices/{id}", noticeId);
+        patch("/api/notices/{id}", notice, noticeId);
+        delete200("/api/notices/{id}", noticeId);
+
+        String handover = "{\"category\":\"OUTBOUND\",\"title\":\"인계\",\"content\":\"내용\",\"outboundOrderId\":"
+                + orderId + "}";
+        long handoverId = dataId(post("/api/handovers", 201, handover));
+        long commentId = dataId(post("/api/handovers/{id}/comments", 201, "{\"content\":\"확인\"}", handoverId));
+        get("/api/handovers");
+        get("/api/handovers/{id}", handoverId);
+        patch("/api/handovers/{id}", handover, handoverId);
+        patch("/api/handovers/{id}/status", "{\"status\":\"DONE\"}", handoverId);
+        patch("/api/handovers/{id}/comments/{commentId}", "{\"content\":\"수정\"}", handoverId, commentId);
+        delete200("/api/handovers/{id}/comments/{commentId}", handoverId, commentId);
+        delete200("/api/handovers/{id}", handoverId);
+    }
+
+    // 조직 가입 → 로그인, 내 정보, 직원 생성
+    private void accountFlow() throws Exception {
+        post("/api/organizations", 201, "{\"loginId\":\"schema-admin\",\"password\":\"test1234\","
+                + "\"name\":\"관리자\",\"organizationName\":\"새 조직\"}");
+        post("/api/auth/login", 200, "{\"loginId\":\"schema-admin\",\"password\":\"test1234\"}");
+        get("/api/users/me");
+        post("/api/users", 201, "{\"loginId\":\"schema-staff\",\"password\":\"test1234\","
+                + "\"name\":\"직원\",\"roleCodes\":[\"INBOUND_STAFF\"]}");
+    }
+
+    // 요금제 조회 → 구독 → 해지 예약·철회 → 결제 내역 → 환불, 웹훅
+    private void subscriptionFlow() throws Exception {
+        JsonNode plan = get("/api/subscription-plans").path("data").get(0);
+        BigDecimal price = new BigDecimal(plan.path("monthlyPrice").asString());
+        AtomicBoolean cancelled = new AtomicBoolean();
+        given(portOnePaymentGateway.getBillingKeyDetails(anyString()))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("테스트 카드"));
+        given(portOnePaymentGateway.getPayment(anyString())).willAnswer(invocation ->
+                new PortOnePaymentGateway.PaymentDetails(invocation.getArgument(0),
+                        cancelled.get() ? "CANCELLED" : "PAID", price, LocalDateTime.now()));
+        given(portOnePaymentGateway.cancelPayment(anyString(), anyString())).willAnswer(invocation -> {
+            cancelled.set(true);
+            return new PortOnePaymentGateway.CancellationDetails("SUCCEEDED");
+        });
+
+        long subscriptionId = dataId(post("/api/subscriptions", 201,
+                "{\"planId\":" + plan.path("id").asLong() + ",\"billingKey\":\"test-billing-key\"}"));
+        get("/api/subscriptions/current");
+        post("/api/subscriptions/{subscriptionId}/cancel", 200, null, subscriptionId);
+        post("/api/subscriptions/{subscriptionId}/resume", 200, null, subscriptionId);
+        long paymentId = get("/api/payments").path("data").path("content").get(0).path("id").asLong();
+        post("/api/payments/{paymentId}/refund", 200, "{\"reason\":\"테스트 환불\"}", paymentId);
+
+        given(portOneWebhookVerifier.verify(anyString(), any(HttpHeaders.class))).willReturn(true);
+        post("/api/payments/webhook", 200, "{}");
+    }
+
+    // 상태 확인, AI 도우미, 감사 로그
+    private void etcFlow() throws Exception {
+        get("/api/health");
+        given(assistantService.ask(any(), any(), any())).willReturn(new AssistantRes.MessageDto(
+                "c1", AssistantResponseType.values()[0],
+                List.of(new AssistantRes.ChangeDto("name", "이전", "이후")), "답변", List.of("문서"), "경고"));
+        post("/api/assistant/messages", 200, "{\"message\":\"안녕\",\"screenId\":\"s1\",\"fields\":[]}");
+        get("/api/assistant/sources");
+
+        // 감사 로그는 커밋 후에 남으므로 롤백하는 테스트에서는 직접 저장한다
+        auditLogRepository.save(AuditLog.create(organizationRepository.findById(organization.getId()).orElseThrow(),
+                userRepository.findById(userId).orElseThrow(), "TEST", "Test", 1L, "대조용", LocalDateTime.now()));
+        get("/api/audit-logs");
     }
 
     // ---------- 호출 ----------
 
-    private Call call(HttpMethod method, String specPath, int expectedStatus, String content, Object... pathVars)
-            throws Exception {
-        var builder = request(method, specPath, pathVars);
+    private JsonNode get(String path, Object... pathVars) throws Exception {
+        return call(HttpMethod.GET, path, path, 200, null, pathVars);
+    }
+
+    // 쿼리 문자열이 있는 조회: 실제 요청 주소와 명세 경로가 다르다
+    private JsonNode getAt(String url, String specPath, Object... pathVars) throws Exception {
+        return call(HttpMethod.GET, url, specPath, 200, null, pathVars);
+    }
+
+    private JsonNode post(String path, int status, String content, Object... pathVars) throws Exception {
+        return call(HttpMethod.POST, path, path, status, content, pathVars);
+    }
+
+    private JsonNode patch(String path, String content, Object... pathVars) throws Exception {
+        return call(HttpMethod.PATCH, path, path, 200, content, pathVars);
+    }
+
+    // 기준 정보 삭제는 204, 게시판 삭제는 200
+    private void delete(String path, Object... pathVars) throws Exception {
+        call(HttpMethod.DELETE, path, path, 204, null, pathVars);
+    }
+
+    private void delete200(String path, Object... pathVars) throws Exception {
+        call(HttpMethod.DELETE, path, path, 200, null, pathVars);
+    }
+
+    private JsonNode call(HttpMethod method, String url, String specPath, int expectedStatus, String content,
+                          Object... pathVars) throws Exception {
+        // 앞서 저장한 값이 요청에서 DB 기준으로 읽히게 한다
+        entityManager.flush();
+        entityManager.clear();
+        var builder = request(method, url, pathVars);
         if (content != null) {
             builder.contentType(MediaType.APPLICATION_JSON).content(content);
         }
-        var response = mockMvc.perform(builder).andExpect(status().is(expectedStatus)).andReturn().getResponse();
-        return new Call(method, specPath, expectedStatus, objectMapper.readTree(response.getContentAsString()));
+        var response = mockMvc.perform(builder).andReturn().getResponse();
+        String body = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as(method + " " + url + " " + body).isEqualTo(expectedStatus);
+        JsonNode json = objectMapper.readTree(body);
+        calls.add(new Call(method, specPath, expectedStatus, json));
+        return json;
     }
 
-    private String lineJson(PickingLine line, int quantity) {
-        return "{\"pickingLineId\":" + line.getId() + ",\"quantity\":" + quantity + ",\"shortReason\":null}";
+    private long dataId(JsonNode body) {
+        return body.path("data").path("id").asLong();
+    }
+
+    private InventoryLot saveLot(String lotNumber, LocalDate expirationDate) {
+        return inventoryLotRepository.save(InventoryLot.builder()
+                .product(productRepository.findById(product.getId()).orElseThrow())
+                .lotNumber(lotNumber)
+                .manufacturedDate(LocalDate.now().minusDays(1))
+                .expirationDate(expirationDate)
+                .build());
+    }
+
+    private JsonNode newOrder(int quantity) throws Exception {
+        return post("/api/outbound-orders", 201, "{\"requestedDate\":\"" + LocalDateTime.now().plusDays(7)
+                + "\",\"customerId\":" + customer.getId() + ",\"lines\":[{\"productId\":" + product.getId()
+                + ",\"requestedQuantity\":" + quantity + "}]}").path("data");
+    }
+
+    // 새 출고 요청을 할당하고 피킹을 시작한 작업
+    private PickingTask startedTask(int quantity) throws Exception {
+        long id = newOrder(quantity).path("id").asLong();
+        post("/api/outbound-orders/{id}/allocate", 200, null, id);
+        Long taskId = pickingRepository.findByOutboundOrderId(id).orElseThrow().getId();
+        post("/api/picking-tasks/{id}/start", 200, null, taskId);
+        return pickingRepository.findById(taskId).orElseThrow();
+    }
+
+    private String lineJson(PickingLine line, int quantity, String shortReason) {
+        return "{\"pickingLineId\":" + line.getId() + ",\"quantity\":" + quantity + ",\"shortReason\":"
+                + (shortReason == null ? "null" : "\"" + shortReason + "\"") + "}";
     }
 
     // ---------- 비교 ----------
@@ -200,6 +605,8 @@ class SwaggerResponseSchemaTest {
         if (actual.isArray()) {
             if (actual.size() > 0) {
                 compare(docs, schema.path("items"), actual.get(0), where + "[]", differences);
+            } else if (!EMPTY_ALLOWED.contains(where)) {
+                differences.add(where + " 목록이 비어 비교하지 못했다");
             }
             return;
         }
