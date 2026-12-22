@@ -308,12 +308,14 @@ docs:
   - common
 
 - path: docs/테스트/자동/inbound.md
-  title: 자동 테스트 inbound — 입고 등록·검수·확정
-  summary: 입고 API 응답, 부분 합격 수량과 LOT 연결, 주문 잠금과 롤백 검증 범위를 설명한다
+  title: 자동 테스트 inbound — 입고 등록·검수·확정·격리·적치
+  summary: 입고 API 응답, 부분 합격과 LOT 연결, 격리·반송, 적치 보류·재개, 동시 완료와 재고·거래 이력의 정합성 검증 범위를 설명한다
   keywords:
   - 자동 테스트
   - inbound
   - 입고 확정
+  - 부분 적치
+  - InboundPutawayTest
 
 - path: docs/테스트/자동/outbound.md
   title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수·확정

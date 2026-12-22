@@ -30,6 +30,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns(
                         // 입고
                         "/api/inbound-orders/**",
+                        "/api/putaway-tasks/**" ,
 
                         // 재고·창고
                         "/api/product-categories/**",

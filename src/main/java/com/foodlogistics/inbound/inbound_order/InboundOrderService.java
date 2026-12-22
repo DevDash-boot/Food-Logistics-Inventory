@@ -6,6 +6,7 @@ import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inbound.putaway.PutawayService;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
@@ -41,6 +42,7 @@ public class InboundOrderService {
     private final ReceivingInspectionRepository receivingInspectionRepository;
     private final InventoryLotRepository inventoryLotRepository;
     private final QualityHoldService qualityHoldService;
+    private final PutawayService putawayService;
 
     /// 입고요청 등록.
     @Transactional
@@ -327,6 +329,8 @@ public class InboundOrderService {
         for(ReceivingInspection i : inspections) {
             if(i.getInventoryLot() == null) throw new ApiException(ErrorCode.INVALID_STATE , "LOT가 생성되지 않은 검수 기록입니다");
         }
+
+        putawayService.createPutawayTask(inspections); // 검수 합격후 자동으로 (입고 확정 , 적치작업 생성) 까지.
 
         return InboundOrderRes.ConfirmRes.of(inboundOrder , inspections);
     }

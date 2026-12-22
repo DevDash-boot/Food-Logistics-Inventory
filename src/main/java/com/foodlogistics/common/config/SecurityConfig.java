@@ -156,6 +156,8 @@ public class SecurityConfig {
                                 .hasAnyRole("INBOUND_STAFF" , "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/inbound-orders/**")
                                 .hasAnyRole("INBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/putaway-tasks/**")
+                                .hasAnyRole("INBOUND_STAFF", "INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/subscriptions/*/cancel", "/api/subscriptions/*/resume")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/subscriptions")

@@ -9,4 +9,5 @@ public interface UserRepository extends JpaRepository<User , Long> {
 
     boolean existsByLoginId(String loginId);
 
+    Optional<User> findByIdAndOrganizationId(Long userId , Long orgId);
 }
