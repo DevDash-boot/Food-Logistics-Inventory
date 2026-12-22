@@ -152,4 +152,22 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
             order by pt.id
             """)
     List<Long> findIdsByWaveId(@Param("waveId") Long waveId, @Param("organizationId") Long organizationId);
+
+    // 출고 확정 실적 한 행
+    record ShippedRow(Long outboundOrderId, LocalDateTime shippedAt, Long customerId,
+                      String customerName, long quantity) {}
+
+    // 기간 안에 확정한 요청별 실출고 수량
+    @Query("""
+            select new com.foodlogistics.outbound.picking.PickingRepository$ShippedRow(
+                o.id, o.shippedAt, o.customer.id, o.customer.name, sum(l.quantity))
+            from PickingLine l join l.pickingTask.outboundOrder o
+            where o.organization.id = :organizationId
+            and o.status = com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED
+            and o.shippedAt >= :from and o.shippedAt < :toExclusive
+            group by o.id, o.shippedAt, o.customer.id, o.customer.name
+            """)
+    List<ShippedRow> findShippedRows(@Param("organizationId") Long organizationId,
+                                       @Param("from") LocalDateTime from,
+                                       @Param("toExclusive") LocalDateTime toExclusive);
 }

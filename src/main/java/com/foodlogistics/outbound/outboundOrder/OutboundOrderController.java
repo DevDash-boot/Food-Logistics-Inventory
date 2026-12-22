@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import java.time.LocalDate;
 import java.util.List;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
@@ -10,6 +11,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -120,6 +122,17 @@ public class OutboundOrderController {
             @Valid @RequestBody OutboundOrderReq.ChangePriorityDto changePriorityDto) {
         OrderDto res = outboundOrderService.changePriority(principal.organizationId(), principal.userId(), id,
                 changePriorityDto.priority());
+        return ApiResponse.ok(res);
+    }
+
+    // 기간별 출고 실적
+    @GetMapping("/api/outbound-orders/performance")
+    public ResponseEntity<ApiResponse<List<OutboundOrderRes.PerformanceDto>>> performance(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "DATE") OutboundPerformanceGroup groupBy) {
+        List<OutboundOrderRes.PerformanceDto> res = outboundOrderService.performance(principal.organizationId(), from, to, groupBy);
         return ApiResponse.ok(res);
     }
 }

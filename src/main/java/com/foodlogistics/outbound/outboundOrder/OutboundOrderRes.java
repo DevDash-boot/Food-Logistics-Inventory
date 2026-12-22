@@ -4,6 +4,7 @@ import com.foodlogistics.common.audit.AuditLog;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,11 @@ public class OutboundOrderRes {
         }
     }
 
+    // 기간별 출고 실적 응답
+    public record PerformanceDto(LocalDate date, Long customerId, String customerName,
+                                 Long orderCount, Long quantity) {
+    }
+
     // 진행 이력 한 건
     public record HistoryDto(Long id, String action, Long actorId, String actorName, String summary,
                              LocalDateTime createdAt) {
@@ -55,7 +61,8 @@ public class OutboundOrderRes {
 
     // 출고 현황 요약 응답
     public record SummaryDto(Map<OutboundStatus, Long> statusCounts, long todayScheduled,
-                             long urgentPending, long todayPickingCompleted, long overdue) { }
+                             long urgentPending, long todayPickingCompleted, long overdue) {
+    }
 
     // 재고 확인 상품별 결과
     public record StockCheckLineDto(Long lineId, Long productId, Integer requestedQuantity,

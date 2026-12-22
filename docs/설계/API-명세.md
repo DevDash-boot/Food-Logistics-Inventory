@@ -711,6 +711,8 @@ LOT 상세의 `data` 예시
 | POST | `/api/outbound-orders/{id}/inspection` | 출고 검수(`result`, 불합격이면 `reason` 필수, `201`, #9). 불합격에 `"hold": true`를 보내면 재피킹 대신 보류. 합격에 보내면 400 `VALIDATION_FAILED` |
 | POST | `/api/picking-tasks/{id}/resume` | 보류 해제(`ON_HOLD` → `PENDING`, 본문 없음, #9). 보류가 아니면 409 `INVALID_STATE` |
 | POST | `/api/outbound-orders/{id}/confirm` | 출고 확정 및 재고 차감(요청 본문 없음, `200`, #10) |
+| GET | `/api/outbound-orders/{id}/shipment` | 출고 확정 결과 재조회(`200`, #10) |
+| GET | `/api/outbound-orders/performance` | 기간별 출고 실적 집계(`from`, `to`, `groupBy`, #10) |
 | GET | `/api/outbound-settings` | 당일 출고 마감 시각 조회. 응답 `{ cutoffTime }`(`HH:mm:ss`). 설정한 적이 없는 조직은 기본값 `14:00:00` |
 | PUT | `/api/outbound-settings/cutoff` | 당일 출고 마감 시각 변경(`ORG_ADMIN`). 본문 `{ "cutoffTime": "15:00" }`, 응답은 조회와 같다. 값이 없으면 400 `VALIDATION_FAILED`, 동시에 처음 저장하면 하나는 409 `INVALID_STATE`. 감사 로그 `OUTBOUND_CUTOFF_CHANGED` |
 
@@ -748,6 +750,41 @@ LOT 상세의 `data` 예시
 - 할당 수량 전체를 할당 재고에서 차감하고, 미출고 잔량은 가용으로 되돌린다. 거래 이력은 `SHIPMENT`(실출고)와 `RELEASE`(잔량)이고 실제 재고로 동작한다. 피킹 수량이 0이면 `RELEASE`만 남고, 같은 요청을 동시에 확정해도 한 번만 차감한다.
 - 에러: 다른 담당 역할 `403 FORBIDDEN`, 없는 요청·다른 조직 `404 NOT_FOUND`, 검수 전·불합격·이미 확정·출고 기준 미달 `409 INVALID_STATE`. 실패하면 상태·재고·이력이 함께 롤백된다.
 - 감사 로그 `OUTBOUND_SHIPPED`를 남긴다.
+
+출고 확정 결과 재조회(`GET /api/outbound-orders/{id}/shipment`, #10) 응답 `data`:
+
+```json
+{
+  "id": 1,
+  "status": "SHIPPED",
+  "shippedAt": "2026-12-11T15:00:00",
+  "confirmedById": 3,
+  "confirmedByName": "김출고",
+  "lines": [
+    { "inventoryLotId": 1, "inventoryBalanceId": 1, "lotNumber": "MILK-1220", "locationCode": "A-01",
+      "allocatedQuantity": 10, "quantity": 8 }
+  ]
+}
+```
+
+- `lines`는 `inventoryBalanceId` 순이다. 실출고가 0인 라인도 포함한다.
+- 확정자는 감사 로그 `OUTBOUND_SHIPPED`의 처리자다. 로그를 찾지 못하면 `confirmedById`와 `confirmedByName`은 `null`이다.
+- 로그인한 사용자는 역할과 관계없이 자기 조직의 결과를 조회한다. 없는 요청·다른 조직은 `404 NOT_FOUND`, 확정하지 않은 요청은 `409 INVALID_STATE`다.
+
+기간별 출고 실적(`GET /api/outbound-orders/performance?from=2026-12-01&to=2026-12-03&groupBy=DATE`, #10) 응답 `data`:
+
+```json
+[
+  { "date": "2026-12-01", "customerId": null, "customerName": null, "orderCount": 2, "quantity": 35 },
+  { "date": "2026-12-02", "customerId": null, "customerName": null, "orderCount": 0, "quantity": 0 },
+  { "date": "2026-12-03", "customerId": null, "customerName": null, "orderCount": 1, "quantity": 8 }
+]
+```
+
+- 출고 확정한 요청만 센다. 날짜는 확정 시각 기준이고 `quantity`는 실출고 수량 합계다.
+- `from`, `to`(`yyyy-MM-dd`)는 필수이고 두 날짜를 포함한다. 기간은 최대 92일이다.
+- `groupBy`는 `DATE`(기본값) 또는 `CUSTOMER`다. `DATE`는 출고가 없는 날도 0으로 돌려준다. `CUSTOMER`는 출고가 있는 출고처만 수량이 많은 순(같으면 출고처 ID 순)으로 돌려주며 `date`가 `null`이다.
+- 로그인한 사용자는 역할과 관계없이 자기 조직의 실적을 조회한다. 기간 누락·역전·초과와 잘못된 `groupBy`는 `400`이다.
 
 LOT 리콜 보류(`/api/lot-recalls`, #8):
 

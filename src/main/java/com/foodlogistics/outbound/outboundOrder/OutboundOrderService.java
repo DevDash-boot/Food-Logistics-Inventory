@@ -31,12 +31,16 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -55,6 +59,7 @@ public class OutboundOrderService {
     private final AuditLogRepository auditLogRepository;
     private final OutboundSettingService outboundSettingService;
     private static final int SOON_DAYS = 3;   // 납기 임박 기준 일수
+    private static final int MAX_PERFORMANCE_DAYS = 92;   // 실적 조회 최대 일수
 
     // 출고 요청 등록
     @Transactional
@@ -127,6 +132,44 @@ public class OutboundOrderService {
         Long taskId = pickingRepository.findByOutboundOrderId(order.getId()).map(PickingTask::getId).orElse(-1L);
         return auditLogRepository.findByTargets(organizationId, "OutboundOrder", order.getId(), "PickingTask", taskId)
                 .stream().map(OutboundOrderRes.HistoryDto::new).toList();
+    }
+
+    // 기간별 출고 실적
+    public List<OutboundOrderRes.PerformanceDto> performance(Long organizationId, LocalDate from,
+                                                             LocalDate to, OutboundPerformanceGroup groupBy) {
+        if (from == null || to == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일과 종료일은 필수입니다.");
+        }
+        if (from.isAfter(to)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "조회 시작일은 종료일보다 늦을 수 없습니다.");
+        }
+        if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_PERFORMANCE_DAYS) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "조회 기간은 " + MAX_PERFORMANCE_DAYS + "일 이하여야 합니다.");
+        }
+        List<PickingRepository.ShippedRow> shippedRows = pickingRepository.findShippedRows(
+                organizationId, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+        if (groupBy == OutboundPerformanceGroup.DATE) {
+            Map<LocalDate, List<PickingRepository.ShippedRow>> byDate = shippedRows.stream()
+                    .collect(Collectors.groupingBy(row -> row.shippedAt().toLocalDate()));
+            List<OutboundOrderRes.PerformanceDto> result = new ArrayList<>();
+            for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+                List<PickingRepository.ShippedRow> rows = byDate.getOrDefault(date, List.of());
+                long quantity = rows.stream().mapToLong(PickingRepository.ShippedRow::quantity).sum();
+                result.add(new OutboundOrderRes.PerformanceDto(date, null, null, (long) rows.size(), quantity));
+            }
+            return result;
+        }
+        // 출고처별 집계, 수량 많은 순이고 같으면 출고처 ID 순
+        return shippedRows.stream()
+                .collect(Collectors.groupingBy(PickingRepository.ShippedRow::customerId))
+                .values().stream()
+                .map(rows -> new OutboundOrderRes.PerformanceDto(null, rows.getFirst().customerId(),
+                        rows.getFirst().customerName(), (long) rows.size(),
+                        rows.stream().mapToLong(PickingRepository.ShippedRow::quantity).sum()))
+                .sorted(Comparator.comparing(OutboundOrderRes.PerformanceDto::quantity, Comparator.reverseOrder())
+                        .thenComparing(OutboundOrderRes.PerformanceDto::customerId))
+                .toList();
     }
 
     // 출고 요청 목록

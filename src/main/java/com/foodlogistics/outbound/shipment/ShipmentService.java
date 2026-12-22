@@ -1,6 +1,9 @@
 package com.foodlogistics.outbound.shipment;
 
+import com.foodlogistics.common.audit.AuditLog;
+import com.foodlogistics.common.audit.AuditLog;
 import com.foodlogistics.common.audit.AuditLogEvent;
+import com.foodlogistics.common.audit.AuditLogRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.outbound.allocation.Allocation;
@@ -33,6 +36,7 @@ public class ShipmentService {
     private final ShippabilityChecker shippabilityChecker;
     private final Clock outboundClock;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditLogRepository auditLogRepository;
 
     // 출고 확정
     @Transactional
@@ -88,5 +92,37 @@ public class ShipmentService {
                 .toList();
         return new ShipmentRes.ConfirmDto(outboundOrder.getId(), outboundOrder.getStatus(),
                 outboundOrder.getShippedAt(), lines);
+    }
+
+    // 출고 확정 결과 재조회
+    public ShipmentRes.ShipmentDto getShipment(Long organizationId, Long outboundOrderId) {
+        OutboundOrder outboundOrder = outboundOrderRepository.findDetail(outboundOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
+        if (outboundOrder.getStatus() != OutboundStatus.SHIPPED) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "출고 확정한 요청만 조회할 수 있습니다.");
+        }
+        PickingTask pickingTask = pickingRepository.findByOutboundOrderId(outboundOrderId)
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "피킹 작업이 없는 출고 요청입니다."));
+        AuditLog shippedLog = auditLogRepository.findByTargets(organizationId, "OutboundOrder",
+                        outboundOrder.getId(), "OutboundOrder", outboundOrder.getId())
+                .stream()
+                .filter(log -> "OUTBOUND_SHIPPED".equals(log.getAction()))
+                .findFirst()
+                .orElse(null);
+        Long confirmedById = shippedLog == null ? null : shippedLog.getUser().getId();
+        String confirmedByName = shippedLog == null ? null : shippedLog.getUser().getName();
+        List<ShipmentRes.ShipmentLineDto> lines = pickingTask.getLines().stream()
+                .sorted(Comparator.comparing(line -> line.getAllocation().getInventoryBalanceId()))
+                .map(line -> {
+                    Allocation allocation = line.getAllocation();
+                    return new ShipmentRes.ShipmentLineDto(allocation.getInventoryLotId(),
+                            allocation.getInventoryBalanceId(),
+                            allocation.getInventoryLot().getLotNumber(),
+                            allocation.getInventoryBalance().getStorageLocation().getCode(),
+                            allocation.getQuantity(), line.getQuantity());
+                })
+                .toList();
+        return new ShipmentRes.ShipmentDto(outboundOrder.getId(), outboundOrder.getStatus(),
+                outboundOrder.getShippedAt(), confirmedById, confirmedByName, lines);
     }
 }
