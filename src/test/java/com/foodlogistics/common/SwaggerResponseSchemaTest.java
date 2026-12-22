@@ -356,7 +356,7 @@ class SwaggerResponseSchemaTest {
         getAt("/api/picking-tasks/short-reasons" + range, "/api/picking-tasks/short-reasons");
     }
 
-    // 출고 완료 건의 반품 접수 → 검수
+    // 출고 완료 건의 반품 접수 → 검수 → 재입고, 격리, 폐기
     private void returnFlow() throws Exception {
         long returnId = post("/api/returns", 201, "{\"outboundOrderId\":" + orderId
                 + ",\"reason\":\"파손\",\"lines\":[{\"productId\":" + product.getId() + ",\"quantity\":1}]}")
@@ -365,6 +365,22 @@ class SwaggerResponseSchemaTest {
         get("/api/returns/{id}", returnId);
         post("/api/returns/{id}/inspection", 201, "{\"result\":\"QUARANTINE\",\"note\":\"외관 확인\"}", returnId);
         get("/api/returns/{id}", returnId);
+
+        long warehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-RET\",\"name\":\"반품 창고\"}"));
+        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"R-01\",\"storageType\":\"CHILLED\",\"capacity\":100}", warehouseId));
+        String stockBody = "{\"inventoryLotId\":" + saveLot("LOT-SCHEMA-RET", LocalDate.now().plusDays(100)).getId()
+                + ",\"storageLocationId\":" + locationId + ",\"quantity\":1";
+        post("/api/returns/{id}/quarantine", 200, stockBody + ",\"reason\":\"품질 확인\"}", returnId);
+        post("/api/returns/{id}/restock", 200, stockBody + "}", inspectedReturn("RESTOCKABLE"));
+        post("/api/returns/{id}/dispose", 200, "{\"quantity\":1,\"reason\":\"파손\"}", inspectedReturn("DISPOSE"));
+    }
+
+    private long inspectedReturn(String result) throws Exception {
+        long returnId = dataId(post("/api/returns", 201, "{\"outboundOrderId\":" + orderId
+                + ",\"reason\":\"파손\",\"lines\":[{\"productId\":" + product.getId() + ",\"quantity\":1}]}"));
+        post("/api/returns/{id}/inspection", 201, "{\"result\":\"" + result + "\",\"note\":\"외관 확인\"}", returnId);
+        return returnId;
     }
 
     // 입고 등록 → 수정 → 검수(일부 불합격) → 확정 → 격리분 반송
@@ -553,6 +569,10 @@ class SwaggerResponseSchemaTest {
         entityManager.flush();
         entityManager.clear();
         var builder = request(method, url, pathVars);
+        // 반품 처리 API의 필수 헤더
+        if (method == HttpMethod.POST && specPath.startsWith("/api/returns/")) {
+            builder.header("Idempotency-Key", java.util.UUID.randomUUID().toString());
+        }
         if (content != null) {
             builder.contentType(MediaType.APPLICATION_JSON).content(content);
         }
