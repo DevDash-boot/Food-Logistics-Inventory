@@ -14,6 +14,26 @@ public interface QualityHoldRepository extends JpaRepository<QualityHold , Long>
 
     boolean existsByInboundOrder_IdAndInventoryLot_Id(Long orderId , Long lotId);
 
+    @Query("""
+       select coalesce(sum (q.quantity), 0)
+       from QualityHold q
+       where q.returnOrder.id = :returnOrderId
+        and q.inventoryLot.product.id = :productId
+""")
+    long sumReturnQuarantinedQuantityByProduct(
+            @Param("returnOrderId") Long returnOrderId,
+            @Param("productId") Long productId
+    );
+
+    @Query("""
+       select coalesce(sum (q.quantity), 0)
+       from QualityHold q
+       where q.returnOrder.id = :returnOrderId
+""")
+    long sumReturnQuarantinedQuantity(
+            @Param("returnOrderId") Long returnOrderId
+    );
+
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
