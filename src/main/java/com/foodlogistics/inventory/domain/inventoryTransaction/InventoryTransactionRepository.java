@@ -33,5 +33,30 @@ public interface InventoryTransactionRepository extends JpaRepository<InventoryT
             Pageable pageable
     );
 
+    @Query("""
+        SELECT COALESCE(SUM(t.availableDelta), 0)
+        FROM InventoryTransaction t
+        WHERE t.referenceType = 'RETURN_ORDER'
+          AND t.referenceId = :returnOrderId
+          AND t.type = :type
+        """)
+    long sumReturnRestockedQuantity(
+            @Param("returnOrderId") Long returnOrderId,
+            @Param("type") InventoryTransactionType type
+    );
+
+    @Query("""
+        SELECT COALESCE(SUM(t.availableDelta), 0)
+        FROM InventoryTransaction t
+        WHERE t.referenceType = 'RETURN_ORDER'
+          AND t.referenceId = :returnOrderId
+          AND t.type = :type
+          AND t.inventoryBalance.inventoryLot.product.id = :productId
+        """)
+    long sumReturnRestockedQuantityByProduct(
+            @Param("returnOrderId") Long returnOrderId,
+            @Param("productId") Long productId,
+            @Param("type") InventoryTransactionType type
+    );
 
 }

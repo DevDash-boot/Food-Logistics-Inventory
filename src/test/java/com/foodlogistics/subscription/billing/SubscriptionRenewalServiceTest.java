@@ -306,7 +306,9 @@ class SubscriptionRenewalServiceTest {
                 Subscription.create(organization, plan, billingKey)
         );
 
-        LocalDateTime firstPaidAt = LocalDateTime.now().minusMonths(1);
+        LocalDateTime firstPaidAt = LocalDateTime.now()
+                .minusMonths(1)
+                .minusMinutes(1);
         subscription.activate(firstPaidAt);
 
         Payment firstPayment = Payment.create(
