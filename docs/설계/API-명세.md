@@ -60,6 +60,10 @@
 | `GET /api/inbound-orders/return-to-supplier` | `id`, `returnQuantity`, `processedAt` |
 | `GET /api/outbound-orders` | `requestedDate`, `id`, `priority` (`priority,asc`는 상→중→하, `desc`는 하→중→상이고 같으면 납기·요청 번호순) |
 | `GET /api/customers` | `name`, `code`, `id` |
+| `GET /api/audit-logs` | `createdAt`, `id`, `action`, `targetType` |
+| `GET /api/warehouses/{id}/locations` | `code`(기본값), `id`, `storageType`, `capacity` |
+| `GET /api/returns` | `id`, `status` |
+| `GET /api/payments` | `id`(기본값, 내림차순), `paidAt`, `amount`, `status` |
 
 ## 에러 응답 형식
 
@@ -99,6 +103,7 @@
 | 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
+| 404 | `NOT_FOUND_USER` | 계정이 존재하지 않음 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
 | 406 | `NOT_ACCEPTABLE` | `Accept`로 요청한 응답 형식(JSON 외)을 만들 수 없음. 본문 없이 상태 코드만 전달될 수 있다 |
 | 409 | `CONFLICT` | 중복 등록 등 일반적인 상태 충돌, 서비스 검사를 지나친 DB 무결성 제약 위반 |
@@ -107,6 +112,7 @@
 | 409 | `INSUFFICIENT_STOCK` | 가용 재고 부족(만료 LOT·다른 요청에 할당된 수량 제외 후) |
 | 415 | `MEDIA_TYPE_NOT_SUPPORTED` | 지원하지 않는 요청 본문 형식(`Content-Type`). JSON 본문 API는 `application/json`만 받는다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 예상하지 못한 서버 오류 |
+| 503 | `AI_UNAVAILABLE` | AI 도우미(모델 서버)를 사용할 수 없음 |
 
 - 도메인 전용 코드(예: `EXPIRED_LOT`)는 담당 파트가 필요할 때 이 표에 행을 추가하고, HTTP 상태는 위 상태 규칙(`400/403/404/409`)을 따른다.
 - 하나의 `code`는 하나의 HTTP 상태에만 대응한다.

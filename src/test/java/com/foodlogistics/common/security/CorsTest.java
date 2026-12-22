@@ -61,6 +61,17 @@ class CorsTest {
     }
 
     @Test
+    void 반품_처리의_Idempotency_Key_헤더를_허용한다() throws Exception {
+        mockMvc.perform(options("/api/returns/1/restock")
+                        .header(HttpHeaders.ORIGIN, ALLOWED)
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type,idempotency-key"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                        containsStringIgnoringCase("idempotency-key")));
+    }
+
+    @Test
     void 허용하지_않은_출처는_403_CORS_REJECTED를_받는다() throws Exception {
         assertRejected(mockMvc.perform(preflight(NOT_ALLOWED, "GET")));
         assertRejected(mockMvc.perform(get("/api/health").header(HttpHeaders.ORIGIN, NOT_ALLOWED)));

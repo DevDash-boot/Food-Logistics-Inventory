@@ -11,7 +11,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
+import com.foodlogistics.common.web.AllowedSort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -34,7 +34,7 @@ public class PaymentController {
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<PaymentRes>>> search(
             @AuthenticationPrincipal JwtPrincipal principal,
-            @ParameterObject @PageableDefault(size = 20) Pageable pageable
+            @ParameterObject @AllowedSort({"id", "paidAt", "amount", "status"}) Pageable pageable
     ) {
         PageResponse<PaymentRes> result = paymentService.searchByOrganization(
                 principal.organizationId(), pageable
