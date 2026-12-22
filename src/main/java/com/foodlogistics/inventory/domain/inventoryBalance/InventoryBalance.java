@@ -70,6 +70,15 @@ public class InventoryBalance {
         this.availableQuantity = Math.addExact(this.availableQuantity, quantity);
     }
 
+    public void increaseQuarantined(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        this.quarantinedQuantity = Math.addExact(this.quarantinedQuantity, quantity);
+    }
+
+
     public void decreaseAvailable(int quantity) {
         requirePositive(quantity);
 

@@ -2,6 +2,9 @@ package com.foodlogistics.common.config;
 
 import com.foodlogistics.common.response.ErrorResponse;
 import io.swagger.v3.core.converter.ModelConverters;
+import io.swagger.v3.core.jackson.ModelResolver;
+import io.swagger.v3.core.jackson.TypeNameResolver;
+import io.swagger.v3.core.util.Json31;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
@@ -32,6 +35,18 @@ public class OpenApiConfig {
                                 .scheme("bearer")
                                 .bearerFormat("JWT")))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"));
+    }
+
+    // 파트마다 같은 이름을 쓰는 DTO(ListItem 등)가 Swagger에서 덮어쓰이지 않게 바깥 클래스 이름을 붙인다
+    @Bean
+    ModelResolver modelResolver() {
+        return new ModelResolver(Json31.mapper(), new TypeNameResolver() {
+            @Override
+            protected String getNameOfClass(Class<?> cls) {
+                Class<?> outer = cls.getEnclosingClass();
+                return outer == null ? cls.getSimpleName() : outer.getSimpleName() + cls.getSimpleName();
+            }
+        }).openapi31(true);
     }
 
     // 모든 API에 공통 에러 형식(ErrorResponse)을 default 응답으로 표시한다.

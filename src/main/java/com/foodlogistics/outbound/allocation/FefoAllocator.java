@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+// TODO 남은 부분 - B 재고 실연동 후 StockConsistencyFlowTest 시나리오를 실제 재고 어댑터로 옮겨
+//   출고 확정 뒤 재고 감소량과 거래 이력 한 건씩을 확인한다 (지금은 Fake 포트라 확인 불가)
 // FEFO 할당 계산기
 public class FefoAllocator {
 

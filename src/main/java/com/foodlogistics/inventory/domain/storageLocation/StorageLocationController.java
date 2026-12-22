@@ -8,7 +8,10 @@ import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationRes
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
+import com.foodlogistics.common.web.AllowedSort;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -36,11 +39,15 @@ public class StorageLocationController {
     public ResponseEntity<ApiResponse<PageResponse<StorageLocationResponse.ListItem>>> storageLocationList(
             @PathVariable("id") Long warehouseId,
             @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
-            @PageableDefault(size = 20, sort = "code") Pageable pageable
+            @ParameterObject @AllowedSort({"code", "id", "storageType", "capacity"}) Pageable pageable
     ) {
+        // 정렬을 보내지 않으면 코드순 (AllowedSort는 기본 정렬을 만들지 않는다)
+        Pageable sorted = pageable.getSort().isSorted()
+                ? pageable
+                : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("code"));
         return ApiResponse.ok(
                 storageLocationService.getStorageLocation(
-                        jwtPrincipal.organizationId(), warehouseId, pageable
+                        jwtPrincipal.organizationId(), warehouseId, sorted
                 )
         );
     }

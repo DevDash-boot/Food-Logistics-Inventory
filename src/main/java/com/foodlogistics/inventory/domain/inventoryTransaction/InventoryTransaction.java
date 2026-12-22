@@ -142,4 +142,50 @@ public class InventoryTransaction {
                 .createdBy(createdBy)
                 .build();
     }
+
+    // 반품 재입고 거래 이력 생성
+    public static InventoryTransaction returnRestock(
+            InventoryBalance balance,
+            int quantity,
+            Long returnOrderId,
+            User createdBy
+    ) {
+        if (balance == null || quantity <= 0
+                || returnOrderId == null || createdBy == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        return InventoryTransaction.builder()
+                .inventoryBalance(balance)
+                .type(InventoryTransactionType.RETURN)
+                .availableDelta(quantity)
+                .allocatedDelta(0)
+                .quarantinedDelta(0)
+                .referenceType("RETURN_ORDER")
+                .referenceId(returnOrderId)
+                .createdBy(createdBy)
+                .build();
+    }
+
+    // 반품 격리 거래 이력 생성
+    public static InventoryTransaction returnQuarantine(
+            InventoryBalance balance,
+            int quantity,
+            Long returnOrderId,
+            User createdBy
+    ) {
+        if (balance == null || quantity <= 0
+                || returnOrderId == null || createdBy == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        return InventoryTransaction.builder()
+                .inventoryBalance(balance)
+                .type(InventoryTransactionType.QUARANTINE)
+                .availableDelta(0)
+                .allocatedDelta(0)
+                .quarantinedDelta(quantity)
+                .referenceType("RETURN_ORDER")
+                .referenceId(returnOrderId)
+                .createdBy(createdBy)
+                .build();
+    }
 }

@@ -112,6 +112,7 @@
 | `ShipmentDetailApiTest` | 실제 재고로 확정한 뒤 재조회하면 LOT 번호·위치·할당·실출고 수량과 확정 시각·확정자가 나옴. 다른 담당 역할도 조회, 확정 전 `409`, 다른 조직·없는 요청 `404`, 비로그인 `401` |
 | `ShipmentRealStockRollbackTest` | 실제 재고로 두 번째 재고의 차감이 실패하면 첫 번째 재고의 차감·거래 이력, 요청·할당 상태가 모두 원복됨. 정상 확정 뒤 실제 LOT로 출고처·실출고 수량 추적 |
 | `ShipmentRealStockTest` | 실제 재고 어댑터의 출고 확정(할당 차감, `SHIPMENT`·`RELEASE` 거래 이력과 합계 정합성), 덜 나간 수량의 가용 복귀, 0개 출고, 초과 출고 거부, 실제 LOT 유통기한·출고 기준 일수 조회, 다른 조직 `NOT_FOUND` |
+| `StockConsistencyFlowTest` | 만료 LOT가 섞여도 정상 LOT에만 할당·차감하고 만료 LOT 수량은 그대로, 할당·해제를 반복해도 LOT별 가용+할당이 처음 재고와 같음 |
 
 `FakeShipmentStockPort`는 차감 호출을 기록하고 LOT 유통기한·실패를 조절하는 가짜 재고이고, `ShipmentTestConfig`가 실제 재고 어댑터 대신 주입한다. 수량 차감과 거래 이력은 `ShipmentRealStockTest`가 확인한다.
 

@@ -23,5 +23,6 @@ public class ShipmentRes {
     }
 
     // LOT별 실출고 수량
+    @Schema(name = "ShipmentLineResDto")
     public record LineDto(Long inventoryLotId, Long inventoryBalanceId, int quantity) { }
 }

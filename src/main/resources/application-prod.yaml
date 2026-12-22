@@ -11,6 +11,8 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+    # 이미 적용된 버전보다 낮은 번호의 마이그레이션이 뒤늦게 들어와도 적용한다.
+    out-of-order: true
 
 server:
   port: ${SERVER_PORT:8080}

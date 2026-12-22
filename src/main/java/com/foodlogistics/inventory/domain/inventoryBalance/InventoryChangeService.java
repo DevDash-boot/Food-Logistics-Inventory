@@ -17,6 +17,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -90,6 +92,89 @@ public class InventoryChangeService {
         );
 
         inventoryTransactionRepository.save(transaction);
+    }
+
+    // 반품 재입고와 거래 이력 기록
+    @Transactional
+    public void returnRestock(
+            Long organizationId,
+            Long inventoryLotId,
+            Long storageLocationId,
+            int quantity,
+            Long returnOrderId,
+            Long userId
+    ) {
+        if (quantity <= 0 || returnOrderId == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getOrganization() != null && organizationId.equals(u.getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        InventoryLot lot = inventoryLotRepository.findByIdAndProductOrganizationId(inventoryLotId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (lot.getExpirationDate().isBefore(LocalDate.now())) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "만료된 LOT는 재입고할 수 없습니다");
+        }
+        StorageLocation location = storageLocalRepository
+                .findForUpdateByIdAndWarehouseOrganizationId(storageLocationId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (location.getWarehouse().getStatus() != InventoryStatus.ACTIVE) {
+            throw new ApiException(ErrorCode.INVALID_STATE);
+        }
+        location.validatePutaway(lot.getProduct().getStorageType());
+        location.increaseUsedCapacity(quantity);
+        InventoryBalance balance = findOrCreateBalanceForUpdate(lot, location);
+        InventoryBalance savedBalance = inventoryBalanceRepository.save(balance);
+        savedBalance.increaseAvailable(quantity);
+        inventoryTransactionRepository.save(
+                InventoryTransaction.returnRestock(
+                        savedBalance,
+                        quantity,
+                        returnOrderId,
+                        user
+                )
+        );
+    }
+
+    @Transactional
+    public void returnQuarantine(
+            Long organizationId,
+            Long inventoryLotId,
+            Long storageLocationId,
+            int quantity,
+            Long returnOrderId,
+            Long userId
+    ) {
+        if (quantity <= 0 || returnOrderId == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getOrganization() != null && organizationId
+                        .equals(u.getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        InventoryLot lot = inventoryLotRepository
+                .findByIdAndProductOrganizationId(inventoryLotId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        StorageLocation location = storageLocalRepository
+                .findForUpdateByIdAndWarehouseOrganizationId(storageLocationId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (location.getWarehouse().getStatus() != InventoryStatus.ACTIVE) {
+            throw new ApiException(ErrorCode.INVALID_STATE);
+        }
+        location.validatePutaway(lot.getProduct().getStorageType());
+        location.increaseUsedCapacity(quantity);
+        InventoryBalance balance = findOrCreateBalanceForUpdate(lot, location);
+        InventoryBalance savedBalance = inventoryBalanceRepository.save(balance);
+        savedBalance.increaseQuarantined(quantity);
+
+        inventoryTransactionRepository.save(
+                InventoryTransaction.returnQuarantine(
+                        savedBalance,
+                        quantity,
+                        returnOrderId,
+                        user
+                )
+        );
     }
 
     private InventoryBalance findOrCreateBalanceForUpdate(InventoryLot lot, StorageLocation location) {
