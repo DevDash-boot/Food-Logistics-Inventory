@@ -38,7 +38,7 @@ public interface BoardPostRepository extends JpaRepository<BoardPost, Long> {
             and (:category is null or p.category = :category)
             and (:status is null or p.status = :status)
             and (:writerId is null or p.writer.id = :writerId)
-            and (:keyword is null or p.title like concat('%', :keyword, '%'))
+            and (:keyword is null or p.title like concat('%', replace(replace(replace(:keyword, '!', '!!'), '%', '!%'), '_', '!_'), '%') escape '!')
             and (:createdBefore is null or p.createdAt <= :createdBefore)
             """)
     Page<BoardPost> searchPage(@Param("organizationId") Long organizationId,

@@ -100,6 +100,8 @@ function OutboundDetailPage() {
   const pickedTotal = task ? task.lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : 0
   const shortTotal = allocatedTotal - pickedTotal
 
+  // 할당·확정 결과에는 LOT 번호가 없어 피킹 라인에서 찾는다.
+  const lotLabel = (matches, lotId) => task?.lines.find(matches)?.lotNumber ?? `LOT ${lotId}`
   const pickOf = (line) => picks[line.id] ?? { quantity: String(line.allocatedQuantity), shortReason: '' }
   const setPick = (line, patch) => setPicks({ ...picks, [line.id]: { ...pickOf(line), ...patch } })
 
@@ -204,7 +206,7 @@ function OutboundDetailPage() {
                     <td>
                       {productName(order.lines.find((line) => line.id === allocation.outboundLineId)?.productId)}
                     </td>
-                    <td>LOT {allocation.inventoryLotId}</td>
+                    <td>{lotLabel((l) => l.allocationId === allocation.id, allocation.inventoryLotId)}</td>
                     <td className="ob-num">{allocation.quantity}</td>
                   </tr>
                 ))}
@@ -400,7 +402,7 @@ function OutboundDetailPage() {
               <tbody>
                 {confirmed.lines.map((line) => (
                   <tr key={`${line.inventoryLotId}-${line.inventoryBalanceId}`}>
-                    <td>LOT {line.inventoryLotId}</td>
+                    <td>{lotLabel((l) => l.inventoryBalanceId === line.inventoryBalanceId, line.inventoryLotId)}</td>
                     <td className="ob-num">{line.quantity}</td>
                   </tr>
                 ))}

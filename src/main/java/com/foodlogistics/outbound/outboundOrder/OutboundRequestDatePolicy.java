@@ -10,6 +10,11 @@ import java.time.LocalTime;
 // 출고 요청일 규칙: 오전 12시 이전에 신청하면 당일 출고 요청 가능, 12시 이후에 신청하면 내일부터 요청할 수 있다.
 public final class OutboundRequestDatePolicy {
 
+    // 재고 판정 기준일, 지난 요청일 대신 오늘
+    public static LocalDate stockBaseDate(LocalDate requestedDate, LocalDate today) {
+        return requestedDate.isBefore(today) ? today : requestedDate;
+    }
+
     private static final LocalTime CUTOFF = LocalTime.NOON;
 
     private OutboundRequestDatePolicy() {}

@@ -135,6 +135,11 @@
 | 클래스 | 확인하는 것 |
 |---|---|
 | `LotRecallApiTest` | 등록 시 이미 나간 출고처 응답, 중복 등록과 재해제 `409`, 해제 후 재등록, 사유 길이 경계, 할당 후보 제외와 재고 대기, 할당 후 리콜된 요청의 확정 차단·해제·재할당, 여러 LOT 중 일부 리콜, 0개 피킹 LOT 제외, 리콜 해제 후 확정, 관리자 외 등록·해제 `403`, 다른 조직 `404`, 미인증 `401`, 감사 로그 |
+| `LotRecallConcurrencyTest` | 같은 LOT를 동시에 등록해도 리콜은 하나만 생김 |
+| `PickingWaveServiceTest` | 잠그는 사이 묶음에서 빠진 작업은 시작하지 않음 |
+| `OutboundInputLengthTest` (`outbound`) | 검수 사유·부족 사유 255자 경계 |
+| `KeywordEscapeRepositoryTest` (`outbound`) | 출고처·게시글 검색의 `%`, `_`, `!`를 글자 그대로 찾음 |
+| `SubscriptionBlockPathTest` (`common/config`) | 만료 조직의 묶음 피킹·리콜·마감 설정 변경 `403` |
 
 ## 공통(검색 조건) (`outbound`)
 

@@ -633,4 +633,18 @@ class AllocationServiceTest {
         allocationService.release(org.getId(), userId, order.getId());
         assertThat(auditActions()).containsExactlyInAnyOrder("OUTBOUND_ALLOCATED", "OUTBOUND_ALLOCATION_RELEASED");
     }
+
+    @Test
+    void 요청일이_지난_주문에는_오늘_이미_만료된_LOT를_할당하지_않는다() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
+        stock.addLot(1, 1, product.getId(), today.minusDays(3), 10);   // 요청일엔 유효, 오늘은 만료
+        stock.addLot(2, 2, product.getId(), today.plusDays(30), 10);
+        OutboundOrder order = OutboundOrder.create(org, customer, today.minusDays(10).atTime(9, 0));
+        order.addLine(product, 5);
+        outboundOrderRepository.save(order);
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::inventoryLotId).containsExactly(2L);
+    }
 }

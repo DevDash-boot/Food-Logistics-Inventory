@@ -20,8 +20,8 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
     @Query("""
             select c from Customer c
             where c.organization.id = :organizationId
-            and (:keyword is null or c.name like concat('%', :keyword, '%') 
-            or c.code like concat('%', :keyword, '%')) 
+            and (:keyword is null or c.name like concat('%', replace(replace(replace(:keyword, '!', '!!'), '%', '!%'), '_', '!_'), '%') escape '!' 
+            or c.code like concat('%', replace(replace(replace(:keyword, '!', '!!'), '%', '!%'), '_', '!_'), '%') escape '!') 
             and (:active is null or c.active = :active)
             """)
     Page<Customer> searchPage(@Param("organizationId") Long organizationId,

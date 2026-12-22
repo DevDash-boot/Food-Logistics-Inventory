@@ -3,6 +3,7 @@ package com.foodlogistics.outbound.picking;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
@@ -17,6 +18,7 @@ public class PickingReq {
     }
 
     // 라인별 실제 피킹 수량
-    public record LineDto(@NotNull Long pickingLineId, @NotNull Integer quantity, String shortReason) {
+    public record LineDto(@NotNull Long pickingLineId, @NotNull Integer quantity,
+                          @Size(max = 255, message = "부족 사유는 255자 이하입니다.") String shortReason) {
     }
 }

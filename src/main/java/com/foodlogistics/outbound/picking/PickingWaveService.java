@@ -49,7 +49,7 @@ public class PickingWaveService {
                 userId,
                 "PICKING_WAVE_CREATED",
                 "PickingWave", wave.getId(),
-                "피킹 묶음 생성, 작업 " + taskIds));
+                summaryOf(taskIds)));
         return toRes(organizationId, wave);
     }
 
@@ -64,7 +64,10 @@ public class PickingWaveService {
     @Transactional
     public PickingWaveRes.WaveDto start(Long organizationId, Long userId, Long waveId) {
         for (Long taskId : pickingRepository.findIdsByWaveId(waveId, organizationId)) {
-            pickingService.startTask(organizationId, userId, taskId);
+            // 잠그는 사이 묶음에서 빠진 작업 제외
+            if (isInWave(pickingService.findTaskForUpdate(organizationId, taskId), waveId)) {
+                pickingService.startTask(organizationId, userId, taskId);
+            }
         }
         PickingWave wave = findWaveForUpdate(organizationId, waveId);
         User user = userRepository.findById(userId)
@@ -84,8 +87,11 @@ public class PickingWaveService {
             }
         }
         for (Long taskId : pickingRepository.findIdsByWaveId(waveId, organizationId)) {
-            List<PickingReq.LineDto> lineDtoList = pickingService.findTaskForUpdate(organizationId, taskId)
-                    .getLines().stream()
+            PickingTask task = pickingService.findTaskForUpdate(organizationId, taskId);
+            if (!isInWave(task, waveId)) {
+                continue;
+            }
+            List<PickingReq.LineDto> lineDtoList = task.getLines().stream()
                     .map(pickingLine -> inputs.remove(pickingLine.getId()))
                     .filter(Objects::nonNull).toList();
             pickingService.completeTask(organizationId, userId, taskId, new PickingReq.CompleteDto(lineDtoList));
@@ -103,7 +109,7 @@ public class PickingWaveService {
     public PickingWaveRes.WaveDto delete(Long organizationId, Long userId, Long waveId, Long taskId) {
         PickingTask task = pickingService.findTaskForUpdate(organizationId, taskId);
         PickingWave wave = findWaveForUpdate(organizationId, waveId);
-        if (task.getWave() == null || !task.getWave().getId().equals(waveId)) {
+        if (!isInWave(task, waveId)) {
             throw new ApiException(ErrorCode.NOT_FOUND, "묶음에 없는 피킹 작업입니다.");
         }
         task.leaveWave();
@@ -116,6 +122,16 @@ public class PickingWaveService {
             return null;
         }
         return toRes(organizationId, wave);
+    }
+
+    private boolean isInWave(PickingTask task, Long waveId) {
+        return task.getWave() != null && task.getWave().getId().equals(waveId);
+    }
+
+    // 작업이 많으면 번호 대신 건수
+    private String summaryOf(List<Long> taskIds) {
+        String summary = "피킹 묶음 생성, 작업 " + taskIds;
+        return summary.length() <= 255 ? summary : "피킹 묶음 생성, 작업 " + taskIds.size() + "건";
     }
 
     private PickingWave findWaveForUpdate(Long organizationId, Long waveId) {

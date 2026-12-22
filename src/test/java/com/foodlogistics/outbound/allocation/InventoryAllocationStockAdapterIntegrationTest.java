@@ -5,6 +5,7 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransaction;
@@ -285,5 +286,37 @@ class InventoryAllocationStockAdapterIntegrationTest {
         assertThatThrownBy(() -> adapter.getCandidates(f.org(), f.otherProduct()))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    @Test
+    void 비활성_위치의_재고는_후보에서_뺀다() {
+        Fixture f = fixture();
+        tx.executeWithoutResult(status -> em.find(InventoryBalance.class, f.balance())
+                .getStorageLocation().changeStatus(InventoryStatus.INACTIVE));
+
+        assertThat(candidatesOf(f)).isEmpty();
+    }
+
+    @Test
+    void 삭제한_창고의_재고는_후보에서_뺀다() {
+        Fixture f = fixture();
+        tx.executeWithoutResult(status -> em.find(InventoryBalance.class, f.balance())
+                .getStorageLocation().getWarehouse().changeStatus(InventoryStatus.DELETED));
+
+        assertThat(candidatesOf(f)).isEmpty();
+    }
+
+    @Test
+    void 삭제한_상품의_재고는_후보에서_뺀다() {
+        Fixture f = fixture();
+        tx.executeWithoutResult(status -> em.createQuery(
+                        "update Product p set p.status = :status where p.id = :id")
+                .setParameter("status", InventoryStatus.DELETED).setParameter("id", f.product()).executeUpdate());
+
+        assertThat(candidatesOf(f)).isEmpty();
+    }
+
+    private List<FefoAllocator.Candidate> candidatesOf(Fixture f) {
+        return tx.execute(status -> adapter.getCandidatesForUpdate(f.org(), f.product())).candidates();
     }
 }

@@ -341,4 +341,15 @@ class PickingWaveApiTest {
     private Long idOf(String body) {
         return ((Number) JsonPath.read(body, "$.data.id")).longValue();
     }
+
+    @Test
+    void 작업이_많아_감사_로그_한도를_넘어도_묶을_수_있다() throws Exception {
+        stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 100);
+        Long[] taskIds = new Long[90];
+        for (int i = 0; i < taskIds.length; i++) {
+            taskIds[i] = allocatedTask(1);
+        }
+
+        createWave(taskIds).andExpect(status().isCreated());
+    }
 }

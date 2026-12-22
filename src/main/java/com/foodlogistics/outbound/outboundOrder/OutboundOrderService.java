@@ -302,10 +302,10 @@ public class OutboundOrderService {
                 "OUTBOUND_CANCELLED",
                 "OutboundOrder",
                 order.getId(),
-                "출고 요청 상태: " + previousStatus
+                fitSummary("출고 요청 상태: " + previousStatus
                         + " -> " + order.getStatus()
                         + (order.getCancelReason() == null ? "" : ", 취소 사유: " + order.getCancelReason())
-                        + (order.getCancelMemo() == null ? "" : ", 메모: " + order.getCancelMemo())
+                        + (order.getCancelMemo() == null ? "" : ", 메모: " + order.getCancelMemo()))
         ));
         return new OutboundOrderRes.OrderDto(order);
     }
@@ -369,6 +369,11 @@ public class OutboundOrderService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "조직을 찾을 수 없습니다."));
     }
 
+    // 감사 로그 컬럼 길이에 맞춘 요약, 메모 전문은 출고 요청에 보관
+    private String fitSummary(String summary) {
+        return summary.length() <= 255 ? summary : summary.substring(0, 252) + "...";
+    }
+
     // 마감 시각 이전 등록 여부
     private boolean isSameDayTarget(Long organizationId) {
         LocalTime cutoffTime = outboundSettingService.getCutoff(organizationId).cutoffTime();
@@ -405,7 +410,9 @@ public class OutboundOrderService {
                 .map(OutboundLine::getProductId)
                 .distinct()
                 .toList();
-        return shippableStockPort.getShippableQuantities(organizationId, productIds, outboundOrder.getRequestedDate().toLocalDate());
+        LocalDate baseDate = OutboundRequestDatePolicy.stockBaseDate(
+                outboundOrder.getRequestedDate().toLocalDate(), LocalDate.now(outboundClock));
+        return shippableStockPort.getShippableQuantities(organizationId, productIds, baseDate);
     }
 
     // 지난 출고 요청 복사

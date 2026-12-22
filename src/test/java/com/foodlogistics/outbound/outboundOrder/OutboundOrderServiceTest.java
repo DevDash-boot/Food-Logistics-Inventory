@@ -890,4 +890,35 @@ class OutboundOrderServiceTest {
                 new OutboundOrderReq.ChangeQuantityDto(30)
         ), ErrorCode.INVALID_STATE);
     }
+
+    @Autowired
+    FakeShippableStockPort shippableStock;
+
+    @Test
+    void 요청일이_지난_주문의_재고_확인은_오늘을_기준으로_한다() {
+        OutboundOrder order = OutboundOrder.create(organizationRepository.getReferenceById(orgId),
+                customerRepository.getReferenceById(customerId), LocalDateTime.now(BUSINESS_ZONE).minusDays(5));
+        order.addLine(productRepository.getReferenceById(productId), 1);
+        Long orderId = outboundOrderRepository.save(order).getId();
+
+        outboundOrderService.stockCheck(orgId, orderId);
+
+        assertThat(shippableStock.lastBaseDate()).isEqualTo(LocalDate.now(BUSINESS_ZONE));
+    }
+
+    @Test
+    void 취소_메모가_길어도_취소되고_감사_로그는_255자를_넘지_않는다() {
+        Long orderId = outboundOrderService.create(orgId, userId, new OutboundOrderReq.CreateDto(
+                LocalDateTime.now(BUSINESS_ZONE).plusDays(3), customerId,
+                List.of(new OutboundOrderReq.LineDto(productId, 1)), null)).id();
+
+        outboundOrderService.cancel(orgId, userId, orderId,
+                new OutboundOrderReq.CancelDto(OutboundCancelReason.OTHER, "가".repeat(500)));
+
+        assertThat(outboundOrderRepository.findById(orderId).orElseThrow().getStatus())
+                .isEqualTo(OutboundStatus.CANCELLED);
+        assertThat(auditLogRepository.findAll()).filteredOn(log -> "OUTBOUND_CANCELLED".equals(log.getAction()))
+                .allSatisfy(log -> assertThat(log.getChangeSummary()).hasSizeLessThanOrEqualTo(255))
+                .isNotEmpty();
+    }
 }

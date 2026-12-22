@@ -30,7 +30,9 @@ public class LotRecallService {
     @Transactional
     public LotRecallRes.RegisterDto register(Long organizationId, Long userId, LotRecallReq.CreateDto createDto) {
         Long lotId = createDto.lotId();
-        // 없는 LOT, 다른 조직의 LOT는 여기서 404
+        // 동시 등록을 막는 LOT 잠금, 이후 조회보다 먼저 실행
+        InventoryLot lot = allocationRepository.findLotForUpdate(lotId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "LOT를 찾을 수 없습니다."));
         LotTraceRes.TraceDto trace = lotTraceService.trace(organizationId, lotId);
         // 이미 리콜 중이면 409
         if (lotRecallRepository.existsActive(organizationId, lotId)) {
@@ -38,8 +40,6 @@ public class LotRecallService {
         }
         // 연관관계에 넣을 객체 조회
         Organization organization = organizationRepository.findById(organizationId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        InventoryLot lot = allocationRepository.findLot(lotId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         // 저장 + 감사 로그
         LotRecall saved = lotRecallRepository.save(LotRecall.create(organization, lot, createDto.reason()));

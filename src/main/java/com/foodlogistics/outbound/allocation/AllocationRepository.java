@@ -20,6 +20,15 @@ public interface AllocationRepository extends JpaRepository<Allocation, Long> {
             """)
     Optional<InventoryLot> findLot(Long lotId, Long organizationId);
 
+    // 리콜 등록 직렬화용 LOT 잠금
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+                select l from InventoryLot l
+                where l.id = :lotId
+                  and l.product.organization.id = :organizationId
+            """)
+    Optional<InventoryLot> findLotForUpdate(Long lotId, Long organizationId);
+
     // LOT별 출고 확정 내역 조회
     @Query("""
                 select pl from PickingLine pl

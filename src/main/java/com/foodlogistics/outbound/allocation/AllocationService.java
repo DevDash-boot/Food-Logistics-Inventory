@@ -9,6 +9,7 @@ import com.foodlogistics.outbound.lotRecall.LotRecallRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
+import com.foodlogistics.outbound.outboundOrder.OutboundRequestDatePolicy;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 import com.foodlogistics.outbound.picking.PickingService;
 import com.foodlogistics.outbound.shipment.ShippabilityChecker;
@@ -51,10 +52,16 @@ public class AllocationService {
     // 라인 하나의 FEFO 계산 결과
     private record LinePlan(OutboundLine line, FefoAllocator.Result result) { }
 
+    // 만료 판정일, 출고 요청일과 오늘 중 늦은 날
+    private LocalDate baseDate(OutboundOrder order) {
+        return OutboundRequestDatePolicy.stockBaseDate(order.getRequestedDate().toLocalDate(),
+                LocalDate.now(outboundClock));
+    }
+
     // 재고 수량, Allocation, 피킹, 출고 요청 상태는 바꾸지 않음
     private List<LinePlan> plan(Long organizationId, OutboundOrder outboundOrder, boolean lockStock) {
         // 라인을 productId 오름차순으로 처리 (데드락 방지)
-        LocalDate baseDate = outboundOrder.getRequestedDate().toLocalDate();    // 만료 판정일 = 출고 요청일
+        LocalDate baseDate = baseDate(outboundOrder);
         List<OutboundLine> lines = outboundOrder.getLines().stream()
                 .sorted(Comparator.comparing(OutboundLine::getProductId)).toList();
         // 리콜 중인 LOT는 후보에서 뺀다
@@ -210,7 +217,7 @@ public class AllocationService {
         }
         Set<Long> lotIds = allocations.stream().map(Allocation::getInventoryLotId).collect(Collectors.toSet());
         Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
-        LocalDate baseDate = order.getRequestedDate().toLocalDate();
+        LocalDate baseDate = baseDate(order);
 
         Map<Allocation, Integer> ranks = new IdentityHashMap<>();
         allocations.stream()

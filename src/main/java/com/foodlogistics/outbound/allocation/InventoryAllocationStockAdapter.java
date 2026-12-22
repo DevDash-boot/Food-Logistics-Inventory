@@ -4,6 +4,7 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
@@ -52,6 +53,7 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
     // 잠금 조회와 잠금 없는 조회가 같은 변환을 쓴다.
     private StockCandidates toStockCandidates(Long organizationId, Long productId, List<InventoryBalance> balances) {
         List<FefoAllocator.Candidate> candidates = balances.stream()
+                .filter(this::isAllocatable)
                 .map(balance -> new FefoAllocator.Candidate(
                         balance.getId(),
                         balance.getInventoryLot().getId(),
@@ -62,6 +64,13 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
         Product product = productRepository.findByIdAndOrganizationId(productId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "상품을 찾을 수 없습니다."));
         return new StockCandidates(product.getMinShippableDays(), candidates);
+    }
+
+    // 사용 중인 위치와 창고, 삭제되지 않은 상품
+    private boolean isAllocatable(InventoryBalance balance) {
+        return balance.getStorageLocation().getStatus() == InventoryStatus.ACTIVE
+                && balance.getStorageLocation().getWarehouse().getStatus() == InventoryStatus.ACTIVE
+                && balance.getInventoryLot().getProduct().getStatus() != InventoryStatus.DELETED;
     }
 
     // 가용 수량을 할당 수량으로 옮기고 이력 저장
