@@ -2,6 +2,7 @@ package com.foodlogistics.inventory.domain.inventoryBalance;
 
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.InventoryStatus;
@@ -14,6 +15,7 @@ import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +32,7 @@ public class InventoryChangeService {
     private final InventoryTransactionRepository inventoryTransactionRepository;
     private final UserRepository userRepository;
     private final EntityManager entityManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public void putaway(
@@ -92,6 +95,15 @@ public class InventoryChangeService {
         );
 
         inventoryTransactionRepository.save(transaction);
+
+        // 입고 적치로 가용 재고가 증가한 이력을 남긴다.
+        publishAudit(
+                organizationId,
+                userId,
+                "INVENTORY_PUTAWAY",
+                savedBalance.getId(),
+                "적치 수량: " + quantity
+        );
     }
 
     // 반품 재입고와 거래 이력 기록
@@ -134,6 +146,15 @@ public class InventoryChangeService {
                         user
                 )
         );
+
+        // 반품 재입고로 가용 재고가 증가한 이력을 남긴다.
+        publishAudit(
+                organizationId,
+                userId,
+                "INVENTORY_RETURN_RESTOCKED",
+                savedBalance.getId(),
+                "반품 재입고 수량: " + quantity
+        );
     }
 
     @Transactional
@@ -175,6 +196,15 @@ public class InventoryChangeService {
                         user
                 )
         );
+
+        // 반품 상품이 격리 재고로 들어간 이력을 남긴다.
+        publishAudit(
+                organizationId,
+                userId,
+                "INVENTORY_RETURN_QUARANTINED",
+                savedBalance.getId(),
+                "반품 격리 수량: " + quantity
+        );
     }
 
     // 만료 LOT의 가용 재고를 폐기 대기 격리 재고로 이동한다.
@@ -199,6 +229,15 @@ public class InventoryChangeService {
                         disposalRequestId,
                         user
                 )
+        );
+
+        // 만료 재고를 폐기 대기 격리 재고로 옮긴 이력을 남긴다.
+        publishAudit(
+                organizationId,
+                userId,
+                "INVENTORY_EXPIRED_QUARANTINED",
+                balance.getId(),
+                "만료 재고 격리 수량: " + quantity
         );
     }
 
@@ -225,6 +264,15 @@ public class InventoryChangeService {
                         disposalRequestId,
                         user
                 )
+        );
+
+        // 격리된 만료 재고를 실제 폐기한 이력을 남긴다.
+        publishAudit(
+                organizationId,
+                userId,
+                "INVENTORY_EXPIRED_DISPOSED",
+                balance.getId(),
+                "만료 재고 폐기 수량: " + quantity
         );
     }
 
@@ -276,5 +324,23 @@ public class InventoryChangeService {
                         .inventoryLot(lot)
                         .storageLocation(location)
                         .build());
+    }
+
+    // 재고 엔터티를 대상으로 감사 로그 이벤트를 발행한다.
+    private void publishAudit(
+            Long organizationId,
+            Long userId,
+            String action,
+            Long inventoryBalanceId,
+            String summary
+    ) {
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                action,
+                "InventoryBalance",
+                inventoryBalanceId,
+                summary
+        ));
     }
 }

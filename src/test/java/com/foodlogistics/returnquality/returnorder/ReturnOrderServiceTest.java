@@ -710,6 +710,17 @@ class ReturnOrderServiceTest {
                         fixture.lot().getId(), fixture.location().getId())
                 .orElseThrow()
                 .getAvailableQuantity()).isEqualTo(1);
+
+        // 같은 요청 키 재시도에도 재입고 감사 로그는 한 건만 남는다.
+        var auditLogs = auditLogRepository.searchByOrganization(
+                organization.getId(),
+                org.springframework.data.domain.PageRequest.of(0, 20)
+        );
+
+        assertThat(auditLogs.getContent())
+                .filteredOn(log -> "RETURN_RESTOCKED".equals(log.getAction()))
+                .filteredOn(log -> returnOrder.getId().equals(log.getTargetId()))
+                .hasSize(1);
     }
 
     @Test
