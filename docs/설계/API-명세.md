@@ -1216,6 +1216,25 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 | GET | `/api/audit-logs` | 상태·수량 변경 감사 로그 |
 | GET | `/api/health` | 애플리케이션 상태 확인 |
 
+### 감사 로그 조회
+
+`GET /api/audit-logs`는 로그인한 조직의 감사 로그를 페이징 조회한다. 조직 범위는 로그인 정보에서 적용하며 요청으로 조직 ID를 받지 않는다. 조회 권한은 `ORG_ADMIN`이다.
+
+- 조회 파라미터: 공통 페이징 파라미터 `page`, `size`, `sort`
+- 허용 정렬 기준: `createdAt`, `id`, `action`, `targetType`
+- 각 로그 항목: `id`, `userId`, `username`, `action`, `targetType`, `targetId`, `changeSummary`, `createdAt`
+- 성공 응답은 공통 `ApiResponse<PageResponse<AuditLogRes>>` 형식을 따른다.
+
+주요 감사 행위:
+
+| 영역 | 행위 |
+|---|---|
+| 입고 | `INBOUND_CREATED`, `INBOUND_UPDATED`, `INBOUND_CANCELLED`, `INBOUND_INSPECTED`, `INBOUND_CONFIRMED` |
+| 적치 | `PUTAWAY_STARTED`, `PUTAWAY_PROCESSED`, `PUTAWAY_HELD` |
+| 재고 | `INVENTORY_PUTAWAY`, `INVENTORY_RETURN_RESTOCKED`, `INVENTORY_RETURN_QUARANTINED`, `INVENTORY_EXPIRED_QUARANTINED`, `INVENTORY_EXPIRED_DISPOSED` |
+| 반품 | `RETURN_REGISTERED`, `RETURN_INSPECTION_RECORDED`, `RETURN_RESTOCKED`, `RETURN_DISPOSED`, `RETURN_QUARANTINED` |
+| 폐기 신청 | `INVENTORY_DISPOSAL_REQUESTED`, `INVENTORY_DISPOSAL_APPROVED`, `INVENTORY_DISPOSAL_REJECTED`, `INVENTORY_DISPOSAL_PROCESSED` |
+
 ## 동시성 기준
 
 - `POST /api/outbound-orders/{id}/allocate`는 LOT 가용 수량을 잠근 뒤 할당한다.

@@ -95,6 +95,19 @@ class InboundReceivingTest {
                 new InboundOrderReq.OrderReq(supplier.getId(), LocalDate.now().plusDays(1), lines));
     }
 
+    private long auditCount(Long orderId, String action) {
+        return em.createQuery("""
+            SELECT COUNT(a)
+            FROM AuditLog a
+            WHERE a.targetType = 'InboundOrder'
+              AND a.targetId = :orderId
+              AND a.action = :action
+            """, Long.class)
+                .setParameter("orderId", orderId)
+                .setParameter("action", action)
+                .getSingleResult();
+    }
+
     private InboundOrderReq.InspectionReq line(Long id, int pass, int fail, String temperature) {
         var lot = new InboundOrderReq.LotInspectionReq(100, MADE, MADE.plusYears(5),
                 fail > 0 ? "온도 불량" : null, temperature == null ? null : new BigDecimal(temperature), pass, fail);
@@ -376,5 +389,80 @@ class InboundReceivingTest {
                 """.formatted(supplier.getId(), LocalDate.now().plusDays(1), product.getId())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void 입고_등록_수정_취소_검수_확정_감사로그를_기록한다() {
+        // 첫 번째 주문은 등록과 수정을 확인한다.
+        var created = order(product);
+
+        service.update(
+                principal,
+                created.inboundOrderId(),
+                new InboundOrderReq.UpdateOrderReq(
+                        null,
+                        LocalDate.now().plusDays(2),
+                        null,
+                        null,
+                        null
+                )
+        );
+
+        // 두 번째 주문은 등록과 취소를 확인한다.
+        var cancelled = order(product);
+        service.cancel(principal, cancelled.inboundOrderId());
+
+        // 세 번째 주문은 등록, 검수, 확정을 확인한다.
+        var inspected = order(product);
+        service.inspection(
+                principal,
+                new InboundOrderReq.OrderInspectionReq(List.of(
+                        line(
+                                inspected.lines().getFirst().inboundLineId(),
+                                100,
+                                0,
+                                "4"
+                        )
+                )),
+                inspected.inboundOrderId()
+        );
+        service.confirm(principal, inspected.inboundOrderId());
+
+        em.flush();
+
+        assertThat(auditCount(
+                created.inboundOrderId(),
+                "INBOUND_CREATED"
+        )).isEqualTo(1);
+
+        assertThat(auditCount(
+                created.inboundOrderId(),
+                "INBOUND_UPDATED"
+        )).isEqualTo(1);
+
+        assertThat(auditCount(
+                cancelled.inboundOrderId(),
+                "INBOUND_CREATED"
+        )).isEqualTo(1);
+
+        assertThat(auditCount(
+                cancelled.inboundOrderId(),
+                "INBOUND_CANCELLED"
+        )).isEqualTo(1);
+
+        assertThat(auditCount(
+                inspected.inboundOrderId(),
+                "INBOUND_CREATED"
+        )).isEqualTo(1);
+
+        assertThat(auditCount(
+                inspected.inboundOrderId(),
+                "INBOUND_INSPECTED"
+        )).isEqualTo(1);
+
+        assertThat(auditCount(
+                inspected.inboundOrderId(),
+                "INBOUND_CONFIRMED"
+        )).isEqualTo(1);
     }
 }
