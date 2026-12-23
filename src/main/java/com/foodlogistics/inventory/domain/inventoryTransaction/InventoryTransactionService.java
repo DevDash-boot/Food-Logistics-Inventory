@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.inventoryTransaction;
 
+import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
@@ -28,7 +29,7 @@ public class InventoryTransactionService {
         }
 
         Pageable pageable = PageRequest.of(
-                page, 20, Sort.by(Sort.Direction.DESC, "createdAt", "id")
+                page, InventoryPagination.PAGE_SIZE, Sort.by(Sort.Direction.DESC, "createdAt", "id")
         );
 
         Page<InventoryTransactionResponse.ListItem> transactions =

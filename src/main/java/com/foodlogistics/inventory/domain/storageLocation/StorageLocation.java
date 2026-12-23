@@ -100,14 +100,21 @@ public class StorageLocation {
         this.usedCapacity += quantity;
     }
 
+    // 재고 감소 시 보관 위치 사용 용량 감소
     public void decreaseUsedCapacity(int quantity) {
+
         if (quantity <= 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST);
         }
-        if (usedCapacity < quantity) {
-            throw new ApiException(ErrorCode.INVALID_STATE, "보관 위치 사용 용량이 재고 수량보다 작습니다");
+
+        // 현재 사용량보다 많은 수량을 차감하는 것을 방지한다.
+        if (quantity > this.usedCapacity) {
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "보관 위치의 사용 용량보다 많은 수량을 차감할 수 없습니다."
+            );
         }
 
-        usedCapacity -= quantity;
+        this.usedCapacity -= quantity;
     }
 }
