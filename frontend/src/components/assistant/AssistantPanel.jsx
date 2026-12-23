@@ -11,8 +11,6 @@ import './AssistantPanel.css'
 // 오류 code를 사용자에게 보여 줄 문구로 바꾼다
 function errorText(error) {
   switch (error.code) {
-    case 'AI_UNAVAILABLE':
-      return 'AI 도우미가 응답하지 않습니다. 잠시 후 다시 시도해 주세요.'
     case 'FORBIDDEN':
       return '대화가 만료되었습니다. 다시 한 번 보내 주세요.'
     default:
@@ -80,7 +78,7 @@ function AssistantPanel() {
       })
       setConversationId(data.conversationId)
       setResponse(data)
-      const screen = data.type === 'CHANGE' ? null : findScreen(text, location.pathname)
+      const screen = data.type === 'CHANGE' ? null : findScreen(text, location.pathname, fields.map((field) => field.label))
       setSuggestion(screen && { ...screen, message: text })
       setSelected(new Set(data.changes.map((_, index) => index)))
       setMessage('')
@@ -95,11 +93,11 @@ function AssistantPanel() {
 
   useEffect(() => {
     if (!pending) return
-    // 화면이 다 그려진 뒤에 새 화면의 입력란으로 같은 지시를 보낸다
+    // 새 화면의 선택 목록 로딩 대기
     const timer = setTimeout(() => {
       navigate(location.pathname, { replace: true, state: null })
       send(pending)
-    })
+    }, 500)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending])

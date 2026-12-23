@@ -15,10 +15,10 @@ function textOf(node) {
   return copy.textContent.replace(/\s+/g, ' ').trim()
 }
 
-// 입력란의 이름을 찾는다 (label, aria-label, placeholder 순)
+// 입력란의 이름을 찾는다 (aria-label, label, placeholder 순)
 function labelOf(element) {
   const fromLabel = element.labels?.length ? textOf(element.labels[0]) : ''
-  return fromLabel || element.getAttribute('aria-label') || element.placeholder || ''
+  return element.getAttribute('aria-label') || fromLabel || element.placeholder || ''
 }
 
 // HTML 입력란 종류를 서버의 FieldType으로 바꾼다
@@ -26,6 +26,7 @@ function typeOf(element) {
   if (element.tagName === 'SELECT') return 'SELECT'
   if (element.type === 'number') return 'NUMBER'
   if (element.type === 'date') return 'DATE'
+  if (element.type === 'datetime-local') return 'DATETIME'
   return 'TEXT'
 }
 
