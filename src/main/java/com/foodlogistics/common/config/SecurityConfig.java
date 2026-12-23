@@ -76,6 +76,7 @@ public class SecurityConfig {
     @Order(1)   // 숫자가 작은 체인부터 매칭되도록. 1 -> 2 순으로 동작함.
     SecurityFilterChain swaggerFilterChain(HttpSecurity http) throws Exception {
         http.securityMatcher("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**")
+
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         return http.build();
     }
@@ -175,6 +176,12 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook")
                                 .permitAll()
 
+                                .requestMatchers(HttpMethod.POST, "/api/inventory/disposal-requests/*/approve",
+                                        "/api/inventory/disposal-requests/*/reject")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/inventory/disposal-requests",
+                                        "/api/inventory/disposal-requests/*/process")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .anyRequest()
                                 .authenticated())
                 .addFilterBefore(corsFilter(allowedOrigins, objectMapper), UsernamePasswordAuthenticationFilter.class)

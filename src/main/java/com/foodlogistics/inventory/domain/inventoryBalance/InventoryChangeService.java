@@ -177,6 +177,87 @@ public class InventoryChangeService {
         );
     }
 
+    // 만료 LOT의 가용 재고를 폐기 대기 격리 재고로 이동한다.
+    @Transactional
+    public void quarantineExpiredInventory(
+            Long organizationId,
+            Long inventoryBalanceId,
+            int quantity,
+            Long disposalRequestId,
+            Long userId
+    ) {
+        User user = findUserInOrganization(organizationId, userId);
+        InventoryBalance balance = findBalanceForDisposal(organizationId, inventoryBalanceId);
+
+        validateExpiredLot(balance);
+        balance.quarantineAvailable(quantity);
+
+        inventoryTransactionRepository.save(
+                InventoryTransaction.expiredLotQuarantine(
+                        balance,
+                        quantity,
+                        disposalRequestId,
+                        user
+                )
+        );
+    }
+
+    // 격리된 만료 LOT를 부분 또는 전량 폐기한다.
+    @Transactional
+    public void disposeExpiredInventory(
+            Long organizationId,
+            Long inventoryBalanceId,
+            int quantity,
+            Long disposalRequestId,
+            Long userId
+    ) {
+        User user = findUserInOrganization(organizationId, userId);
+        InventoryBalance balance = findBalanceForDisposal(organizationId, inventoryBalanceId);
+
+        validateExpiredLot(balance);
+        balance.decreaseQuarantined(quantity);
+        balance.getStorageLocation().decreaseUsedCapacity(quantity);
+
+        inventoryTransactionRepository.save(
+                InventoryTransaction.expiredLotDisposal(
+                        balance,
+                        quantity,
+                        disposalRequestId,
+                        user
+                )
+        );
+    }
+
+    private User findUserInOrganization(Long organizationId, Long userId) {
+        return userRepository.findById(userId)
+                .filter(user -> user.getOrganization() != null
+                        && organizationId.equals(user.getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private InventoryBalance findBalanceForDisposal(Long organizationId, Long inventoryBalanceId) {
+        InventoryBalance balance = inventoryBalanceRepository.findById(inventoryBalanceId)
+                .filter(item -> organizationId.equals(
+                        item.getInventoryLot().getProduct().getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 적치와 같은 잠금 순서로 위치를 먼저 잠가 교착 가능성을 줄인다.
+        storageLocalRepository.findForUpdateByIdAndWarehouseOrganizationId(
+                        balance.getStorageLocation().getId(),
+                        organizationId
+                )
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        entityManager.refresh(balance, LockModeType.PESSIMISTIC_WRITE);
+        return balance;
+    }
+
+    private void validateExpiredLot(InventoryBalance balance) {
+        if (!balance.getInventoryLot().getExpirationDate().isBefore(LocalDate.now())) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "만료된 LOT만 폐기할 수 있습니다");
+        }
+    }
+
     private InventoryBalance findOrCreateBalanceForUpdate(InventoryLot lot, StorageLocation location) {
         var existing = inventoryBalanceRepository
                 .findByInventoryLotIdAndStorageLocationId(lot.getId(), location.getId());

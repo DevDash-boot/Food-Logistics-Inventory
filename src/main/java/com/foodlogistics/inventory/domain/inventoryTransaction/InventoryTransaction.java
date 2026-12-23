@@ -171,4 +171,52 @@ public class InventoryTransaction {
                 .createdBy(createdBy)
                 .build();
     }
+
+    // 만료 LOT를 폐기 대기 격리 재고로 이동한 거래 이력
+    public static InventoryTransaction expiredLotQuarantine(
+            InventoryBalance balance,
+            int quantity,
+            Long disposalRequestId,
+            User createdBy
+    ) {
+        if (balance == null || quantity <= 0
+                || disposalRequestId == null || createdBy == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(balance)
+                .type(InventoryTransactionType.QUARANTINE)
+                .availableDelta(-quantity)
+                .allocatedDelta(0)
+                .quarantinedDelta(quantity)
+                .referenceType("INVENTORY_DISPOSAL_REQUEST")
+                .referenceId(disposalRequestId)
+                .createdBy(createdBy)
+                .build();
+    }
+
+    // 승인된 만료 LOT를 실제 폐기한 거래 이력
+    public static InventoryTransaction expiredLotDisposal(
+            InventoryBalance balance,
+            int quantity,
+            Long disposalRequestId,
+            User createdBy
+    ) {
+        if (balance == null || quantity <= 0
+                || disposalRequestId == null || createdBy == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(balance)
+                .type(InventoryTransactionType.DISPOSAL)
+                .availableDelta(0)
+                .allocatedDelta(0)
+                .quarantinedDelta(-quantity)
+                .referenceType("INVENTORY_DISPOSAL_REQUEST")
+                .referenceId(disposalRequestId)
+                .createdBy(createdBy)
+                .build();
+    }
 }

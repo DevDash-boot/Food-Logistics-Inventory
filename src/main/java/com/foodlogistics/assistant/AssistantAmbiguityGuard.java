@@ -58,7 +58,7 @@ final class AssistantAmbiguityGuard {
 
     // 되물은 뒤의 답이 후보 중 정확히 한 입력란을 가리키면 그 입력란을 돌려준다. "입고 말고 출고"는 말고 뒤를 본다
     static AssistantReq.FieldDto pick(String message, List<AssistantReq.FieldDto> candidates) {
-        if (!isShortReply(message) || rejects(message, candidates)) {
+        if (!isShortReply(message, candidates) || rejects(message, candidates)) {
             return null;
         }
         List<AssistantReq.FieldDto> mentioned = mentionedIn(chosenPart(message), candidates);
@@ -67,7 +67,7 @@ final class AssistantAmbiguityGuard {
 
     // "입고 말고", "입고 아니야"처럼 입력란을 말했지만 고르지 않은 답인지 본다
     static boolean rejects(String message, List<AssistantReq.FieldDto> candidates) {
-        if (!isShortReply(message) || mentionedIn(normalize(message), candidates).isEmpty()) {
+        if (!isShortReply(message, candidates) || mentionedIn(normalize(message), candidates).isEmpty()) {
             return false;
         }
         String chosen = chosenPart(message);
@@ -75,8 +75,16 @@ final class AssistantAmbiguityGuard {
                 || NEGATIVE_WORDS.stream().anyMatch(chosen::contains);
     }
 
-    private static boolean isShortReply(String message) {
+    // 후보 이름의 앞말을 뺀 길이와 숫자 검사
+    private static boolean isShortReply(String message, List<AssistantReq.FieldDto> candidates) {
         String text = normalize(message);
+        for (AssistantReq.FieldDto field : candidates) {
+            String label = normalize(field.label());
+            String qualifier = label.substring(0, label.length() - normalize(lastWord(field.label())).length());
+            if (!qualifier.isEmpty()) {
+                text = text.replace(qualifier, "");
+            }
+        }
         return text.length() <= 15 && text.chars().noneMatch(Character::isDigit);
     }
 

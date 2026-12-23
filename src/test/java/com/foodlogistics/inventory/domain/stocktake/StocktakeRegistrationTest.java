@@ -1838,10 +1838,10 @@ class StocktakeRegistrationTest {
         String url = "jdbc:mysql://127.0.0.1:" + System.getenv("STOCKTAKE_MYSQL_TEST_PORT")
                 + "/" + schema + "?allowPublicKeyRetrieval=true&sslMode=DISABLED";
         var before = org.flywaydb.core.Flyway.configure().dataSource(url, "root", "")
-                .target("20261223.1").load();
+                .target("20261223.2").load();
         var initial = before.migrate();
-        assertThat(initial.migrationsExecuted).isEqualTo(29);
-        assertThat(initial.targetSchemaVersion).isEqualTo("20261223.1");
+        assertThat(initial.migrationsExecuted).isEqualTo(30);
+        assertThat(initial.targetSchemaVersion).isEqualTo("20261223.2");
         var w = work(1, 70, 20, 10, 300, 150);
         complete(w, 90);
         long lot = jdbc.queryForObject("select inventory_lot_id from inventory_balance_tb where id=?", Long.class, w.balance());
@@ -1862,10 +1862,10 @@ class StocktakeRegistrationTest {
         String columns = "id,stocktake_line_id,quantity_delta,reason_type,reason,approver_id";
         var original = jdbc.queryForList("select " + columns + " from " + table + " order by id");
         var after = org.flywaydb.core.Flyway.configure().dataSource(url, "root", "")
-                .target("20261223.2").load();
+                .target("20261223.3").load();
         var upgrade = after.migrate();
         assertThat(upgrade.migrationsExecuted).isOne();
-        assertThat(upgrade.migrations).extracting(item -> item.version).containsExactly("20261223.2");
+        assertThat(upgrade.migrations).extracting(item -> item.version).containsExactly("20261223.3");
         after.validate();
         assertThat(jdbc.queryForList("select " + columns + " from " + table + " order by id")).isEqualTo(original);
         assertThat(jdbc.queryForList("select request_id from " + table + " order by id", String.class))

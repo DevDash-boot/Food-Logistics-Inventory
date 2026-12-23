@@ -937,6 +937,66 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 - 감사 로그 `LOT_RECALL_REGISTERED`, `LOT_RECALL_RELEASED`를 남긴다.
 - 알려진 한계: `stock-check`와 출고 요청 등록 시의 가용 수량에는 리콜 LOT가 아직 포함된다. 재고(#5) 연동 때 함께 제외한다.
 
+#### 창고 만료 재고 폐기 (#12)
+
+| Method | Path | 설명 |
+|---|---|---|
+| POST | `/api/inventory/disposal-requests` | 수동 폐기 요청 생성 |
+| GET | `/api/inventory/disposal-requests` | 폐기 요청 목록 조회 |
+| GET | `/api/inventory/disposal-requests/{id}` | 폐기 요청 상세 조회 |
+| POST | `/api/inventory/disposal-requests/{id}/approve` | 폐기 승인 및 재고 격리 |
+| POST | `/api/inventory/disposal-requests/{id}/reject` | 폐기 요청 반려 |
+| POST | `/api/inventory/disposal-requests/{id}/process` | 부분·전량 폐기 처리 |
+
+- 만료 LOT만 폐기 요청할 수 있다.
+- 요청 출처는 `MANUAL`, `SCHEDULED`로 구분한다.
+- 스케줄러는 만료 재고의 폐기 요청을 자동 생성한다.
+- 승인 시 가용 수량을 격리 수량으로 이동한다.
+- 폐기 처리 시 격리 수량과 보관 위치 사용 용량을 차감하고 거래 이력을 기록한다.
+- 부분 폐기 시 `IN_PROGRESS`, 전량 폐기 시 `COMPLETED`로 전환한다.
+- 상태값은 `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `IN_PROGRESS`, `COMPLETED`다.
+
+##### 폐기 요청 생성
+
+`POST /api/inventory/disposal-requests`
+
+- 요청 헤더 `Idempotency-Key` 필수
+- 요청 본문 예시
+  `{"inventoryBalanceId": 1, "quantity": 5, "reason": "유통기한 만료"}`
+- 성공 시 `201 Created`
+- 같은 요청 키 또는 같은 재고의 진행 중인 폐기 요청은 중복 생성할 수 없다.
+
+##### 폐기 요청 반려
+
+`POST /api/inventory/disposal-requests/{id}/reject`
+
+- 요청 본문 예시
+  `{"reason": "폐기 대상 재확인 필요"}`
+- 성공 시 `200 OK`
+
+##### 폐기 처리
+
+`POST /api/inventory/disposal-requests/{id}/process`
+
+- 요청 본문 예시
+  `{"quantity": 2}`
+- 승인된 요청의 남은 수량 범위에서 처리한다.
+- 성공 시 `200 OK`
+
+##### 폐기 요청 응답
+
+- 생성·상세·승인·반려·처리 응답은 `ApiResponse<InventoryDisposalRequestRes>`를 사용한다.
+- 목록은 `ApiResponse<PageResponse<InventoryDisposalRequestRes>>`를 사용한다.
+- 응답 필드는 다음과 같다.
+  - `id`, `inventoryBalanceId`, `inventoryLotId`
+  - `lotNumber`, `expirationDate`, `locationCode`
+  - `source`, `status`
+  - `requestedQuantity`, `disposedQuantity`, `reason`
+  - `requestedById`, `requestedByName`
+  - `decidedById`, `decidedByName`, `rejectionReason`
+  - `requestedAt`, `decidedAt`, `completedAt`
+- 목록은 `status`로 필터링할 수 있다.
+
 ### 반품·품질
 
 | Method | Path | 설명 |

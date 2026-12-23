@@ -98,6 +98,11 @@ function OutboundDetailPage() {
   const pickedTotal = task ? task.lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : 0
   const shortTotal = allocatedTotal - pickedTotal
 
+  // 같은 LOT의 줄 구분용 입력란 이름
+  const lotName = (line) => {
+    const duplicated = task.lines.filter((l) => l.inventoryLotId === line.inventoryLotId).length > 1
+    return `LOT ${line.inventoryLotId}${duplicated ? ` ${line.locationCode ?? line.pickSequence}` : ''}`
+  }
   const pickOf = (line) => picks[line.id] ?? { quantity: String(line.allocatedQuantity), shortReason: '' }
   const setPick = (line, patch) => setPicks({ ...picks, [line.id]: { ...pickOf(line), ...patch } })
 
@@ -232,7 +237,7 @@ function OutboundDetailPage() {
                             type="number"
                             min="0"
                             max={line.allocatedQuantity}
-                            aria-label={`LOT ${line.inventoryLotId} 피킹 수량`}
+                            aria-label={`${lotName(line)} 피킹 수량`}
                             value={pickOf(line).quantity}
                             onChange={(e) => setPick(line, { quantity: e.target.value })}
                           />
@@ -241,7 +246,7 @@ function OutboundDetailPage() {
                           <input
                             className="ob-input"
                             placeholder="덜 담았을 때만"
-                            aria-label={`LOT ${line.inventoryLotId} 부족 사유`}
+                            aria-label={`${lotName(line)} 부족 사유`}
                             value={pickOf(line).shortReason}
                             onChange={(e) => setPick(line, { shortReason: e.target.value })}
                           />
