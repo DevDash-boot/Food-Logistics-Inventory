@@ -121,5 +121,25 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
             Pageable pageable
     );
 
+    // 실사 대상 재고 일괄 조회
+// 선택한 재고가 로그인 조직과 실사 대상 창고에 소속되어 있는지 확인한다.
+    @Query("""
+        SELECT b
+        FROM InventoryBalance b
+        JOIN b.inventoryLot l
+        JOIN l.product p
+        JOIN b.storageLocation s
+        JOIN s.warehouse w
+        WHERE b.id IN :inventoryBalanceIds
+        AND p.organization.id = :organizationId
+        AND w.organization.id = :organizationId
+        AND w.id = :warehouseId
+        ORDER BY b.id ASC
+        """)
+    List<InventoryBalance> findAllForStocktake(
+            @Param("inventoryBalanceIds") List<Long> inventoryBalanceIds,
+            @Param("organizationId") Long organizationId,
+            @Param("warehouseId") Long warehouseId
+    );
 
 }

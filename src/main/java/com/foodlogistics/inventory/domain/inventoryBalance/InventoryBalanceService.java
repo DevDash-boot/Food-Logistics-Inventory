@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.inventoryBalance;
 
+import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
@@ -40,7 +41,7 @@ public class InventoryBalanceService {
         LocalDate expiredBefore = status == InventoryBalanceFilter.EXPIRED ?
                 LocalDate.now(ZoneId.of("Asia/Seoul")) : null;
 
-        Pageable pageable = PageRequest.of(page, 20, Sort.by("id"));
+        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, Sort.by("id"));
 
         Page<InventoryBalanceResponse.ListItem> balances =
                 inventoryBalanceRepository
@@ -109,7 +110,7 @@ public class InventoryBalanceService {
 
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
 
-        Pageable pageable = PageRequest.of(page, 20);
+        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE);
 
         Page<InventoryBalanceResponse.ListItem> balances =
                 inventoryBalanceRepository
