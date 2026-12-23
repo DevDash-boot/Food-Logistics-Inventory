@@ -61,6 +61,10 @@
 | `GET /api/putaway-tasks` | `id`, `createdAt`, `plannedQuantity`, `remainingQuantity` |
 | `GET /api/outbound-orders` | `requestedDate`, `id`, `priority` (`priority,asc`는 상→중→하, `desc`는 하→중→상이고 같으면 납기·요청 번호순) |
 | `GET /api/customers` | `name`, `code`, `id` |
+| `GET /api/audit-logs` | `createdAt`, `id`, `action`, `targetType` |
+| `GET /api/warehouses/{id}/locations` | `code`(기본값), `id`, `storageType`, `capacity` |
+| `GET /api/returns` | `id`, `status` |
+| `GET /api/payments` | `id`(기본값, 내림차순), `paidAt`, `amount`, `status` |
 
 ## 에러 응답 형식
 
@@ -100,6 +104,7 @@
 | 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
+| 404 | `NOT_FOUND_USER` | 계정이 존재하지 않음 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
 | 406 | `NOT_ACCEPTABLE` | `Accept`로 요청한 응답 형식(JSON 외)을 만들 수 없음. 본문 없이 상태 코드만 전달될 수 있다 |
 | 409 | `CONFLICT` | 중복 등록 등 일반적인 상태 충돌, 서비스 검사를 지나친 DB 무결성 제약 위반 |
@@ -108,6 +113,7 @@
 | 409 | `INSUFFICIENT_STOCK` | 가용 재고 부족(만료 LOT·다른 요청에 할당된 수량 제외 후) |
 | 415 | `MEDIA_TYPE_NOT_SUPPORTED` | 지원하지 않는 요청 본문 형식(`Content-Type`). JSON 본문 API는 `application/json`만 받는다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 예상하지 못한 서버 오류 |
+| 503 | `AI_UNAVAILABLE` | AI 도우미(모델 서버)를 사용할 수 없음 |
 
 - 도메인 전용 코드(예: `EXPIRED_LOT`)는 담당 파트가 필요할 때 이 표에 행을 추가하고, HTTP 상태는 위 상태 규칙(`400/403/404/409`)을 따른다.
 - 하나의 `code`는 하나의 HTTP 상태에만 대응한다.
@@ -845,6 +851,26 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 | POST | `/api/returns/{id}/restock` | 재판매 가능 상품 재입고 |
 | POST | `/api/returns/{id}/quarantine` | 품질 보류·격리 |
 | POST | `/api/returns/{id}/dispose` | 폐기 처리 |
+
+
+반품 처리 요청과 응답:
+
+- 공통 성공 응답은 `ApiResponse<ReturnOrderRes>`이며 HTTP `200`이다. `data`에는 `id`, `outboundOrderId`, `status`, `reason`, `lines`, `inspection`이 포함된다.
+- 재입고 요청 `POST /api/returns/{id}/restock`:
+  `{"inventoryLotId": 1, "storageLocationId": 2, "quantity": 3}`
+- 격리 요청 `POST /api/returns/{id}/quarantine`:
+  `{"inventoryLotId": 1, "storageLocationId": 2, "quantity": 3, "reason": "품질 확인 필요"}`
+- 폐기 요청 `POST /api/returns/{id}/dispose`:
+  `{"quantity": 3, "reason": "폐기 대상"}`
+- 재입고·격리는 `QUALITY_STAFF`, `ORG_ADMIN`이 가능하고 폐기는 `ORG_ADMIN`만 가능하다.
+- 요청 수량은 1 이상이어야 하고, 해당 반품의 상품별·전체 누계를 넘을 수 없다. 재입고는 만료되지 않은 LOT만 허용한다.
+- 부분 처리 중에는 반품 상태가 `INSPECTING`으로 유지되고, 전체 반품 수량 처리가 끝나면 각각 `RESTOCKED`, `QUARANTINED`, `DISPOSED`로 바뀐다.
+- 검수 결과가 처리 종류와 맞지 않거나 현재 상태에서 처리할 수 없으면 `409 INVALID_STATE`다. 수량·요청값 검증 실패는 `400 VALIDATION_FAILED`, 권한 부족은 `403 FORBIDDEN`, 없는 반품·다른 조직 데이터는 `404 NOT_FOUND`다.
+- 재입고·격리·폐기 성공 시 해당 처리 수량의 감사 로그를 남긴다.
+- 재입고·격리·폐기 요청에는 `Idempotency-Key` 헤더가 필수다. 키는 1~100자여야 한다.
+- 같은 반품에 같은 키로 재요청하면 `409 DUPLICATE_REQUEST`를 반환한다. 중복 여부는 처리 종류와 관계없이 반품별로 확인한다.
+- 같은 요청을 재시도할 때는 최초 요청과 같은 키를 보내고, 새 처리 요청에는 새 키를 사용한다.
+- 예시 헤더: `Idempotency-Key: 7b70b64c-1eb1-438b-9433-7a21b69a56f0`
 
 ### 구독·결제
 

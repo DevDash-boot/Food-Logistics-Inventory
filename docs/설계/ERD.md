@@ -88,6 +88,9 @@ erDiagram
   InboundOrder ||--o{ ReturnToSupplier : may_return
   QualityHold ||--o{ ReturnToSupplier : released_by
   ReturnOrder ||--o{ DisposalRecord : may_dispose
+  User ||--o{ DisposalRecord : approves
+  ReturnOrder ||--o{ ReturnProcessingRequest : records
+  User ||--o{ ReturnProcessingRequest : processes
 
   User {
     bigint id PK
@@ -449,6 +452,14 @@ erDiagram
     bigint approver_id FK
     datetime approved_at
   }
+  ReturnProcessingRequest {
+    bigint id PK
+    bigint return_order_id FK
+    string request_key
+    string processing_type
+    bigint processed_by FK
+    datetime created_at
+  }
 ```
 
 ## 파트별 ERD
@@ -461,7 +472,7 @@ erDiagram
 | 입고 | A | `inbound` | InboundOrder, InboundLine, ReceivingInspection, PutawayTask, PutawayLine. 거래처는 `inventory.domain.supplier.Supplier` 참조 |
 | 재고·창고 | B | `inventory` | Product, Warehouse, StorageLocation, InventoryLot, InventoryBalance, InventoryTransaction, InventoryMovement, Stocktake, StocktakeLine, InventoryAdjustment |
 | 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingLine, ShippingInspection |
-| 반품·품질 | D | `returnquality` | ReturnOrder, ReturnLine, ReturnInspection, QualityHold, ReturnToSupplier, DisposalRecord |
+| 반품·품질 | D | `returnquality` | ReturnOrder, ReturnLine, ReturnInspection, QualityHold, ReturnToSupplier, DisposalRecord, ReturnProcessingRequest |
 | 구독·결제 | D | `subscription` | SubscriptionPlan, Subscription, BillingKey, Payment, PaymentWebhookEvent |
 | 게시판 | C | `board` | BoardPost, BoardComment |
 
@@ -924,6 +935,9 @@ erDiagram
   QualityHold ||--o{ ReturnToSupplier : released_by
   InboundOrder ||--o{ ReturnToSupplier : may_return
   ReturnOrder ||--o{ DisposalRecord : may_dispose
+  User ||--o{ DisposalRecord : approves
+  ReturnOrder ||--o{ ReturnProcessingRequest : records
+  User ||--o{ ReturnProcessingRequest : processes
 
   ReturnOrder {
     bigint id PK
@@ -970,6 +984,16 @@ erDiagram
     bigint return_order_id FK
     int quantity
     bigint approver_id FK
+    string reason
+    datetime approved_at
+  }
+  ReturnProcessingRequest {
+    bigint id PK
+    bigint return_order_id FK
+    string request_key
+    string processing_type
+    bigint processed_by FK
+    datetime created_at
   }
   Organization {
     bigint id PK
@@ -1085,7 +1109,7 @@ erDiagram
 - 기본키는 `Long`·`BIGINT AUTO_INCREMENT`이고 상태값은 `@Enumerated(EnumType.STRING)`으로 문자열 저장한다.
 - `User.password`에는 `BCryptPasswordEncoder`로 만든 해시를 저장한다. 컬럼 이름은 `password`다.
 - `Role.roleCode`는 `role_tb.role_code` 컬럼에 저장한다. 화면에 보이는 역할 이름(예: 조직 관리자)은 `RoleCode` enum의 설명 문구에서 가져온다.
-- `UserRole`은 자체 `id`를 갖고 `(user_id, role_id)` 복합 유일 제약을 건다.
+- `return_processing_request_tb`는 `(return_order_id, request_key)` 조합에 UNIQUE 제약을 둔다. 같은 반품에서 같은 요청 키가 다시 처리되는 것을 막는다.
 - 아직 다른 파트 엔터티가 없는 연관은 임시로 `organizationId`·`productId` 같은 `Long` 필드로 두고, 엔터티가 생기면 `@ManyToOne`으로 바꾼다(예: `Allocation`의 재고 참조).
 
 ### 식품 기능 추가분 (제안)
