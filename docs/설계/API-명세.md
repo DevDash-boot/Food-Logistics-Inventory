@@ -196,6 +196,8 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | Method | Path | 허용 역할 | 적용 |
 |---|---|---|---|
 | POST | `/api/users` | `ORG_ADMIN` | 적용 |
+| POST | `/api/stocktakes`, `/api/stocktakes/{id}/complete` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/inventory/adjustments` | `ORG_ADMIN` | 적용 |
 | POST | `/api/outbound-orders/**` (등록·취소·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/outbound-orders/**` (수량 수정, 우선순위 변경) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
@@ -688,9 +690,11 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | POST | `/api/inventory/movements` | 위치 이동 요청 |
 | POST | `/api/inventory/movements/{id}/complete` | 위치 이동 완료 |
 | POST | `/api/inventory/movements/{id}/cancel` | 위치 이동 취소 |
-| POST | `/api/stocktakes` | 재고실사 생성 |
+| POST | `/api/stocktakes` | 창고별 실사 생성 |
+| GET | `/api/stocktakes` | 조직별 실사 목록 조회 |
+| GET | `/api/stocktakes/{id}` | 실사 상세 및 LOT·위치별 조사 결과 조회 |
 | POST | `/api/stocktakes/{id}/complete` | 실사 완료 및 차이 계산 |
-| POST | `/api/inventory/adjustments` | 재고 조정 |
+| POST | `/api/inventory/adjustments` | 실사 상세별 재고 조정 승인 및 반영 |
 | GET | `/api/inventory/transactions` | 재고 거래 이력 조회 |
 
 #### 재고 조회 기준 (#5)
@@ -755,6 +759,99 @@ LOT 상세의 `data` 예시
 ```
 
 세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 완료 요청마다 내부 재고 서비스가 `referenceType=PUTAWAY_LINE`, `referenceId=lineId`로 거래를 기록한다. 별도 등록 API는 없다.
+
+#### 재고 실사·조정 (#7)
+
+**실사 등록** `POST /api/stocktakes` 요청 예시
+
+```json
+{
+  "warehouseId": 3,
+  "inventoryBalanceIds": [21]
+}
+```
+
+- 로그인 조직의 활성 창고와 해당 창고의 재고를 선택한다. `inventoryBalanceIds`는 재고 조회의 `id` 목록이며, 한 건 이상 중복 없이 입력한다. 대상 중 하나라도 조회할 수 없으면 전체 등록을 취소한다.
+- 등록 시점의 가용·할당·격리 수량 합계와 재고 버전을 상세별로 기록한다. 합계가 2,147,483,647을 넘으면 `409 INVALID_STATE`다.
+
+등록 응답(`201`)의 `data` 예시
+
+```json
+{
+  "id": 8, "warehouseId": 3, "warehouseName": "서울 물류센터",
+  "status": "IN_PROGRESS", "startedAt": "2026-12-22T09:00:00"
+}
+```
+
+**실사 조회**
+
+| 요청 | 응답(`200`) |
+|---|---|
+| `GET /api/stocktakes?page=0` | 로그인 조직의 실사를 ID 내림차순으로 조회한다. 페이지는 0부터 시작하며 기본값은 0, 페이지당 20건이다. `data.content[]`는 등록 응답 필드에 `completedAt`을 추가한다. |
+| `GET /api/stocktakes/8` | 목록 한 건에 `lines`를 추가한다. 실사 상세 ID 오름차순이며, 실측 전에는 `completedAt`, `countedQuantity`, `remainingQuantity`가 `null`이다. |
+
+**실사 완료** `POST /api/stocktakes/8/complete` 요청 예시
+
+```json
+{
+  "lines": [
+    { "stocktakeLineId": 31, "countedQuantity": 25 }
+  ]
+}
+```
+
+- 상세 조회에서 받은 `stocktakeLineId`별로 실측 수량을 한 번씩 모두 입력한다. 0은 실물이 없다는 뜻이다. 누락·중복·음수·다른 실사의 상세 ID는 `400 INVALID_REQUEST`다.
+- 완료 시 실측 수량과 완료 시각을 저장한다. 실제 재고와 위치 사용량은 조정 승인 시 변경한다. 차이가 없는 실사는 `COMPLETED`를 유지한다.
+
+완료 응답(`200`) 및 완료 직후 상세 조회의 `data` 예시
+
+```json
+{
+  "id": 8, "warehouseId": 3, "warehouseName": "서울 물류센터",
+  "status": "COMPLETED", "startedAt": "2026-12-22T09:00:00", "completedAt": "2026-12-22T09:30:00",
+  "lines": [
+    {
+      "stocktakeLineId": 31, "inventoryBalanceId": 21, "productId": 5,
+      "sku": "YOGURT-001", "productName": "플레인 요거트", "inventoryLotId": 7,
+      "lotNumber": "LOT-001", "expirationDate": "2026-12-23", "storageLocationId": 9,
+      "locationCode": "A-01", "systemQuantity": 30, "countedQuantity": 25,
+      "adjustedQuantity": 0, "remainingQuantity": -5
+    }
+  ]
+}
+```
+
+**재고 조정 승인** `POST /api/inventory/adjustments` 요청 예시
+
+```json
+{
+  "stocktakeId": 8, "stocktakeLineId": 31, "quantityDelta": -3,
+  "reasonType": "LOSS", "reason": "창고 내 분실 3개 확인",
+  "requestId": "958a6152-89b1-4dec-a40a-44a24aadba23"
+}
+```
+
+- 모든 필드가 필수다. 승인자는 JWT의 사용자로 기록한다. `reasonType`은 `DAMAGE`, `LOSS`, `COUNT_ERROR`, `RECEIVING_ERROR`, `SHIPPING_ERROR`, `OTHER` 중 하나다. `reason`은 공백만 입력할 수 없으며 최대 255자다.
+- `requestId`는 클라이언트가 승인 요청마다 생성하는 UUID다. 같은 요청을 재전송할 때는 기존 값을 사용한다. 이미 반영된 요청은 `409`로 거절하며, 다음 부분 승인에는 새 UUID를 쓴다.
+- `remainingQuantity = countedQuantity - systemQuantity - adjustedQuantity`다. 이번 조정량(`quantityDelta`)은 남은 차이와 같은 방향으로 입력한다. 양수는 증가, 음수는 차감이다. 가용 수량과 위치 사용량만 같은 양만큼 변경한다.
+
+부분 승인 응답(`201`)의 `data` 예시
+
+```json
+{
+  "id": 42, "stocktakeId": 8, "stocktakeLineId": 31, "inventoryBalanceId": 21,
+  "quantityDelta": -3, "adjustedQuantity": -3, "remainingQuantity": -2,
+  "reasonType": "LOSS", "reason": "창고 내 분실 3개 확인", "approverId": 3, "status": "COMPLETED"
+}
+```
+
+위 실사에서 남은 2개를 추가 차감하면 누적 조정량은 -5, 남은 수량은 0이 된다. 승인 후 모든 상세의 차이가 해소되면 실사 상태가 `ADJUSTED`로 바뀐다.
+
+| 상태 코드 | 주요 실패 조건 |
+|---|---|
+| 400 | 요청값 검증 실패, 음수 페이지, 조정량이 0이거나 남은 차이와 반대 방향 |
+| 404 | 대상이 없거나 다른 조직 소속, 요청한 실사에 속하지 않는 조정 대상 |
+| 409 | 실사 중복 완료, 완료 전 조정, 재고 버전 불일치, 중복 승인 요청, 남은 차이 초과, 가용 수량·위치 용량 부족, 조정 시 창고·위치가 비활성 또는 삭제 상태 |
 
 ### 출고·FEFO·피킹
 

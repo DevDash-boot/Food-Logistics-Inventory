@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.product;
 
+import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -99,7 +100,7 @@ public class ProductService {
             case NAME -> Sort.by("name").ascending().and(Sort.by("id"));
         };
 
-        Pageable pageable = PageRequest.of(page, 20, sort);
+        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, sort);
 
         Page<ProductResponse.ListProducts> products = productRepository
                 .findProducts(organizationId, InventoryStatus.DELETED, categoryGroup, categoryId, pageable)

@@ -106,11 +106,12 @@ public class SecurityConfig {
                                         "/favicon.ico")
                                 .permitAll()
 
-//                                카테고리 관리
                                 .requestMatchers(HttpMethod.POST, "/api/product-categories")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/products", "/api/suppliers",
                                         "/api/warehouses", "/api/warehouses/{id}/locations")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/warehouses/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/products/{id}", "/api/suppliers/{id}",
                                         "/api/storage-locations/{locationId}")
@@ -120,6 +121,11 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.DELETE, "/api/product-categories/{id}", "/api/suppliers/{id}",
                                         "/api/products/{id}", "/api/warehouses/{id}", "/api/storage-locations/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/stocktakes",
+                                        "/api/stocktakes/{id}/complete")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/inventory/adjustments")
+                                .hasRole("ORG_ADMIN")
 
                                 .requestMatchers(HttpMethod.POST , "/api/users")
                                 .hasRole("ORG_ADMIN")
@@ -170,8 +176,6 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook")
                                 .permitAll()
 
-                                .requestMatchers(HttpMethod.PATCH, "/api/warehouses/{id}")
-                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/inventory/disposal-requests/*/approve",
                                         "/api/inventory/disposal-requests/*/reject")
                                 .hasRole("ORG_ADMIN")

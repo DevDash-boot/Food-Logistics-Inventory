@@ -102,6 +102,30 @@ public class InventoryTransaction {
                 .build();
     }
 
+    // 실사 조정 승인에 따른 재고 거래 이력 생성
+    public static InventoryTransaction adjustment(
+            InventoryBalance inventoryBalance,
+            int quantityDelta,
+            Long adjustmentId,
+            User createdBy
+    ) {
+
+        if (quantityDelta == 0 || adjustmentId == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(inventoryBalance)
+                .type(InventoryTransactionType.ADJUSTMENT)
+                .availableDelta(quantityDelta)
+                .allocatedDelta(0)
+                .quarantinedDelta(0)
+                .referenceType("INVENTORY_ADJUSTMENT")
+                .referenceId(adjustmentId)
+                .createdBy(createdBy)
+                .build();
+    }
+
     // 반품 재입고 거래 이력 생성
     public static InventoryTransaction returnRestock(
             InventoryBalance balance,
