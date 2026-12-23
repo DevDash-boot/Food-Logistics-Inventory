@@ -30,7 +30,8 @@ class ProductPolicyMainUpgradeTest {
                     """)).isOne();
         }
 
-        var current = Flyway.configure().dataSource(url, "root", password).load();
+        // 이후 이슈의 마이그레이션을 제외하고 #5의 두 버전만 검증한다.
+        var current = Flyway.configure().dataSource(url, "root", password).target("20261218.5").load();
         var upgrade = current.migrate();
         assertThat(upgrade.migrationsExecuted).isEqualTo(2);
         assertThat(upgrade.migrations).extracting(item -> item.version)

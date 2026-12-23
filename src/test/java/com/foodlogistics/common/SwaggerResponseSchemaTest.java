@@ -471,6 +471,21 @@ class SwaggerResponseSchemaTest {
         get("/api/inventory/lots/{lotNumber}", "LOT-SCHEMA-INV");
         get("/api/inventory/expiring");
         get("/api/inventory/transactions");
+
+        long stocktakeId = dataId(post("/api/stocktakes", 201, """
+                {"warehouseId":%d,"inventoryBalanceIds":[%d]}
+                """.formatted(warehouseId, balance.getId())));
+        get("/api/stocktakes");
+        JsonNode detail = get("/api/stocktakes/{id}", stocktakeId);
+        long lineId = detail.path("data").path("lines").path(0).path("stocktakeLineId").asLong();
+        assertThat(lineId).isPositive();
+        post("/api/stocktakes/{id}/complete", 200, """
+                {"lines":[{"stocktakeLineId":%d,"countedQuantity":11}]}
+                """.formatted(lineId), stocktakeId);
+        post("/api/inventory/adjustments", 201, """
+                {"stocktakeId":%d,"stocktakeLineId":%d,"quantityDelta":1,
+                 "reasonType":"COUNT_ERROR","reason":"실측 수량 차이","requestId":"%s"}
+                """.formatted(stocktakeId, lineId, java.util.UUID.randomUUID()));
     }
 
     private void boardFlow() throws Exception {
