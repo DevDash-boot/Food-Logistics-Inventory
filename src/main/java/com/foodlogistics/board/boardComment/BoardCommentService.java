@@ -44,6 +44,21 @@ public class BoardCommentService {
         return new BoardCommentRes.ListDto(comment);
     }
 
+    // 댓글 수정
+    @Transactional
+    public BoardCommentRes.ListDto updateComment(JwtPrincipal principal, Long postId, Long commentId,
+                                                 BoardCommentReq.UpdateCommentDto req) {
+        getHandover(principal.organizationId(), postId);
+        BoardComment comment = boardCommentRepository.findByIdAndPostId(commentId, postId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "댓글을 찾을 수 없습니다."));
+        // 수정은 작성자 본인만 가능
+        if (!comment.isWrittenBy(principal.userId())) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "작성자만 수정할 수 있습니다.");
+        }
+        comment.edit(req.content());
+        return new BoardCommentRes.ListDto(comment);
+    }
+
     // 댓글 삭제
     @Transactional
     public void deleteComment(JwtPrincipal principal, Long postId, Long commentId) {

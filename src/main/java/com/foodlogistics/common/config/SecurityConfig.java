@@ -59,7 +59,7 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
-        config.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE));
+        config.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "Idempotency-Key"));
         config.setExposedHeaders(List.of(HttpHeaders.AUTHORIZATION, "Refresh-Token"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -148,6 +148,8 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/customers")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/returns/*/dispose")
+                                .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/returns/**")
                                 .hasAnyRole("QUALITY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/audit-logs")
@@ -162,6 +164,8 @@ public class SecurityConfig {
                                 .hasAnyRole("INBOUND_STAFF" , "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/inbound-orders/**")
                                 .hasAnyRole("INBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/putaway-tasks/**")
+                                .hasAnyRole("INBOUND_STAFF", "INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/subscriptions/*/cancel", "/api/subscriptions/*/resume")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/subscriptions")

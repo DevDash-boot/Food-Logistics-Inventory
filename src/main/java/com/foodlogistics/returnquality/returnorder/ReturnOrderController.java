@@ -3,9 +3,11 @@ package com.foodlogistics.returnquality.returnorder;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.returnquality.disposal.ReturnDisposalReq;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.web.PageableDefault;
+import com.foodlogistics.common.web.AllowedSort;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -36,7 +38,7 @@ public class ReturnOrderController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @RequestParam(required = false) ReturnOrderStatus status,
             @RequestParam(required = false) Long outboundOrderId,
-            @PageableDefault(size = 20) Pageable pageable) {
+            @ParameterObject @AllowedSort({"id", "status"}) Pageable pageable) {
         PageResponse<ReturnOrderRes> result = returnOrderService.search(principal.organizationId(), status, outboundOrderId, pageable);
         return ApiResponse.ok(result);
     }
@@ -56,5 +58,57 @@ public class ReturnOrderController {
             @Valid @RequestBody ReturnInspectionReq request) {
         ReturnInspection inspection = returnOrderService.inspection(principal.organizationId(), principal.userId(), id, request);
         return ApiResponse.created(new ReturnOrderRes.InspectionRes(inspection));
+    }
+
+    @PostMapping("/{id}/restock")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> restock(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody ReturnRestockReq request
+
+    ) {
+        ReturnOrderRes result = returnOrderService.restock(
+                principal.organizationId(),
+                principal.userId(),
+                id,
+                requestKey,
+                request
+        );
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/{id}/dispose")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> dispose(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody ReturnDisposalReq request
+    ) {
+        ReturnOrderRes result = returnOrderService.dispose(
+                principal.organizationId(),
+                principal.userId(),
+                id,
+                requestKey,
+                request
+        );
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/{id}/quarantine")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> quarantine(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody ReturnQuarantineReq request
+    ) {
+        ReturnOrderRes result = returnOrderService.quarantine(
+                principal.organizationId(),
+                principal.userId(),
+                id,
+                requestKey,
+                request
+        );
+        return ApiResponse.ok(result);
     }
 }

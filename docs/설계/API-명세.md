@@ -58,8 +58,13 @@
 | `GET /api/inbound-orders` | `id`, `expectedDate`, `createdAt` |
 | `GET /api/inbound-orders/quality-holds` | `id`, `createdAt`, `quantity`, `remainingQuantity` |
 | `GET /api/inbound-orders/return-to-supplier` | `id`, `returnQuantity`, `processedAt` |
+| `GET /api/putaway-tasks` | `id`, `createdAt`, `plannedQuantity`, `remainingQuantity` |
 | `GET /api/outbound-orders` | `requestedDate`, `id`, `priority` (`priority,asc`는 상→중→하, `desc`는 하→중→상이고 같으면 납기·요청 번호순) |
 | `GET /api/customers` | `name`, `code`, `id` |
+| `GET /api/audit-logs` | `createdAt`, `id`, `action`, `targetType` |
+| `GET /api/warehouses/{id}/locations` | `code`(기본값), `id`, `storageType`, `capacity` |
+| `GET /api/returns` | `id`, `status` |
+| `GET /api/payments` | `id`(기본값, 내림차순), `paidAt`, `amount`, `status` |
 
 ## 에러 응답 형식
 
@@ -99,6 +104,7 @@
 | 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
+| 404 | `NOT_FOUND_USER` | 계정이 존재하지 않음 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
 | 406 | `NOT_ACCEPTABLE` | `Accept`로 요청한 응답 형식(JSON 외)을 만들 수 없음. 본문 없이 상태 코드만 전달될 수 있다 |
 | 409 | `CONFLICT` | 중복 등록 등 일반적인 상태 충돌, 서비스 검사를 지나친 DB 무결성 제약 위반 |
@@ -107,6 +113,7 @@
 | 409 | `INSUFFICIENT_STOCK` | 가용 재고 부족(만료 LOT·다른 요청에 할당된 수량 제외 후) |
 | 415 | `MEDIA_TYPE_NOT_SUPPORTED` | 지원하지 않는 요청 본문 형식(`Content-Type`). JSON 본문 API는 `application/json`만 받는다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 예상하지 못한 서버 오류 |
+| 503 | `AI_UNAVAILABLE` | AI 도우미(모델 서버)를 사용할 수 없음 |
 
 - 도메인 전용 코드(예: `EXPIRED_LOT`)는 담당 파트가 필요할 때 이 표에 행을 추가하고, HTTP 상태는 위 상태 규칙(`400/403/404/409`)을 따른다.
 - 하나의 `code`는 하나의 HTTP 상태에만 대응한다.
@@ -206,6 +213,8 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | GET | `/api/inbound-orders`, `/api/inbound-orders/{id}`, `/api/inbound-orders/quality-holds`, `/api/inbound-orders/return-to-supplier` | 로그인 사용자, 본인 조직만 조회 | 적용 |
 | POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/putaway-tasks`, `/api/putaway-tasks/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
+| POST | `/api/putaway-tasks/{id}/start`, `/api/putaway-tasks/{id}/complete`, `/api/putaway-tasks/{id}/hold` | `INBOUND_STAFF`, `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
 | POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
@@ -542,7 +551,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 }
 ```
 
-LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번의 LOT는 전량 격리되어 확정 응답에 포함되지 않는다. 4번은 합격한 50개만 적치 대기 상태가 된다. 가용 재고 반영은 #27의 적치 완료 시점이다.
+LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번의 LOT는 전량 격리되어 확정 응답에 포함되지 않는다. 4번은 합격한 50개만 적치 대기 상태가 된다. 확정과 동시에 합격 수량이 양수인 LOT마다 [적치 작업](#적치)을 하나 생성한다. 각 위치에 실제로 적치한 수량만 가용 재고에 더한다.
 
 | 오류 | 발생 조건 |
 |---|---|
@@ -603,13 +612,71 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 
 ### 적치
 
-| Method | Path | 설명 |
+입고·재고 담당자와 화면 개발자를 위한 #27 계약이다. 2026-12-22에 로컬 MySQL에서 [HTTP 요청과 결과](../테스트/수동/A-입고-사용자.md#적치-작업과-재고-반영-27)를 확인했다. 경로의 `{id}`는 적치 작업 번호 `taskId`다.
+
+| Method | Path | 동작 |
 |---|---|---|
-| GET | `/api/putaway-tasks` | 적치 작업 목록 |
-| GET | `/api/putaway-tasks/{id}` | 적치 작업 상세 |
-| POST | `/api/putaway-tasks/{id}/start` | 적치 시작 |
-| POST | `/api/putaway-tasks/{id}/complete` | 적치 완료 및 위치 재고 반영 |
-| POST | `/api/putaway-tasks/{id}/hold` | 적치 보류 |
+| GET | `/api/putaway-tasks` | 조직별 목록·검색 |
+| GET | `/api/putaway-tasks/{id}` | 작업 정보와 처리 이력 `lines`를 상세 ID 오름차순으로 반환 |
+| POST | `/api/putaway-tasks/{id}/start` | 본문 없이 시작 또는 재개. `PENDING`·`ON_HOLD` → `IN_PROGRESS` |
+| POST | `/api/putaway-tasks/{id}/complete` | 진행 중인 작업에서 한 위치에 부분 또는 전량 적치 |
+| POST | `/api/putaway-tasks/{id}/hold` | 진행 중인 작업을 `ON_HOLD`로 변경. 본문은 `{"holdReason":"냉장 공간 확인"}`. 사유는 공백만 허용하지 않으며 최대 1,000자 |
+
+세 POST의 성공 응답은 `200`이고 `data`는 `null`이다. 시작·재개 시 요청자가 담당자가 된다. 재개해도 최초 시작 시각과 마지막 보류 정보가 유지된다. 적치 처리자는 해당 완료 요청을 보낸 사용자다.
+
+**목록 조회** — `GET /api/putaway-tasks?orderId=3&productId=1&status=PENDING&size=1`
+
+`orderId`(입고 번호), `productId`, `status`는 모두 선택 조건이다. 기본값은 `page=0`, `size=20`, `sort=id,desc`다. 아래 예시는 확정 직후의 `data`다.
+
+```json
+{
+  "content": [{
+    "taskId": 3, "inboundOrderId": 3, "productId": 1, "productName": "Milk",
+    "lotNumber": "LOT-20261222-6", "storageType": "CHILLED",
+    "plannedQuantity": 30, "completedQuantity": 0, "remainingQuantity": 30,
+    "assigneeName": null, "status": "PENDING", "createdAt": "2026-12-22T17:52:47.750242"
+  }],
+  "page": 0, "size": 1, "totalElements": 2, "totalPages": 2
+}
+```
+
+**부분 적치** — `POST /api/putaway-tasks/2/complete`
+
+```json
+{"storageLocationId":1,"quantity":20,"remainingQuantity":50}
+```
+
+세 값 모두 필수다. 위치 ID와 이번 수량은 양수다. `remainingQuantity`에는 **처리 전 마지막으로 조회한 잔량**을 보낸다. 위 요청이 성공하면 20개가 즉시 가용 재고가 되고 잔량은 30개다. 다음 요청에는 30을 보낸다. 작업 잔량이 0이면 `COMPLETED`가 되고 같은 입고의 모든 작업이 완료되면 입고 주문도 `COMPLETED`가 된다.
+
+**상세 조회** — `GET /api/putaway-tasks/2`의 부분 적치 직후 `data` 예시
+
+```json
+{
+  "taskId": 2, "inboundOrderId": 3, "productId": 1, "productName": "Milk",
+  "lotId": 4, "lotNumber": "LOT-20261220-4", "manufacturedDate": "2026-12-20",
+  "expirationDate": "2027-01-30", "storageType": "CHILLED",
+  "plannedQuantity": 50, "completedQuantity": 20, "remainingQuantity": 30,
+  "status": "IN_PROGRESS", "assigneeName": "in27",
+  "holdReason": null, "heldStaffName": null, "heldAt": null,
+  "createdAt": "2026-12-22T17:52:47.747733", "startedAt": "2026-12-22T17:52:57.038143",
+  "completedAt": null,
+  "lines": [{
+    "lineId": 4, "storageLocationId": 1, "warehouseName": "Depot", "locationCode": "C1",
+    "quantity": 20, "remainingQuantity": 30, "processorName": "stock27",
+    "createdAt": "2026-12-22T17:53:06.744993"
+  }]
+}
+```
+
+`lines[].remainingQuantity`는 해당 처리 **직후**의 잔량이다. 적치 전에는 `lines`가 빈 배열이다. 실패하면 작업·위치 사용량·상세·재고·거래 이력이 모두 롤백된다.
+
+| 응답 | 발생 조건 |
+|---|---|
+| `400 VALIDATION_FAILED` | 필수 값 누락, 수량 0 이하, 음수 잔량, 빈 보류 사유, 허용하지 않은 정렬 필드 |
+| `400 INVALID_REQUEST` | 조회한 잔량과 현재 잔량 불일치, 잔량 초과, 보관 유형 불일치. 잔량이 달라졌다면 상세를 다시 조회한다. |
+| `403 FORBIDDEN` / `403 SUBSCRIPTION_REQUIRED` | 변경 권한 부족 / 업무 변경을 허용하는 구독 없음 |
+| `404 NOT_FOUND` | 작업 또는 위치가 없거나 다른 조직에 속함 |
+| `409 INVALID_STATE` | 중복 시작, 시작 전·보류 중·완료 후 적치, 위치 용량 초과 또는 비활성 창고·위치 |
 
 ### 재고·실사
 
@@ -691,7 +758,7 @@ LOT 상세의 `data` 예시
 }
 ```
 
-세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 반영은 #27 완료 처리에서 호출할 내부 서비스이며 #5에 별도 등록 API는 없다.
+세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 완료 요청마다 내부 재고 서비스가 `referenceType=PUTAWAY_LINE`, `referenceId=lineId`로 거래를 기록한다. 별도 등록 API는 없다.
 
 #### 재고 실사·조정 (#7)
 
@@ -882,6 +949,26 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 | POST | `/api/returns/{id}/quarantine` | 품질 보류·격리 |
 | POST | `/api/returns/{id}/dispose` | 폐기 처리 |
 
+
+반품 처리 요청과 응답:
+
+- 공통 성공 응답은 `ApiResponse<ReturnOrderRes>`이며 HTTP `200`이다. `data`에는 `id`, `outboundOrderId`, `status`, `reason`, `lines`, `inspection`이 포함된다.
+- 재입고 요청 `POST /api/returns/{id}/restock`:
+  `{"inventoryLotId": 1, "storageLocationId": 2, "quantity": 3}`
+- 격리 요청 `POST /api/returns/{id}/quarantine`:
+  `{"inventoryLotId": 1, "storageLocationId": 2, "quantity": 3, "reason": "품질 확인 필요"}`
+- 폐기 요청 `POST /api/returns/{id}/dispose`:
+  `{"quantity": 3, "reason": "폐기 대상"}`
+- 재입고·격리는 `QUALITY_STAFF`, `ORG_ADMIN`이 가능하고 폐기는 `ORG_ADMIN`만 가능하다.
+- 요청 수량은 1 이상이어야 하고, 해당 반품의 상품별·전체 누계를 넘을 수 없다. 재입고는 만료되지 않은 LOT만 허용한다.
+- 부분 처리 중에는 반품 상태가 `INSPECTING`으로 유지되고, 전체 반품 수량 처리가 끝나면 각각 `RESTOCKED`, `QUARANTINED`, `DISPOSED`로 바뀐다.
+- 검수 결과가 처리 종류와 맞지 않거나 현재 상태에서 처리할 수 없으면 `409 INVALID_STATE`다. 수량·요청값 검증 실패는 `400 VALIDATION_FAILED`, 권한 부족은 `403 FORBIDDEN`, 없는 반품·다른 조직 데이터는 `404 NOT_FOUND`다.
+- 재입고·격리·폐기 성공 시 해당 처리 수량의 감사 로그를 남긴다.
+- 재입고·격리·폐기 요청에는 `Idempotency-Key` 헤더가 필수다. 키는 1~100자여야 한다.
+- 같은 반품에 같은 키로 재요청하면 `409 DUPLICATE_REQUEST`를 반환한다. 중복 여부는 처리 종류와 관계없이 반품별로 확인한다.
+- 같은 요청을 재시도할 때는 최초 요청과 같은 키를 보내고, 새 처리 요청에는 새 키를 사용한다.
+- 예시 헤더: `Idempotency-Key: 7b70b64c-1eb1-438b-9433-7a21b69a56f0`
+
 ### 구독·결제
 
 조직 관리자 역할만 구독 신청·해지·환불을 할 수 있다. 상세 규칙은 [구독·결제](../기능/구독-결제.md)를 참고한다.
@@ -920,18 +1007,19 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 | PATCH | `/api/handovers/{id}/status` | 처리 상태 변경 |
 | DELETE | `/api/handovers/{id}` | 삭제(작성자, `ORG_ADMIN`) |
 | POST | `/api/handovers/{id}/comments` | 댓글 작성 |
+| PATCH | `/api/handovers/{id}/comments/{commentId}` | 댓글 수정(작성자만) |
 | DELETE | `/api/handovers/{id}/comments/{commentId}` | 댓글 삭제(작성자, `ORG_ADMIN`) |
 
 #### 요청
 
 | 요청 | 항목 |
 |---|---|
-| 공지 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `pinned`(작성은 생략하면 `false`, 수정은 필수) |
-| 인수인계 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `category`(필수) |
+| 공지 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `pinned`(작성은 생략하면 `false`, 수정은 필수), `displayStartDate`·`displayEndDate`(선택, `yyyy-MM-dd`. 종료일이 시작일보다 빠르면 `400`. 수정에서 보내지 않으면 기간 제한이 지워진다) |
+| 인수인계 작성·수정 | `title`(필수, 200자 이하), `content`(필수, 10000자 이하), `category`(필수), `outboundOrderId`(선택, 1 이상. `category`가 `OUTBOUND`일 때만 가능하며 같은 조직의 출고 요청이 아니면 `404`. 수정에서 보내지 않으면 연결이 지워진다) |
 | 처리 상태 변경 | `status`(`OPEN`, `DONE`) |
-| 댓글 작성 | `content`(필수, 1000자 이하) |
+| 댓글 작성·수정 | `content`(필수, 1000자 이하) |
 | 공지 목록 조건 | `keyword`, `page`, `size` |
-| 인수인계 목록 조건 | `category`, `status`, `writerId`, `keyword`, `page`, `size` |
+| 인수인계 목록 조건 | `category`, `status`, `writerId`, `keyword`, `mine`, `staleDays`, `page`, `size`. `mine=true`는 내가 쓴 글만이며 `writerId`와 함께 보내면 `mine`이 우선한다. `staleDays=n`은 처리 전(`OPEN`)이고 n일 이상 지난 글만이며 `status`를 무시하고 음수는 `400`이다 |
 
 - 조직 ID와 작성자 ID는 요청에서 받지 않고 로그인 정보에서 정한다.
 - 감사 로그를 남긴다: 처리 상태 변경(`HANDOVER_STATUS_CHANGED`, 값이 바뀔 때만), 삭제(`NOTICE_DELETED`, `HANDOVER_DELETED`, `BOARD_COMMENT_DELETED`). 작성과 수정은 남기지 않는다.
@@ -941,9 +1029,11 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 
 | 대상 | 항목 |
 |---|---|
-| 목록 한 건 | `id`, `title`, `writerId`, `createdAt`, `pinned`, `category`, `status`(공지는 `category`·`status`가 `null`, 인수인계는 `pinned`가 `false`) |
+| 목록 한 건 | `id`, `title`, `writerId`, `createdAt`, `pinned`, `category`, `status`(공지는 `category`·`status`가 `null`, 인수인계는 `pinned`가 `false`), `stale`(처리 전이고 3일 이상 지난 인수인계는 `true`), `outboundOrderId`(인수인계만, 없으면 `null`), `displayStartDate`·`displayEndDate`(공지만, 없으면 `null`) |
 | 상세 | 목록 항목, `content`, `updatedAt`, `comments`(최신순, 공지는 빈 목록). 인수인계 상세·수정·상태 변경 응답에 댓글을 담는다 |
-| 댓글 | `id`, `writerId`, `content`, `createdAt` |
+| 댓글 | `id`, `writerId`, `content`, `createdAt`, `updatedAt`(수정한 적 없으면 `null`) |
+
+- `GET /api/notices/pinned`는 오늘이 노출 기간 안인 고정 공지만 돌려준다. 시작일과 종료일 당일도 포함하며 기간이 없으면 항상 나온다. 목록과 상세에서는 기간 밖 공지도 보인다.
 
 #### 상태 코드
 

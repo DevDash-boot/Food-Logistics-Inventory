@@ -239,6 +239,29 @@ class ReturnOrderControllerTest {
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
+    @Test
+    void 품질담당자는_반품_폐기를_할_수_없다() throws Exception {
+        JwtPrincipal principal = new JwtPrincipal(
+                inspector.getId(),
+                organization.getId(),
+                "quality-user",
+                List.of(new SimpleGrantedAuthority("ROLE_QUALITY_STAFF"))
+        );
+
+        mockMvc.perform(post(BASE + "/{id}/dispose", 1L)
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.authorities())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                              "quantity": 1,
+                              "reason": "폐기 테스트"
+                            }
+                            """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
     private OutboundOrder createShippedOutbound(
             Organization owner,
             Long productId,
