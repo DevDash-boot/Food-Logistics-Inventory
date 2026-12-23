@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,6 +68,11 @@ public class AssistantChangeValidator {
                     continue;
                 }
 
+                // 날짜+시각 형식 검사
+                if (field.type() == AssistantReq.FieldType.DATETIME && !isDateTime(change.after())) {
+                    warningMessage = "날짜와 시각 형식이 올바르지 않습니다.";
+                    continue;
+                }
                 // 선택 입력란인데 선택지에 없는 값이면 버린다
                 if (field.type() == AssistantReq.FieldType.SELECT && !isOption(change.after(), field.options())) {
                     warningMessage = "선택지에 없는 값입니다.";
@@ -85,7 +91,7 @@ public class AssistantChangeValidator {
             type = AssistantResponseType.CLARIFY;
         }
         // 반환: 검사 결과를 응답 DTO로 만든다
-        return new AssistantRes.MessageDto(conversationId, type, changeDtoList, draft.answer(),
+        return new AssistantRes.MessageDto(conversationId, type, changeDtoList, AssistantAnswerCleaner.clean(draft.answer()),
                 type == AssistantResponseType.ANSWER ? sources : List.of(), warningMessage);
     }
 
@@ -109,6 +115,19 @@ public class AssistantChangeValidator {
         }
         try {
             LocalDate.parse(value);
+            return true;
+        } catch (DateTimeParseException e) {
+            return false;
+        }
+    }
+
+    // yyyy-MM-ddTHH:mm 형식 확인
+    private boolean isDateTime(String value) {
+        if (value == null) {
+            return false;
+        }
+        try {
+            LocalDateTime.parse(value);
             return true;
         } catch (DateTimeParseException e) {
             return false;

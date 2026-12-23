@@ -140,6 +140,9 @@ jobs:
         run: npm run lint
       - name: 빌드
         run: npm run build
+        env:
+          # 배포 화면이 호출할 API 서버 주소
+          VITE_API_BASE_URL: https://foodlogi-wms.duckdns.org
       # Pages에는 주소 되돌리기 설정이 없어, 404.html로 새로 고침해도 화면이 뜨게 함
       - name: 404.html 만들기
         run: cp dist/index.html dist/404.html

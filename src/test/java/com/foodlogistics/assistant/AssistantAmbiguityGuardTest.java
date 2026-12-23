@@ -67,4 +67,14 @@ class AssistantAmbiguityGuardTest {
     void 이름이_겹치지_않는_입력란은_그대로_통과한다() {
         assertThat(ids(guard("메모에 파손주의", "memo"))).containsExactly("memo");
     }
+
+    @Test
+    void 이름에_숫자가_있는_입력란도_짧은_답으로_고른다() {
+        List<AssistantReq.FieldDto> candidates = List.of(
+                new AssistantReq.FieldDto("a", "LOT 3 피킹 수량", AssistantReq.FieldType.NUMBER, "1", null),
+                new AssistantReq.FieldDto("b", "LOT 4 피킹 수량", AssistantReq.FieldType.NUMBER, "1", null));
+
+        assertThat(AssistantAmbiguityGuard.pick("LOT 4 피킹", candidates)).isEqualTo(candidates.get(1));
+        assertThat(AssistantAmbiguityGuard.pick("LOT 4 피킹 수량 30으로", candidates)).isNull();
+    }
 }
