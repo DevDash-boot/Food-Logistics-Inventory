@@ -25,7 +25,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * - 실패 주입: failOnAllocateCall(n)이면 n번째 allocate 호출에서 예외를 던진다. (중간 오류 원복 테스트용)
  *
  * 한계: 실제 DB의 잠금·격리 수준·격리(quarantine) LOT 제외·거래 이력은 확인하지 못한다.
- *       이 부분은 실제 어댑터가 붙은 뒤 통합 테스트(가능하면 Testcontainers MySQL)로 확인한다.
+ *       재고 수량과 거래 이력은 실제 어댑터를 쓰는 StockConsistencyFlowTest가 확인한다.
  */
 public class FakeAllocationStockPort implements AllocationStockPort {
 
@@ -64,6 +64,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     private final ReentrantLock stockLock = new ReentrantLock();
     private int allocateCalls;
     private int failAtCall = -1;
+    private int locationCodeCalls;
     private Map<Long, int[]> snapshot = Map.of();
 
     // ---------- 테스트에서 쓰는 준비·확인 메서드 ----------
@@ -74,6 +75,12 @@ public class FakeAllocationStockPort implements AllocationStockPort {
         locationCodes.clear();
         allocateCalls = 0;
         failAtCall = -1;
+        locationCodeCalls = 0;
+    }
+
+    // 위치 코드 조회 횟수
+    public int locationCodeCalls() {
+        return locationCodeCalls;
     }
 
     public void addLot(long balanceId, long lotId, long productId, LocalDate expirationDate, int available) {
@@ -117,7 +124,8 @@ public class FakeAllocationStockPort implements AllocationStockPort {
         List<FefoAllocator.Candidate> candidates = new ArrayList<>();
         for (Balance b : balances.values()) {
             if (b.productId.equals(productId)) {
-                candidates.add(new FefoAllocator.Candidate(b.balanceId, b.lotId, b.expirationDate, b.available));
+                candidates.add(new FefoAllocator.Candidate(b.balanceId, b.lotId, b.expirationDate, b.available,
+                        locationCodes.get(b.balanceId)));
             }
         }
         int minDays = minShippableDaysByProduct.getOrDefault(productId, DEFAULT_MIN_SHIPPABLE_DAYS);
@@ -152,6 +160,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
 
     @Override
     public Map<Long, String> getLocationCodes(Long organizationId, Collection<Long> inventoryBalanceIds) {
+        locationCodeCalls++;
         Map<Long, String> result = new HashMap<>();
         for (Long balanceId : inventoryBalanceIds) {
             String code = locationCodes.get(balanceId);

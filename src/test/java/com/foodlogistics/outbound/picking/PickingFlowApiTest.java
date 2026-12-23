@@ -8,6 +8,10 @@ import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.RoleCode;
+import com.foodlogistics.account.user.RoleRepository;
+import com.foodlogistics.account.user.UserRole;
+import com.foodlogistics.account.user.UserRoleRepository;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.outbound.allocation.AllocationTestConfig;
 import com.foodlogistics.outbound.allocation.FakeAllocationStockPort;
@@ -81,6 +85,12 @@ class PickingFlowApiTest {
 
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    RoleRepository roleRepository;
+
+    @Autowired
+    UserRoleRepository userRoleRepository;
 
     @Autowired
     PickingRepository pickingRepository;
@@ -738,18 +748,19 @@ class PickingFlowApiTest {
     // ---------- 우선순위 정렬 ----------
 
     @Test
-    void 피킹_목록은_우선순위_높은_순_납기_빠른_순으로_정렬된다() throws Exception {
-        Long low = allocatedOrder(OutboundPriority.LOW, 3, 10);
-        Long high = allocatedOrder(OutboundPriority.HIGH, 9, 20);
-        Long normalLate = allocatedOrder(OutboundPriority.NORMAL, 5, 30);
-        Long normalSoon = allocatedOrder(OutboundPriority.NORMAL, 2, 40);
+    void 피킹_목록은_출고일시_긴급_등록_순으로_정렬된다() throws Exception {
+        Long soonLow = allocatedOrder(OutboundPriority.LOW, 2, 10);
+        Long laterHigh = allocatedOrder(OutboundPriority.HIGH, 9, 20);
+        Long sameNormal = allocatedOrder(OutboundPriority.NORMAL, 5, 30);
+        Long sameHigh = allocatedOrder(OutboundPriority.HIGH, 5, 40);
+        Long sameNormalLater = allocatedOrder(OutboundPriority.NORMAL, 5, 50);
 
-        // 상 → 중(납기 빠른 순) → 하. 생성 순서(low, high, normalLate, normalSoon)와 다르다
-        expectPickingOrder(high, normalSoon, normalLate, low);
+        // 날짜가 긴급보다 먼저이고, 같은 시각 안에서만 긴급과 등록 순을 본다
+        expectPickingOrder(soonLow, sameHigh, sameNormal, sameNormalLater, laterHigh);
     }
 
     @Test
-    void 우선순위와_납기가_같으면_작업_번호순이다() throws Exception {
+    void 출고일시와_우선순위가_같으면_주문_등록순이다() throws Exception {
         Long first = allocatedOrder(OutboundPriority.NORMAL, 4, 10);
         Long second = allocatedOrder(OutboundPriority.NORMAL, 4, 20);
 
@@ -759,7 +770,7 @@ class PickingFlowApiTest {
     @Test
     void 우선순위를_바꾸면_목록_순서가_바뀐다() throws Exception {
         Long first = allocatedOrder(OutboundPriority.NORMAL, 2, 10);
-        Long second = allocatedOrder(OutboundPriority.NORMAL, 3, 20);
+        Long second = allocatedOrder(OutboundPriority.NORMAL, 2, 20);
         expectPickingOrder(first, second);
 
         orderId = second;
@@ -768,20 +779,20 @@ class PickingFlowApiTest {
 
         orderId = first;
         changePriority("HIGH").andExpect(status().isOk());
-        // 둘 다 상이면 납기 빠른 순
+        // 둘 다 상이면 등록 순
         expectPickingOrder(first, second);
     }
 
     @Test
-    void 상태로_걸러도_우선순위_순서를_따르고_sort를_보내도_바뀌지_않는다() throws Exception {
-        Long low = allocatedOrder(OutboundPriority.LOW, 2, 10);
-        Long high = allocatedOrder(OutboundPriority.HIGH, 3, 20);
+    void 상태로_걸러도_고정_순서를_따르고_sort를_보내도_바뀌지_않는다() throws Exception {
+        Long later = allocatedOrder(OutboundPriority.HIGH, 3, 10);
+        Long soon = allocatedOrder(OutboundPriority.LOW, 2, 20);
 
         mockMvc.perform(get("/api/picking-tasks").param("status", "PENDING").param("sort", "id,asc"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(2))
-                .andExpect(jsonPath("$.data.content[0].outboundOrderId").value(high))
-                .andExpect(jsonPath("$.data.content[1].outboundOrderId").value(low));
+                .andExpect(jsonPath("$.data.content[0].outboundOrderId").value(soon))
+                .andExpect(jsonPath("$.data.content[1].outboundOrderId").value(later));
     }
 
     // 목록의 출고 요청 순서가 기대와 같은지 확인한다
@@ -797,7 +808,8 @@ class PickingFlowApiTest {
     // 우선순위와 납기(오늘부터 며칠 뒤)를 정해 출고 요청을 만들고 전부 할당해 피킹 작업을 만든다
     private Long allocatedOrder(OutboundPriority priority, int daysLater, long stockId) throws Exception {
         Customer customer = customerRepository.save(Customer.create(organization, "P" + stockId, "정렬 출고처 " + stockId, null));
-        OutboundOrder order = OutboundOrder.create(organization, customer, LocalDateTime.now().plusDays(daysLater));
+        // 같은 daysLater는 같은 시각
+        OutboundOrder order = OutboundOrder.create(organization, customer, REQUESTED_AT.plusDays(daysLater));
         order.addLine(product, 10);
         order.changePriority(priority);
         Long id = outboundOrderRepository.save(order).getId();
@@ -806,7 +818,75 @@ class PickingFlowApiTest {
         return id;
     }
 
+    // ---------- 완료 권한 ----------
+
+    @Test
+    void 담당자가_아닌_출고_직원은_완료할_수_없다() throws Exception {
+        PickingTask task = startedTask();
+        handOverTo(task);
+
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.message").value("담당자를 변경한 뒤 완료해 주세요."));
+        assertThat(task.getStatus()).isEqualTo(PickingStatus.IN_PROGRESS);
+    }
+
+    @Test
+    void 조직_관리자는_담당자_대신_완료할_수_있고_이력에_남는다() throws Exception {
+        PickingTask task = startedTask();
+        Long assigneeId = handOverTo(task);
+        grant(userId, RoleCode.ORG_ADMIN);
+
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+
+        mockMvc.perform(get(ORDER + "/history", orderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.action == 'PICKING_COMPLETED')].summary").value(
+                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.endsWith(
+                                ". 담당자 " + assigneeId + " 대신 완료"))));
+    }
+
+    // ---------- 목록의 재고 정보 조회 ----------
+
+    @Test
+    void 목록은_작업_수와_상관없이_재고_정보를_한_번만_조회한다() throws Exception {
+        allocatedOrder(OutboundPriority.NORMAL, 2, 10);
+        allocatedOrder(OutboundPriority.NORMAL, 3, 20);
+        int before = stock.locationCodeCalls();
+
+        mockMvc.perform(get("/api/picking-tasks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].lines[0].lotNumber").value("LOT-10"))
+                .andExpect(jsonPath("$.data.content[1].lines[0].lotNumber").value("LOT-20"));
+
+        assertThat(stock.locationCodeCalls() - before).isEqualTo(1);
+    }
+
     // ---------- 준비 ----------
+
+    // 조직 관리자가 다른 출고 직원에게 넘긴 뒤 원래 사용자로 돌아온다
+    private Long handOverTo(PickingTask task) throws Exception {
+        Long assigneeId = userRepository.save(User.builder()
+                .loginId("picking-api-other-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("다른 작업자")
+                .organization(organization)
+                .build()).getId();
+        grant(assigneeId, RoleCode.OUTBOUND_STAFF);
+        login(organization.getId(), "ROLE_ORG_ADMIN");
+        mockMvc.perform(patch(TASK + "/assignee", task.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assigneeId\":" + assigneeId + "}"))
+                .andExpect(status().isOk());
+        login(organization.getId(), "ROLE_OUTBOUND_STAFF");
+        return assigneeId;
+    }
+
+    private void grant(Long targetUserId, RoleCode role) {
+        userRoleRepository.save(new UserRole(userRepository.findById(targetUserId).orElseThrow(),
+                roleRepository.findByRoleCode(role)));
+    }
 
     private void login(Long organizationId, String role) {
         JwtPrincipal principal = new JwtPrincipal(userId, organizationId, "picking-tester",

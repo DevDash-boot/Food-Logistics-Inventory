@@ -49,16 +49,17 @@ class OutboundOrderAllocatableIdsRepositoryTest {
     }
 
     @Test
-    void 우선순위가_높은_순_같으면_납기가_빠른_순_같으면_번호_순이다() {
+    void 출고일이_빠른_순_같으면_긴급_순_같으면_번호_순이다() {
         Long low = order(organization, OutboundPriority.LOW, 1);
         Long normalLate = order(organization, OutboundPriority.NORMAL, 5);
         Long high = order(organization, OutboundPriority.HIGH, 9);
         Long normalSoon = order(organization, OutboundPriority.NORMAL, 2);
         Long normalSoonSecond = order(organization, OutboundPriority.NORMAL, 2);
+        Long highSoon = order(organization, OutboundPriority.HIGH, 2);
 
-        List<Long> ids = find(organization, low, normalLate, high, normalSoon, normalSoonSecond);
+        List<Long> ids = find(organization, low, normalLate, high, normalSoon, normalSoonSecond, highSoon);
 
-        assertThat(ids).containsExactly(high, normalSoon, normalSoonSecond, normalLate, low);
+        assertThat(ids).containsExactly(low, highSoon, normalSoon, normalSoonSecond, normalLate, high);
     }
 
     @Test
@@ -66,7 +67,7 @@ class OutboundOrderAllocatableIdsRepositoryTest {
         Long high = order(organization, OutboundPriority.HIGH, 3);
         Long low = order(organization, OutboundPriority.LOW, 1);
 
-        assertThat(find(organization, low, high)).isEqualTo(find(organization, high, low)).containsExactly(high, low);
+        assertThat(find(organization, low, high)).isEqualTo(find(organization, high, low)).containsExactly(low, high);
     }
 
     @Test

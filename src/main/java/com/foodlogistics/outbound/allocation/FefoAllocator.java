@@ -9,13 +9,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-// TODO 남은 부분 - B 재고 실연동 후 StockConsistencyFlowTest 시나리오를 실제 재고 어댑터로 옮겨
-//   출고 확정 뒤 재고 감소량과 거래 이력 한 건씩을 확인한다 (지금은 Fake 포트라 확인 불가)
 // FEFO 할당 계산기
 public class FefoAllocator {
 
     // 입력: 할당 후보 재고 (LOT·위치 단위)
-    public record Candidate(Long inventoryBalanceId, Long inventoryLotId, LocalDate expirationDate, int shippableQty) { }
+    public record Candidate(Long inventoryBalanceId, Long inventoryLotId, LocalDate expirationDate, int shippableQty,
+                            String locationCode) { }
 
     // 출력: 후보 하나에서 가져갈 배정 수량과 근거
     public record Pick(Long inventoryBalanceId, Long inventoryLotId, LocalDate expirationDate, int fefoRank, long remainingDays, int quantity) { }
@@ -45,10 +44,12 @@ public class FefoAllocator {
         if (requestedQty == 0) {
             return new Result(List.of(), 0);
         }
+        // 소비기한, 입고, 보관 위치 순
         List<Candidate> available = candidates.stream()
                 .filter(candidate -> isEligible(candidate, baseDate, minShippableDays))
                 .sorted(Comparator.comparing(Candidate::expirationDate)
                         .thenComparing(Candidate::inventoryLotId)
+                        .thenComparing(Candidate::locationCode, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(Candidate::inventoryBalanceId))
                 .toList();
 

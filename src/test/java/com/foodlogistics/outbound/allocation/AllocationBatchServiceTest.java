@@ -152,28 +152,30 @@ class AllocationBatchServiceTest {
     }
 
     @Test
-    void 요청한_순서와_상관없이_우선순위_납기_순으로_처리한다() {
+    void 요청한_순서와_상관없이_출고일_긴급_순으로_처리한다() {
         lot(100);
         Long low = newOrder(10, OutboundPriority.LOW, 1);
         Long normalLate = newOrder(10, OutboundPriority.NORMAL, 5);
         Long high = newOrder(10, OutboundPriority.HIGH, 9);
         Long normalSoon = newOrder(10, OutboundPriority.NORMAL, 2);
+        Long highSoon = newOrder(10, OutboundPriority.HIGH, 2);
 
-        AllocationRes.BatchDto res = run(low, normalLate, high, normalSoon);
+        AllocationRes.BatchDto res = run(low, normalLate, high, normalSoon, highSoon);
 
         assertThat(res.items()).extracting(AllocationRes.BatchItemDto::outboundOrderId)
-                .containsExactly(high, normalSoon, normalLate, low);
+                .containsExactly(low, highSoon, normalSoon, normalLate, high);
     }
 
     @Test
     void 재고가_모자라면_앞_요청이_먼저_가져가고_뒤_요청은_WAITING_STOCK이다() {
         lot(10);
-        Long low = newOrder(8, OutboundPriority.LOW, 1);
-        Long high = newOrder(8, OutboundPriority.HIGH, 9);
+        Long early = newOrder(8, OutboundPriority.LOW, 1);
+        Long urgentLater = newOrder(8, OutboundPriority.HIGH, 9);
 
-        AllocationRes.BatchDto res = run(low, high);
+        AllocationRes.BatchDto res = run(urgentLater, early);
 
-        assertThat(res.items()).extracting(AllocationRes.BatchItemDto::outboundOrderId).containsExactly(high, low);
+        assertThat(res.items()).extracting(AllocationRes.BatchItemDto::outboundOrderId)
+                .containsExactly(early, urgentLater);
         assertThat(res.items()).extracting(AllocationRes.BatchItemDto::outcome)
                 .containsExactly(AllocationRes.BatchOutcome.ALLOCATED, AllocationRes.BatchOutcome.WAITING_STOCK);
         assertThat(res.items()).extracting(AllocationRes.BatchItemDto::allocatedQuantity).containsExactly(8, 2);

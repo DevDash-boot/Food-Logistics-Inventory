@@ -1,7 +1,9 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.account.user.RoleCode;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.account.user.UserRoleRepository;
 import com.foodlogistics.account.user.UserStatus;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
@@ -16,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +42,7 @@ public class PickingService {
     private final ApplicationEventPublisher eventPublisher;
     private final AllocationStockPort allocationStockPort;
     private final Clock outboundClock;
+    private final UserRoleRepository userRoleRepository;
     private final PickingWaveRepository pickingWaveRepository;
 
     // 일자별 추이로 한 번에 조회할 수 있는 최대 일수
@@ -82,13 +86,25 @@ public class PickingService {
 
     // 응답 변환
     PickingRes.PickingTaskDto toDto(Long organizationId, PickingTask pickingTask) {
-        Set<Long> balanceIds = pickingTask.getLines().stream()
-                .map(pickingLine -> pickingLine.getAllocation().getInventoryBalanceId())
+        return toDtos(organizationId, List.of(pickingTask)).get(0);
+    }
+
+    // 재고 정보를 한 번에 조회하는 여러 작업의 응답 변환
+    List<PickingRes.PickingTaskDto> toDtos(Long organizationId, List<PickingTask> tasks) {
+        if (tasks.isEmpty()) {
+            return List.of();
+        }
+        List<Allocation> allocations = tasks.stream()
+                .flatMap(task -> task.getLines().stream())
+                .map(PickingLine::getAllocation)
+                .toList();
+        Set<Long> balanceIds = allocations.stream()
+                .map(Allocation::getInventoryBalanceId)
                 .collect(Collectors.toSet());
         Map<Long, String> locationCodes = allocationStockPort.getLocationCodes(organizationId, balanceIds);
         // 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다. 정보가 없는 쪽은 뒤로 보낸다.
-        Set<Long> lotIds = pickingTask.getLines().stream()
-                .map(pickingLine -> pickingLine.getAllocation().getInventoryLotId())
+        Set<Long> lotIds = allocations.stream()
+                .map(Allocation::getInventoryLotId)
                 .collect(Collectors.toSet());
         Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
         Map<Long, String> lotNumbers = allocationStockPort.getLotNumbers(organizationId, lotIds);
@@ -99,15 +115,18 @@ public class PickingService {
                         Comparator.nullsLast(Comparator.<LocalDate>naturalOrder()))
                 .thenComparing(PickingLine::getId);
         // 엔터티 컬렉션은 건드리지 않고 복사해서 정렬한다
-        List<PickingLine> sortedLines = pickingTask.getLines().stream().sorted(byLocation).toList();
-        return new PickingRes.PickingTaskDto(pickingTask, sortedLines, locationCodes, lotNumbers, expirations);
+        return tasks.stream()
+                .map(task -> new PickingRes.PickingTaskDto(task,
+                        task.getLines().stream().sorted(byLocation).toList(), locationCodes, lotNumbers, expirations))
+                .toList();
     }
 
     // 피킹 작업 목록
     public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
                                                           Long outboundOrderId, Pageable pageable) {
         Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, pageable);
-        return PageResponse.from(pages.map(pickingTask -> toDto(organizationId, pickingTask)));
+        List<PickingRes.PickingTaskDto> content = toDtos(organizationId, pages.getContent());
+        return PageResponse.from(new PageImpl<>(content, pages.getPageable(), pages.getTotalElements()));
     }
 
     // 묶음 작업의 개별 처리 차단
@@ -201,9 +220,17 @@ public class PickingService {
             }
         }
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
+        // 담당자 또는 조직 관리자만 완료
+        User assignee = pickingTask.getAssignee();
+        boolean delegated = assignee != null && !assignee.getId().equals(userId);
+        if (delegated && !userRoleRepository.findRoleCodesByUserId(userId).contains(RoleCode.ORG_ADMIN)) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "담당자를 변경한 뒤 완료해 주세요.");
+        }
         pickingTask.complete(inputs, LocalDateTime.now(outboundClock));
         pickingTask.getOutboundOrder().finishPicking();
 
+        // 대신 완료한 담당자 표시
+        String delegation = delegated ? ". 담당자 " + assignee.getId() + " 대신 완료" : "";
         eventPublisher.publishEvent(new AuditLogEvent(
                 organizationId,
                 userId,
@@ -211,6 +238,7 @@ public class PickingService {
                 "OutboundOrder",
                 pickingTask.getOutboundOrder().getId(),
                 "작업 " + pickingTask.getId() + " 피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+                        + delegation
         ));
         return toDto(organizationId, pickingTask);
     }
@@ -343,6 +371,11 @@ public class PickingService {
         if (!newAssignee.getOrganization().getId().equals(organizationId)
                 || newAssignee.getStatus() != UserStatus.ACTIVE) {
             throw new ApiException(ErrorCode.NOT_FOUND_USER);
+        }
+        // 피킹 가능한 역할만 담당자 지정
+        List<RoleCode> assigneeRoles = userRoleRepository.findRoleCodesByUserId(newAssigneeId);
+        if (!assigneeRoles.contains(RoleCode.OUTBOUND_STAFF) && !assigneeRoles.contains(RoleCode.ORG_ADMIN)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고 직원이나 조직 관리자만 담당자로 지정할 수 있습니다.");
         }
         Long previousAssigneeId = pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId();
         pickingTask.reassign(newAssignee);

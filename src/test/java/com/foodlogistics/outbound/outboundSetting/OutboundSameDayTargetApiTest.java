@@ -104,14 +104,14 @@ class OutboundSameDayTargetApiTest {
     }
 
     @Test
-    void 피킹_목록은_우선순위_안에서_당일_대상이_먼저다() {
-        Long normalLater = task(OutboundPriority.NORMAL, false, REQUESTED_AT);
-        Long normalSameDay = task(OutboundPriority.NORMAL, true, REQUESTED_AT.plusDays(3));
-        Long high = task(OutboundPriority.HIGH, false, REQUESTED_AT.plusDays(5));
+    void 피킹_목록_순서는_당일_대상_표시에_영향받지_않는다() {
+        Long first = task(OutboundPriority.NORMAL, false, REQUESTED_AT);
+        Long sameTimeSameDay = task(OutboundPriority.NORMAL, true, REQUESTED_AT);
+        Long laterSameDay = task(OutboundPriority.HIGH, true, REQUESTED_AT.plusDays(3));
 
         assertThat(pickingRepository.search(organization.getId(), null, null, PageRequest.of(0, 10)))
                 .extracting(PickingTask::getId)
-                .containsExactly(high, normalSameDay, normalLater);
+                .containsExactly(first, sameTimeSameDay, laterSameDay);
     }
 
     private void at(String time) {

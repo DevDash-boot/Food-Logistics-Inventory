@@ -7,7 +7,9 @@ import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,7 +34,10 @@ public class CustomerService {
 
     // 출고처 검색·목록 (같은 조직만)
     public PageResponse<CustomerRes.CustomerDto> search(Long organizationId, CustomerReq.SearchDto searchDto, Pageable pageable) {
-        Page<Customer> pages = customerRepository.searchPage(organizationId, searchDto.keyword(), searchDto.active(), pageable);
+        // 목록 순서 고정용 id 정렬
+        Pageable ordered = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                pageable.getSort().and(Sort.by("id")));
+        Page<Customer> pages = customerRepository.searchPage(organizationId, searchDto.keyword(), searchDto.active(), ordered);
         return PageResponse.from(pages.map(CustomerRes.CustomerDto::new));
     }
 

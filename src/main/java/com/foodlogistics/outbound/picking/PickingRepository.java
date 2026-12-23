@@ -41,18 +41,18 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                                                @Param("from") LocalDateTime from,
                                                @Param("toExclusive") LocalDateTime toExclusive);
 
-    // 목록 검색, 우선순위·당일 대상·납기·작업 번호순 고정
+    // 출고일·우선순위·주문 등록순 고정 목록 검색
     @Query("""
             select pt from PickingTask pt
             where pt.outboundOrder.organization.id = :organizationId
             and (:status is null or pt.status = :status)
             and (:outboundOrderId is null or pt.outboundOrder.id = :outboundOrderId)
-            order by case pt.outboundOrder.priority
+            order by pt.outboundOrder.requestedDate asc,
+                     case pt.outboundOrder.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
                          else 2 end asc,
-                     pt.outboundOrder.sameDayTarget desc,
-                     pt.outboundOrder.requestedDate asc,
+                     pt.outboundOrder.id asc,
                      pt.id asc
             """)
     Page<PickingTask> search(@Param("organizationId") Long organizationId,

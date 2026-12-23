@@ -322,6 +322,9 @@ class SwaggerResponseSchemaTest {
         post("/api/outbound-orders/{id}/confirm", 200, null, orderId);
 
         getAt("/api/outbound-orders/lot-trace?lotId={lotId}", "/api/outbound-orders/lot-trace", lotId);
+        // 리콜 응답의 pendingOrders에 담길 할당 상태 출고 요청
+        allocationStock.addLot(5, lotId, product.getId(), lot.getExpirationDate(), 1);
+        post("/api/outbound-orders/{id}/allocate", 200, null, newOrder(1).path("id").asLong());
         long recallId = post("/api/lot-recalls", 201, "{\"lotId\":" + lotId + ",\"reason\":\"세균 검출\"}")
                 .path("data").path("recall").path("id").asLong();
         get("/api/lot-recalls");
@@ -347,12 +350,14 @@ class SwaggerResponseSchemaTest {
         ReflectionTestUtils.setField(stalled, "startedAt", LocalDateTime.now().minusHours(5));
         pickingRepository.saveAndFlush(stalled);
         getAt("/api/picking-tasks/stalled?minutes=30", "/api/picking-tasks/stalled");
-        Long otherId = userRepository.save(User.builder()
+        User other = userRepository.save(User.builder()
                 .loginId("schema-other-" + organization.getId())
                 .encodedPassword("test-hash")
                 .name("다른 작업자")
                 .organization(organizationRepository.findById(organization.getId()).orElseThrow())
-                .build()).getId();
+                .build());
+        userRoleRepository.save(new UserRole(other, roleRepository.findByRoleCode(RoleCode.OUTBOUND_STAFF)));
+        Long otherId = other.getId();
         patch("/api/picking-tasks/{id}/assignee", "{\"assigneeId\":" + otherId + "}", stalled.getId());
 
         // 부족 사유가 있는 완료, 평균보다 훨씬 오래 걸린 작업

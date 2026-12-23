@@ -203,8 +203,11 @@ public class OutboundOrderService {
             pages = outboundOrderRepository.searchOrderedByPriority(organizationId, searchDto.status(),
                     from, toExclusive, searchDto.priority(), sign, openOnly, unsorted);
         } else {
+            // 목록 순서 고정용 id 정렬
+            Pageable ordered = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                    pageable.getSort().and(Sort.by(Sort.Direction.DESC, "id")));
             pages = outboundOrderRepository.search(organizationId, searchDto.status(),
-                    from, toExclusive, searchDto.priority(), openOnly, pageable);
+                    from, toExclusive, searchDto.priority(), openOnly, ordered);
         }
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }

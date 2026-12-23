@@ -32,6 +32,11 @@ spring:
   web:
     locale: ko_KR
     locale-resolver: fixed
+  # 지연 로딩 연관의 묶음 조회
+  jpa:
+    properties:
+      hibernate:
+        default_batch_fetch_size: 100
 
 springdoc:
   api-docs:

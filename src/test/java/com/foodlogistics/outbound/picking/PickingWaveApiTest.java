@@ -5,6 +5,10 @@ import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.RoleCode;
+import com.foodlogistics.account.user.RoleRepository;
+import com.foodlogistics.account.user.UserRole;
+import com.foodlogistics.account.user.UserRoleRepository;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
@@ -73,6 +77,10 @@ class PickingWaveApiTest {
     OutboundOrderRepository outboundOrderRepository;
     @Autowired
     UserRepository userRepository;
+    @Autowired
+    RoleRepository roleRepository;
+    @Autowired
+    UserRoleRepository userRoleRepository;
     @Autowired
     PickingRepository pickingRepository;
     @Autowired
@@ -270,12 +278,14 @@ class PickingWaveApiTest {
     // ---------- 준비 ----------
 
     private Long saveUser(String suffix) {
-        return userRepository.save(User.builder()
+        User saved = userRepository.save(User.builder()
                 .loginId("wave-api-" + organization.getId() + suffix)
                 .encodedPassword("test-hash")
                 .name("묶음 테스트 " + suffix)
                 .organization(organization)
-                .build()).getId();
+                .build());
+        userRoleRepository.save(new UserRole(saved, roleRepository.findByRoleCode(RoleCode.OUTBOUND_STAFF)));
+        return saved.getId();
     }
 
     private void login(String role, Long loginUserId) {

@@ -141,10 +141,10 @@ public class PickingWaveService {
 
     // 작업별 라인을 위치·LOT 기준으로 합친 응답
     private PickingWaveRes.WaveDto toRes(Long organizationId, PickingWave wave) {
-        List<PickingRes.PickingTaskDto> tasks = wave.getTasks().stream()
+        List<PickingTask> sortedTasks = wave.getTasks().stream()
                 .sorted(Comparator.comparing(PickingTask::getId))
-                .map(task -> pickingService.toDto(organizationId, task))
                 .toList();
+        List<PickingRes.PickingTaskDto> tasks = pickingService.toDtos(organizationId, sortedTasks);
 
         Comparator<String> nullsLast = Comparator.nullsLast(Comparator.naturalOrder());
         Map<List<String>, List<PickingWaveRes.WalkItemDto>> grouped = new LinkedHashMap<>();

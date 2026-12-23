@@ -43,6 +43,20 @@ public interface AllocationRepository extends JpaRepository<Allocation, Long> {
             """)
     List<PickingLine> findShippedLines(Long lotId, Long organizationId);
 
+    // LOT를 잡고 있는 진행 중 할당 조회
+    @Query("""
+                select a from Allocation a
+                join fetch a.outboundOrder o
+                join fetch o.customer
+                where a.inventoryLot.id = :lotId
+                  and a.allocationStatus in (
+                      com.foodlogistics.outbound.allocation.AllocationStatus.ALLOCATED,
+                      com.foodlogistics.outbound.allocation.AllocationStatus.PICKED)
+                  and o.organization.id = :organizationId
+                order by o.requestedDate asc, o.id asc
+            """)
+    List<Allocation> findPendingAllocations(Long lotId, Long organizationId);
+
     // 출고 요청의 할당 목록 조회
     List<Allocation> findByOutboundOrderIdAndOutboundOrderOrganizationId(Long outboundOrderId, Long organizationId);
 

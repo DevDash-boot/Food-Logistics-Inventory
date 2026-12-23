@@ -29,7 +29,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -317,5 +319,31 @@ class AssistantControllerTest {
                         .doesNotHaveBean(AssistantController.class)
                         .doesNotHaveBean(AssistantService.class)
                         .doesNotHaveBean(AssistantChangeValidator.class));
+    }
+
+    @Test
+    void 입력란의_값과_선택지_길이를_넘으면_400이고_모델을_부르지_않는다() throws Exception {
+        askWithField("가".repeat(10_001), List.of()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        askWithField("", Collections.nCopies(501, "선택")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        askWithField("", List.of("가".repeat(201))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        verify(chatModel, never()).call(any(Prompt.class));
+    }
+
+    @Test
+    void 입력란의_값과_선택지가_한도와_같으면_받는다() throws Exception {
+        askWithField("가".repeat(10_000), Collections.nCopies(500, "가".repeat(200)))
+                .andExpect(status().isOk());
+    }
+
+    private ResultActions askWithField(String value, List<String> options) throws Exception {
+        Map<String, Object> field = Map.of("fieldId", "quantity", "label", "수량", "type", "TEXT",
+                "value", value, "options", options);
+        return mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(
+                objectMapper.writeValueAsString(Map.of("message", "수량을 20으로", "screenId", "test",
+                        "fields", List.of(field)))));
     }
 }

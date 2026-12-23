@@ -6,15 +6,19 @@ import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.outbound.allocation.Allocation;
 import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.lotTrace.LotTraceRes;
 import com.foodlogistics.outbound.lotTrace.LotTraceService;
+import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -46,7 +50,23 @@ public class LotRecallService {
         publishAudit(organizationId, userId, "LOT_RECALL_REGISTERED", saved,
                 "LOT " + lotId + " 리콜 등록");
 
-        return new LotRecallRes.RegisterDto(new LotRecallRes.RecallDto(saved), trace.shipments());
+        return new LotRecallRes.RegisterDto(new LotRecallRes.RecallDto(saved), trace.shipments(),
+                pendingOrders(organizationId, lotId));
+    }
+
+    // 리콜 LOT를 잡고 있는 출고 요청별 수량
+    private List<LotRecallRes.PendingOrderDto> pendingOrders(Long organizationId, Long lotId) {
+        return allocationRepository.findPendingAllocations(lotId, organizationId).stream()
+                .collect(Collectors.groupingBy(allocation -> allocation.getOutboundOrder().getId(),
+                        LinkedHashMap::new, Collectors.toList()))
+                .values().stream()
+                .map(allocations -> {
+                    OutboundOrder order = allocations.get(0).getOutboundOrder();
+                    return new LotRecallRes.PendingOrderDto(order.getId(), order.getCustomer().getName(),
+                            order.getStatus(), order.getRequestedDate(),
+                            allocations.stream().mapToInt(Allocation::getQuantity).sum());
+                })
+                .toList();
     }
 
     // 리콜 해제

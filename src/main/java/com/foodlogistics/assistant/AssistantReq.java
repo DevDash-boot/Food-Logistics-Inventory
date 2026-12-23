@@ -43,8 +43,9 @@ public class AssistantReq {
             // 입력란 종류 (문자, 숫자, 날짜, 선택)
             @NotNull(message = "입력란 종류는 필수입니다.") FieldType type,
             // 입력란의 현재값
-            String value,
+            @Size(max = 10000, message = "입력란의 값은 10000자 이하입니다.") String value,
             // 고를 수 있는 선택지 목록
-            List<String> options) {
+            @Size(max = 500, message = "선택지는 500개 이하입니다.")
+            List<@NotNull @Size(max = 200, message = "선택지는 200자 이하입니다.") String> options) {
     }
 }

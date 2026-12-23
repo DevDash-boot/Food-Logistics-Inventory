@@ -58,7 +58,8 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
                         balance.getId(),
                         balance.getInventoryLot().getId(),
                         balance.getInventoryLot().getExpirationDate(),
-                        balance.getAvailableQuantity()))
+                        balance.getAvailableQuantity(),
+                        balance.getStorageLocation().getCode()))
                 .toList();
         // 후보가 없어도 정책값은 돌려줘야 하므로 상품을 따로 조회
         Product product = productRepository.findByIdAndOrganizationId(productId, organizationId)

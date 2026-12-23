@@ -23,7 +23,11 @@ class FefoAllocatorTest {
 
     // 위치 재고 id, LOT id, 유통기한(BASE + 일수), 가용 수량
     private static Candidate candidate(long balanceId, long lotId, int daysFromBase, int qty) {
-        return new Candidate(balanceId, lotId, BASE.plusDays(daysFromBase), qty);
+        return candidate(balanceId, lotId, daysFromBase, qty, null);
+    }
+
+    private static Candidate candidate(long balanceId, long lotId, int daysFromBase, int qty, String locationCode) {
+        return new Candidate(balanceId, lotId, BASE.plusDays(daysFromBase), qty, locationCode);
     }
 
     // 배정 결과 기대값. 유통기한은 BASE + 일수, 순번은 출고 가능 후보 중 몇 번째인지, 잔여 일수는 그 일수와 같다.
@@ -74,6 +78,25 @@ class FefoAllocatorTest {
                 candidate(3, 1, 30, 10));
 
         assertThat(result.picks()).extracting(Pick::inventoryBalanceId).containsExactly(3L, 4L, 5L);
+    }
+
+    @Test
+    void 같은_LOT가_여러_위치에_있으면_위치_코드_순이고_코드_없는_재고는_마지막이다() {
+        Result result = allocate(30, 1,
+                candidate(1, 1, 30, 10, null),
+                candidate(2, 1, 30, 10, "B-01"),
+                candidate(3, 1, 30, 10, "A-01"));
+
+        assertThat(result.picks()).extracting(Pick::inventoryBalanceId).containsExactly(3L, 2L, 1L);
+    }
+
+    @Test
+    void 위치_코드가_앞서도_먼저_입고된_LOT를_먼저_쓴다() {
+        Result result = allocate(10, 1,
+                candidate(1, 2, 30, 10, "A-01"),
+                candidate(2, 1, 30, 10, "Z-99"));
+
+        assertThat(result.picks()).extracting(Pick::inventoryBalanceId).containsExactly(2L);
     }
 
     // ---------- 재고 부족 ----------

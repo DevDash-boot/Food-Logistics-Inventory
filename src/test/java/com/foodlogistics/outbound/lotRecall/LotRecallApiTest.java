@@ -5,6 +5,10 @@ import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.RoleCode;
+import com.foodlogistics.account.user.RoleRepository;
+import com.foodlogistics.account.user.UserRole;
+import com.foodlogistics.account.user.UserRoleRepository;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.audit.AuditLog;
 import com.foodlogistics.common.audit.AuditLogRepository;
@@ -88,6 +92,10 @@ class LotRecallApiTest {
     AllocationRepository allocationRepository;
     @Autowired
     UserRepository userRepository;
+    @Autowired
+    RoleRepository roleRepository;
+    @Autowired
+    UserRoleRepository userRoleRepository;
     @Autowired
     ProductRepository productRepository;
     @Autowired
@@ -275,12 +283,17 @@ class LotRecallApiTest {
         PickingTask task = pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
         Long lineId = new ArrayList<>(task.getLines()).getFirst().getId();
         String picked = "{\"lines\":[{\"pickingLineId\":" + lineId + ",\"quantity\":10}]}";
-        Long otherWorkerId = userRepository.save(User.builder()
+        User otherWorker = userRepository.save(User.builder()
                 .loginId("lot-recall-other-" + organization.getId())
                 .encodedPassword("test-hash")
                 .name("다른 작업자")
                 .organization(organization)
-                .build()).getId();
+                .build());
+        userRoleRepository.save(new UserRole(otherWorker, roleRepository.findByRoleCode(RoleCode.OUTBOUND_STAFF)));
+        Long otherWorkerId = otherWorker.getId();
+        // 담당자를 넘긴 뒤에도 완료할 수 있는 조직 관리자
+        userRoleRepository.save(new UserRole(userRepository.findById(userId).orElseThrow(),
+                roleRepository.findByRoleCode(RoleCode.ORG_ADMIN)));
 
         // 피킹 로그 네 종류를 모두 남긴 뒤 리콜로 해제
         mockMvc.perform(post(TASK + "/start", task.getId())).andExpect(status().isOk());
@@ -524,5 +537,30 @@ class LotRecallApiTest {
 
     private ResultActions release(Long recallId) throws Exception {
         return mockMvc.perform(post(RECALLS + "/{id}/release", recallId));
+    }
+
+    @Test
+    void 등록_응답은_아직_나가지_않은_출고_요청과_수량을_출고일_순으로_알려준다() throws Exception {
+        stock(1, lotA, 30, 10);
+        ship(newOrder(), 10);
+        stock(2, lotA, 30, 6);
+        stock(3, lotA, 30, 14);
+        OutboundOrder later = OutboundOrder.create(organization, customer, REQUESTED_AT.plusDays(1));
+        later.addLine(product, 10);
+        Long laterId = outboundOrderRepository.save(later).getId();
+        Long soonerId = newOrder();
+        allocate(laterId);
+        allocate(soonerId);
+
+        register(lotA)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.shipments.length()").value(1))
+                .andExpect(jsonPath("$.data.pendingOrders.length()").value(2))
+                .andExpect(jsonPath("$.data.pendingOrders[0].outboundOrderId").value(soonerId))
+                .andExpect(jsonPath("$.data.pendingOrders[0].customerName").value("가나마트"))
+                .andExpect(jsonPath("$.data.pendingOrders[0].status").value("ALLOCATED"))
+                .andExpect(jsonPath("$.data.pendingOrders[0].quantity").value(10))
+                .andExpect(jsonPath("$.data.pendingOrders[1].outboundOrderId").value(laterId))
+                .andExpect(jsonPath("$.data.pendingOrders[1].quantity").value(10));
     }
 }
