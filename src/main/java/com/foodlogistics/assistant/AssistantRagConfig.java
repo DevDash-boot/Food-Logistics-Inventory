@@ -19,9 +19,9 @@ import java.util.List;
 @Configuration
 @ConditionalOnProperty(name = "wms.assistant.rag.enabled", havingValue = "true")
 public class AssistantRagConfig {
-    // todo - 속도 체크 후 "docs/**/*.md" 추가 여부 결정
+    // 색인 시간 때문에 선별한 문서 목록
     public static final List<String> FILES = List.of("docs/설계/도메인-모델.md",
-            "docs/기능/게시판.md", "docs/기능/구독-결제.md", "README.md");
+            "docs/기능/게시판.md", "docs/기능/구독-결제.md", "docs/기능/출고-피킹-절차.md", "README.md");
 
     private VectorStore store;
     // 지금 저장소에 들어 있는 조각들의 ID. 재색인할 때 옛 조각을 지우는 데 쓴다

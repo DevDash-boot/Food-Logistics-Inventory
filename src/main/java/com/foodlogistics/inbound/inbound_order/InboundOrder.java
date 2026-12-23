@@ -90,6 +90,13 @@ public class InboundOrder {
         }
     }
 
+    public void setComplete(){
+        if(this.status != InboundStatus.PUTAWAY_PENDING) {
+            throw new ApiException(ErrorCode.INVALID_STATE , "적치 대기중인 작업만 완료가능합니다");
+        }
+        this.status = InboundStatus.COMPLETED;
+    }
+
     // 거래처 , 입고예정일 수정.
     public void update(Supplier supplier , LocalDate expectedDate) {
         validateForUpdate("수정");

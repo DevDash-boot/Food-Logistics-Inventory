@@ -417,6 +417,18 @@ class SwaggerResponseSchemaTest {
                 + ",\"returnQuantity\":1,\"reason\":\"불량\",\"remainingQuantity\":2}", inboundId);
         get("/api/inbound-orders/return-to-supplier");
 
+        // 적치: 창고·위치 준비 → 목록 → 시작 → 보류 → 재개 → 완료 → 상세
+        long putawayWarehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-PUT\",\"name\":\"적치 창고\"}"));
+        long putawayLocationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"P-01\",\"storageType\":\"CHILLED\",\"capacity\":100}", putawayWarehouseId));
+        long putawayTaskId = get("/api/putaway-tasks").path("data").path("content").get(0).path("taskId").asLong();
+        post("/api/putaway-tasks/{id}/start", 200, null, putawayTaskId);
+        post("/api/putaway-tasks/{id}/hold", 200, "{\"holdReason\":\"위치 확인\"}", putawayTaskId);
+        post("/api/putaway-tasks/{id}/start", 200, null, putawayTaskId);
+        post("/api/putaway-tasks/{id}/complete", 200, "{\"storageLocationId\":" + putawayLocationId
+                + ",\"quantity\":8,\"remainingQuantity\":8}", putawayTaskId);
+        get("/api/putaway-tasks/{id}", putawayTaskId);
+
         long cancelId = post("/api/inbound-orders", 201, orderBody).path("data").path("inboundOrderId").asLong();
         post("/api/inbound-orders/{id}/cancel", 200, null, cancelId);
     }

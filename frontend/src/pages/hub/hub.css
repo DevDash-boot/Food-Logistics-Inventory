@@ -282,6 +282,11 @@ main:has(.hub) {
   align-items: start;
 }
 
+/* 빈 목록 안내의 전체 너비 */
+.hub-docks li.hub-empty {
+  display: block;
+}
+
 .hub-docks small {
   margin-left: var(--space-2);
   color: var(--hub-muted);

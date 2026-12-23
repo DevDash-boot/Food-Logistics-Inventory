@@ -71,6 +71,18 @@ class AssistantChangeValidatorTest {
         assertThat(res.getWarning()).isEqualTo("화면에 없는 입력란은 제외했습니다.");
     }
 
+    @Test
+    void 날짜와_시각_값이_없으면_버린다() {
+        AssistantDraft draft = new AssistantDraft(AssistantResponseType.CHANGE,
+                List.of(change("shipAt", null)), null);
+
+        AssistantRes.MessageDto res = validator.validate("conv-1", draft,
+                List.of(new FieldDto("shipAt", "출고일", FieldType.DATETIME, "", null)));
+
+        assertThat(res.getChanges()).isEmpty();
+        assertThat(res.getWarning()).isEqualTo("날짜와 시각 형식이 올바르지 않습니다.");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"password", "card", "account"})
     void 민감한_입력란은_버린다(String fieldId) {
