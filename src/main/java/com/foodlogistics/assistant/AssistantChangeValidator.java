@@ -123,6 +123,9 @@ public class AssistantChangeValidator {
 
     // yyyy-MM-ddTHH:mm 형식 확인
     private boolean isDateTime(String value) {
+        if (value == null) {
+            return false;
+        }
         try {
             LocalDateTime.parse(value);
             return true;
