@@ -88,6 +88,9 @@ erDiagram
   ReturnOrder ||--o{ DisposalRecord : may_dispose
   User ||--o{ DisposalRecord : approves
   ReturnOrder ||--o{ ReturnProcessingRequest : records
+  InventoryBalance ||--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : decides
   User ||--o{ ReturnProcessingRequest : processes
 
   User {
@@ -447,6 +450,23 @@ erDiagram
     string processing_type
     bigint processed_by FK
     datetime created_at
+  }
+  InventoryDisposalRequest {
+    bigint id PK
+    bigint inventory_balance_id FK
+    string request_source
+    string request_key UK
+    int requested_quantity
+    int disposed_quantity
+    string reason
+    string status
+    bigint requested_by FK
+    bigint decided_by FK
+    string rejection_reason
+    datetime requested_at
+    datetime decided_at
+    datetime completed_at
+    bigint version
   }
 ```
 
@@ -907,6 +927,9 @@ erDiagram
   ReturnOrder ||--o{ DisposalRecord : may_dispose
   User ||--o{ DisposalRecord : approves
   ReturnOrder ||--o{ ReturnProcessingRequest : records
+  InventoryBalance ||--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : decides
   User ||--o{ ReturnProcessingRequest : processes
 
   ReturnOrder {
@@ -965,6 +988,23 @@ erDiagram
     bigint processed_by FK
     datetime created_at
   }
+  InventoryDisposalRequest {
+    bigint id PK
+    bigint inventory_balance_id FK
+    string request_source
+    string request_key UK
+    int requested_quantity
+    int disposed_quantity
+    string reason
+    string status
+    bigint requested_by FK
+    bigint decided_by FK
+    string rejection_reason
+    datetime requested_at
+    datetime decided_at
+    datetime completed_at
+    bigint version
+  }
   Organization {
     bigint id PK
   }
@@ -978,6 +1018,9 @@ erDiagram
     bigint id PK
   }
   InventoryLot {
+    bigint id PK
+  }
+  InventoryBalance {
     bigint id PK
   }
 ```
@@ -1094,7 +1137,11 @@ erDiagram
 | `ProductCategory` | 물리 테이블 `product_category`. `organization_id`는 소유 조직 FK, `category_group`은 공통 대분류 코드. `(organization_id, category_group, name)`은 복합 UNIQUE. 상품이 참조 중이면 상세 카테고리 삭제를 제한 | B, #4 |
 | `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓰지 않고 별도 엔터티로 구현했다 | C, #8 |
 
-- 창고 안 만료 재고 폐기(#12, 선택 기능)에 필요한 `DisposalRecord` 출처 구분은 진행이 정해지면 추가한다.
+- 창고 만료 재고 폐기(#12)는 `InventoryDisposalRequest`로 관리한다.
+- 요청 출처는 `MANUAL`, `SCHEDULED`로 구분한다.
+- 상태는 `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `IN_PROGRESS`, `COMPLETED`를 사용한다.
+- 자동 요청은 승인 대기 상태로 생성한다. 승인 시 가용 재고를 격리하고, 실제 폐기 시 격리 수량을 차감한다.
+- `request_key`는 유일하며 자동 요청의 요청자와 승인 전 결정자는 NULL일 수 있다.
 
 ### 구현 현황
 
