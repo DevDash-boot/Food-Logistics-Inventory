@@ -117,7 +117,18 @@ class SwaggerResponseSchemaTest {
             // 반품 검수 전에는 검수 결과가 없다
             "POST /api/returns.data inspection",
             "GET /api/returns.data.content[] inspection",
-            "GET /api/returns/{id}.data inspection"
+            "GET /api/returns/{id}.data inspection",
+            "POST /api/inventory/disposal-requests.data decidedById",
+            "POST /api/inventory/disposal-requests.data decidedByName",
+            "POST /api/inventory/disposal-requests.data decidedAt",
+            "POST /api/inventory/disposal-requests.data rejectionReason",
+            "POST /api/inventory/disposal-requests.data completedAt",
+            "POST /api/inventory/disposal-requests/{id}/approve.data rejectionReason",
+            "POST /api/inventory/disposal-requests/{id}/approve.data completedAt",
+            "POST /api/inventory/disposal-requests/{id}/reject.data completedAt",
+            "POST /api/inventory/disposal-requests/{id}/process.data rejectionReason",
+            "GET /api/inventory/disposal-requests/{id}.data rejectionReason",
+            "GET /api/inventory/disposal-requests.data.content[] rejectionReason"
     );
 
     // 대조하지 않는 API와 사유
@@ -232,6 +243,7 @@ class SwaggerResponseSchemaTest {
         inboundFlow();
         masterDataFlow();
         inventoryFlow();
+        disposalFlow();
         boardFlow();
         accountFlow();
         subscriptionFlow();
@@ -479,6 +491,18 @@ class SwaggerResponseSchemaTest {
                 + ",\"returnQuantity\":1,\"reason\":\"불량\",\"remainingQuantity\":2}", inboundId);
         get("/api/inbound-orders/return-to-supplier");
 
+        // 적치: 창고·위치 준비 → 목록 → 시작 → 보류 → 재개 → 완료 → 상세
+        long putawayWarehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-PUT\",\"name\":\"적치 창고\"}"));
+        long putawayLocationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"P-01\",\"storageType\":\"CHILLED\",\"capacity\":100}", putawayWarehouseId));
+        long putawayTaskId = get("/api/putaway-tasks").path("data").path("content").get(0).path("taskId").asLong();
+        post("/api/putaway-tasks/{id}/start", 200, null, putawayTaskId);
+        post("/api/putaway-tasks/{id}/hold", 200, "{\"holdReason\":\"위치 확인\"}", putawayTaskId);
+        post("/api/putaway-tasks/{id}/start", 200, null, putawayTaskId);
+        post("/api/putaway-tasks/{id}/complete", 200, "{\"storageLocationId\":" + putawayLocationId
+                + ",\"quantity\":8,\"remainingQuantity\":8}", putawayTaskId);
+        get("/api/putaway-tasks/{id}", putawayTaskId);
+
         long cancelId = post("/api/inbound-orders", 201, orderBody).path("data").path("inboundOrderId").asLong();
         post("/api/inbound-orders/{id}/cancel", 200, null, cancelId);
     }
@@ -643,6 +667,10 @@ class SwaggerResponseSchemaTest {
         entityManager.flush();
         entityManager.clear();
         var builder = request(method, url, pathVars);
+        if (method == HttpMethod.POST
+                && specPath.equals("/api/inventory/disposal-requests")) {
+            builder.header("Idempotency-Key", java.util.UUID.randomUUID().toString());
+        }
         // 반품 처리 API의 필수 헤더
         if (method == HttpMethod.POST && specPath.startsWith("/api/returns/")) {
             builder.header("Idempotency-Key", java.util.UUID.randomUUID().toString());
@@ -739,5 +767,74 @@ class SwaggerResponseSchemaTest {
         TreeSet<String> names = new TreeSet<>();
         node.propertyNames().forEach(names::add);
         return names;
+    }
+
+    private void disposalFlow() throws Exception {
+        long warehouseId = dataId(post(
+                "/api/warehouses", 201,
+                "{\"code\":\"WH-DISPOSAL\",\"name\":\"폐기 테스트 창고\"}"
+        ));
+
+        long locationId = dataId(post(
+                "/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"D-01\",\"storageType\":\"CHILLED\",\"capacity\":100}",
+                warehouseId
+        ));
+
+        var location = storageLocationRepository.findById(locationId)
+                .orElseThrow();
+
+        location.increaseUsedCapacity(5);
+
+        var lot = inventoryLotRepository.save(InventoryLot.builder()
+                .product(product)
+                .lotNumber("LOT-SCHEMA-DISPOSAL")
+                .manufacturedDate(LocalDate.now().minusYears(1))
+                .expirationDate(LocalDate.now().minusDays(1))
+                .build());
+
+        var balance = InventoryBalance.builder()
+                .inventoryLot(lot)
+                .storageLocation(location)
+                .build();
+
+        balance.increaseAvailable(5);
+        balance = inventoryBalanceRepository.save(balance);
+
+        String createBody = """
+            {
+              "inventoryBalanceId": %d,
+              "quantity": 5,
+              "reason": "유통기한 만료"
+            }
+            """.formatted(balance.getId());
+
+        String base = "/api/inventory/disposal-requests";
+
+        // 요청 생성 후 반려
+        long rejectedId = dataId(post(base, 201, createBody));
+
+        post(
+                base + "/{id}/reject",
+                200,
+                "{\"reason\":\"재확인 필요\"}",
+                rejectedId
+        );
+
+        // 새 요청 생성 후 승인 및 폐기
+        long requestId = dataId(post(base, 201, createBody));
+
+        post(base + "/{id}/approve", 200, null, requestId);
+
+        post(
+                base + "/{id}/process",
+                200,
+                "{\"quantity\":5}",
+                requestId
+        );
+
+        // 상세 및 목록 조회
+        get(base + "/{id}", requestId);
+        get(base);
     }
 }

@@ -244,14 +244,13 @@ React 화면은 백엔드와 따로 GitHub Pages에 배포한다. 배포한 화�
 
 - 빌드 결과는 저장소 이름 경로를 쓴다(`vite.config.js`의 `base`). `npm run preview`도 `/Food-Logistics-Inventory/`에서 열린다.
 - `public/`의 파일을 코드에서 가리킬 때는 `/파일명`이 아니라 `import.meta.env.BASE_URL`을 붙인다.
+- 배포 화면이 호출할 API 주소는 `ci.yml`의 `VITE_API_BASE_URL`이다. 서버의 HTTPS와 CORS 설정은 [AWS 배포](AWS-배포.md#https와-cors-설정)를 따른다.
 - 새로 고침하면 화면은 보이지만 HTTP 상태 코드는 404다(`404.html` 복사본을 쓰기 때문).
 
 ### 남은 일
 
 | 할 일 | 언제 | 내용 |
 |---|---|---|
-| API 서버에 HTTPS 적용 | API 연결 전 | Pages는 HTTPS라 지금의 HTTP API를 호출할 수 없다 |
-| 운영 CORS 설정 | API 연결 전 | `CORS_ALLOWED_ORIGINS`에 `https://devdash-boot.github.io`(경로 없이)를 넣는다 |
 | 파트별 화면에서 API 연결 | 파트별 화면 작업 시 | 로그인과 API 호출 코드는 이미 있다. 4절의 주의사항을 따른다 |
 | 토큰 재발급 | refresh API 구현 후 | 지금은 만료되면 다시 로그인한다 |
 | mustache 화면 제거 | 모든 화면을 옮긴 뒤 | #96. 그 전에는 지우지 않는다 |

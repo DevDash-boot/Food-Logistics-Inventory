@@ -1,6 +1,9 @@
 package com.foodlogistics.assistant;
 
+import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes;
+import com.foodlogistics.outbound.picking.PickingRes;
 
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -22,6 +25,7 @@ final class AssistantLookupFallback {
     private static final List<String> CHANGE_WORDS =
             List.of("바꿔", "바꾸", "변경해", "고쳐", "고치", "수정", "넣어", "입력해", "취소해");
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final Pattern LOT_NUMBER = Pattern.compile("LOT-[A-Za-z0-9-]+");
 
     private AssistantLookupFallback() {
     }
@@ -49,7 +53,14 @@ final class AssistantLookupFallback {
         return orderIdAskedFor(message);
     }
 
-    // "1번 출고 요청 수량 고쳐줘"처럼 고쳐 달라면서 무슨 값인지 말하지 않았는지 본다
+    // "1번 출고 요청 수량 고쳐줘"처럼 고쳐 달라면서 무슨 값인지 말하지 않았는지 본다.
+    // "1번 출고 요청 삭제해 줘"처럼 출고 요청을 지워 달라는 말인지 본다
+    static boolean isDeleteRequest(String message) {
+        return ORDER_NUMBER.matcher(message).find()
+                && (message.contains("삭제해") || message.contains("삭제 해"))
+                && HOW_TO_WORDS.stream().noneMatch(message::contains);
+    }
+
     static boolean isEditWithoutValue(String message) {
         Matcher matcher = ORDER_NUMBER.matcher(message);
         if (!matcher.find() || EDIT_WORDS.stream().noneMatch(message::contains)
@@ -58,6 +69,116 @@ final class AssistantLookupFallback {
         }
         String rest = matcher.replaceFirst("");
         return !rest.contains("로") && rest.chars().noneMatch(Character::isDigit);
+    }
+
+    // 재고를 묻는 말의 LOT 번호, 아니면 null
+    static String plainLotNumber(String message) {
+        if (ASK_WORDS.stream().noneMatch(message::contains)
+                || HOW_TO_WORDS.stream().anyMatch(message::contains)
+                || CHANGE_WORDS.stream().anyMatch(message::contains)
+                || INTO_FIELD_WORDS.stream().anyMatch(message::contains)) {
+            return null;
+        }
+        Matcher matcher = LOT_NUMBER.matcher(message);
+        return matcher.find() ? matcher.group() : null;
+    }
+
+    // LOT 조회 결과의 답변 문장
+    static String describeLot(Object result) {
+        if (!(result instanceof InventoryBalanceResponse.LotDetail lot)) {
+            return String.valueOf(result);
+        }
+        String locations = lot.locations().stream()
+                .map(location -> "\n- %s %s: 가용 %d".formatted(location.warehouseName(),
+                        location.locationCode(), location.availableQuantity()))
+                .collect(Collectors.joining());
+        return "%s %s, 유통기한 %s\n가용 %d, 할당 %d, 격리 %d".formatted(lot.productName(), lot.lotNumber(),
+                lot.expirationDate(), lot.availableQuantity(), lot.allocatedQuantity(),
+                lot.quarantinedQuantity()) + locations;
+    }
+
+    static LookupKind plainStatusQuestion(String message) {
+        if (HOW_TO_WORDS.stream().anyMatch(message::contains) || CHANGE_WORDS.stream().anyMatch(message::contains)
+                || INTO_FIELD_WORDS.stream().anyMatch(message::contains)) {
+            return null;
+        }
+        if (ASK_WORDS.stream().noneMatch(message::contains)) {
+            return null;
+        }
+        if (message.contains("긴급 대기") || message.contains("출고 현황") || message.contains("오늘 피킹")) {
+            return LookupKind.SUMMARY;
+        }
+        if (message.contains("방치") || message.contains("멈춘 작업")) {
+            return LookupKind.STALLED;
+        }
+        if (message.contains("부족 사유")) {
+            return LookupKind.SHORT_REASONS;
+        }
+        if (message.contains("임박")) {
+            return LookupKind.EXPIRING;
+        }
+        return null;
+    }
+
+    // 현황 조회 결과를 사용자에게 보여 줄 문장으로 만든다.
+    static String describeStatus(LookupKind lookupKind, Object result) {
+        if (result instanceof String notice) {
+            return notice;
+        }
+        return switch (lookupKind) {
+            case SUMMARY -> describeSummary((OutboundOrderRes.SummaryDto) result);
+            case STALLED -> describeStalled((List<?>) result);
+            case SHORT_REASONS -> describeShortReasons((List<?>) result);
+            case EXPIRING -> describeExpiring((PageResponse<?>) result);
+        };
+    }
+
+    private static String describeSummary(OutboundOrderRes.SummaryDto summaryDto) {
+        String counts = summaryDto.statusCounts().entrySet().stream()
+                .map(entry -> entry.getKey() + " " + entry.getValue() + "건")
+                .collect(Collectors.joining(", "));
+        return """
+                출고 현황입니다.
+                - 상태별: %s
+                - 오늘 출고 예정: %d건
+                - 긴급 대기: %d건
+                - 오늘 완료한 피킹: %d건""".formatted(counts, summaryDto.todayScheduled(),
+                summaryDto.urgentPending(), summaryDto.todayPickingCompleted());
+    }
+
+    private static String describeStalled(List<?> stalled) {
+        if (stalled.isEmpty()) {
+            return "방치된 작업이 없습니다.";
+        }
+        return stalled.stream()
+                .map(PickingRes.StalledTaskDto.class::cast)
+                .map(task -> "- 작업 %d번 (출고 요청 %d번), 담당 %s, %d분 경과".formatted(task.taskId(),
+                        task.outboundOrderId(), task.assigneeName(), task.elapsedMinutes()))
+                .collect(Collectors.joining("\n", "방치된 작업입니다.\n", ""));
+    }
+
+    private static String describeShortReasons(List<?> reasons) {
+        if (reasons.isEmpty()) {
+            return "부족 기록이 없습니다.";
+        }
+        return reasons.stream()
+                .map(PickingRes.ShortReasonDto.class::cast)
+                .map(row -> "- %s: %d라인, 부족 수량 %d".formatted(row.reason(),
+                        row.lineCount(), row.shortQuantity()))
+                .collect(Collectors.joining("\n", "부족 사유별 현황입니다.\n", ""));
+    }
+
+    private static String describeExpiring(PageResponse<?> page) {
+        if (page.content().isEmpty()) {
+            return "유통기한 임박 재고가 없습니다.";
+        }
+        String lines = page.content().stream()
+                .map(InventoryBalanceResponse.ListItem.class::cast)
+                .map(item -> "- %s %s, 유통기한 %s, 위치 %s, 가용 %d".formatted(item.productName(),
+                        item.lotNumber(), item.expirationDate(), item.locationCode(), item.availableQuantity()))
+                .collect(Collectors.joining("\n", "유통기한 임박 재고입니다.\n", ""));
+        long rest = page.totalElements() - page.content().size();
+        return rest > 0 ? lines + "\n외 " + rest + "건" : lines;
     }
 
     // 조회 도구의 결과를 사용자에게 보여 줄 문장으로 만든다. 조회하지 못했으면 도구의 안내 문구를 그대로 쓴다

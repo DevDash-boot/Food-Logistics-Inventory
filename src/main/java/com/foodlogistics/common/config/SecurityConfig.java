@@ -76,6 +76,7 @@ public class SecurityConfig {
     @Order(1)   // 숫자가 작은 체인부터 매칭되도록. 1 -> 2 순으로 동작함.
     SecurityFilterChain swaggerFilterChain(HttpSecurity http) throws Exception {
         http.securityMatcher("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**")
+
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         return http.build();
     }
@@ -170,6 +171,8 @@ public class SecurityConfig {
                                 .hasAnyRole("INBOUND_STAFF" , "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/inbound-orders/**")
                                 .hasAnyRole("INBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/putaway-tasks/**")
+                                .hasAnyRole("INBOUND_STAFF", "INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/subscriptions/*/cancel", "/api/subscriptions/*/resume")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/subscriptions")
@@ -181,7 +184,12 @@ public class SecurityConfig {
 
                                 .requestMatchers(HttpMethod.PATCH, "/api/warehouses/{id}")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
-
+                                .requestMatchers(HttpMethod.POST, "/api/inventory/disposal-requests/*/approve",
+                                        "/api/inventory/disposal-requests/*/reject")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/inventory/disposal-requests",
+                                        "/api/inventory/disposal-requests/*/process")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .anyRequest()
                                 .authenticated())
                 .addFilterBefore(corsFilter(allowedOrigins, objectMapper), UsernamePasswordAuthenticationFilter.class)

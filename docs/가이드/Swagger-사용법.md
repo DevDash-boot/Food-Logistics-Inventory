@@ -37,7 +37,7 @@ Swagger는 **`local` 프로필에서만** 열린다. `docker`·운영·기본 �
 
 | 그룹 | 내용 | 담당 |
 |---|---|---|
-| `1-입고` | 입고 요청, 입고 검수 | A |
+| `1-입고` | 입고 요청·검수·확정, 격리·반송, 적치 | A |
 | `2-재고` | 거래처, 창고, 보관 위치, 카테고리, 상품 | B |
 | `3-출고` | 출고처, 출고 요청, 할당, 피킹, 출고 검수, 출고 확정 | C |
 | `4-반품` | 반품 접수, 반품 검수 | D |
@@ -123,8 +123,8 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
 | 권한 | 등록·수정·삭제 가능 범위 |
 |---|---|
 | `ORG_ADMIN` | 전부. 직원 생성, 공지 작성, 구독, 감사 로그는 관리자만 가능 |
-| `INBOUND_STAFF` | 입고 요청, 입고 검수 |
-| `INVENTORY_STAFF` | 거래처, 창고, 보관 위치, 카테고리, 상품 |
+| `INBOUND_STAFF` | 입고 요청·검수·확정, 반송, 적치 |
+| `INVENTORY_STAFF` | 거래처, 창고, 보관 위치, 카테고리, 상품, 적치 |
 | `OUTBOUND_STAFF` | 출고처, 출고 요청, 할당, 피킹, 출고 검수·확정 |
 | `QUALITY_STAFF` | 반품 접수, 반품 검수 |
 
@@ -135,7 +135,7 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
 파트끼리 데이터가 이어진다. 처음이라면 아래 순서를 권한다.
 
 ```text
-2-재고 (거래처·상품 등록) ─┬─→ 1-입고 (입고 요청 → 검수)
+2-재고 (거래처·상품 등록) ─┬─→ 1-입고 (입고 요청 → 검수 → 확정 → 적치)
                           └─→ 3-출고 (출고처 → 요청 → 할당 → 피킹 → 검수 → 확정) ─→ 4-반품
 ```
 
@@ -225,14 +225,14 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
 
 ### 4-2. 입고 (A) — `1-입고`
 
-4-1의 ① 거래처와, ⑥까지 마쳐 `ACTIVE`가 된 상품이 있어야 한다.
+4-1의 ① 거래처와, ⑥까지 마쳐 `ACTIVE`가 된 상품이 있어야 한다. 적치 시에는 상품과 보관 유형이 같고 여유 용량이 있는 활성 위치를 준비한다. 2026-12-22에 `1-입고`의 적치 경로 5개와 로컬 호출 결과를 확인했다.
 
 **① 입고 요청 등록** `POST /api/inbound-orders`
 
 ```json
 {
   "supplierId": 1,
-  "expectedDate": "2026-12-20",
+  "expectedDate": "2026-12-23",
   "inboundLines": [
     {
       "productId": 1,
@@ -252,12 +252,14 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
   "inspectionLines": [
     {
       "inboundLineId": 1,
-      "receivedQuantity": 100,
-      "manufactureDate": "2026-12-01T09:00:00",
-      "expirationDate": "2027-06-01T09:00:00",
-      "temperature": 20,
-      "passQuantity": 100,
-      "failQuantity": 0
+      "lots": [{
+        "receivedQuantity": 100,
+        "manufactureDate": "2026-12-01T09:00:00",
+        "expirationDate": "2027-06-01T09:00:00",
+        "temperature": 20,
+        "passQuantity": 100,
+        "failQuantity": 0
+      }]
     }
   ]
 }
@@ -265,7 +267,7 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
 
 - 그 입고의 **모든 라인을 한 번에** 보내야 한다.
 - `passQuantity + failQuantity`는 `receivedQuantity`와 같아야 한다.
-- 불합격 수량이 있으면 `reason`(사유)이 필수다.
+- 불합격 수량이 있으면 `reason`(사유)을 적는다. 온도 이탈이나 소비기한 만료로 전량 불합격한 경우에는 기본 사유가 자동 입력된다.
 - 냉장 상품은 `temperature` 0~10, 냉동 상품은 -18 이하여야 합격시킬 수 있다.
 
 | 보낸 값 | 결과 상태 |
@@ -274,7 +276,20 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
 | 모든 라인 `passQuantity: 0` | `FAILED` |
 | 그 외 | `PARTIAL_PASSED` |
 
-> 입고 확정(LOT 생성)은 서비스 코드만 있고 **아직 API가 없어** Swagger에서 호출할 수 없다. 입고 목록·상세 조회, 적치 API도 아직 없다.
+**③ 입고 확정** — `POST /api/inbound-orders/{id}/confirm`을 본문 없이 호출한다. 검수 때 생성한 LOT 중 합격 수량이 있는 LOT에만 적치 작업이 생긴다.
+
+**④ 적치** — `GET /api/putaway-tasks`의 `orderId`에 입고 번호를 입력한다. 이후 경로의 `{id}`에는 응답에서 확인한 `taskId`를 사용한다.
+
+1. `POST /api/putaway-tasks/{id}/start`로 시작한다.
+2. `GET /api/putaway-tasks/{id}`에서 `remainingQuantity`를 확인한다.
+3. `POST /api/putaway-tasks/{id}/complete`에 아래 예시를 보낸다. 위치 ID를 실제 값으로 바꾼다.
+
+```json
+{"storageLocationId":1,"quantity":40,"remainingQuantity":100}
+```
+
+4. 상세 조회에서 잔량 60개와 처리 이력을 확인하고, 나머지를 적치할 때는 `quantity`와 `remainingQuantity` 모두 60을 보낸다.
+5. `GET /api/inventory/lots/{lotNumber}`에서 적치한 위치별 가용 수량을 확인한다. 보류·재개 절차는 [적치 API](../설계/API-명세.md#적치)를 참고한다.
 
 ### 4-3. 출고 (C) — `3-출고`
 

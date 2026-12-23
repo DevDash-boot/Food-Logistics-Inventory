@@ -120,7 +120,7 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
 | ECR | 리전 `ap-southeast-2`, 저장소 `food-logistics-server` |
 | IAM 사용자(GitHub용) | ECR push 권한(예: `AmazonEC2ContainerRegistryPowerUser`) |
 | EC2 IAM 역할 | ECR pull 권한(예: `AmazonEC2ContainerRegistryReadOnly`). 콘솔 `작업 → 보안 → IAM 역할 수정`에서 연결 |
-| 보안 그룹 인바운드 | 22(SSH, GitHub 러너 IP가 고정되지 않음), 8080(API). MySQL 3306은 열지 않는다 |
+| 보안 그룹 인바운드 | 22(SSH, GitHub 러너 IP가 고정되지 않음), 8080(API), 80·443([HTTPS](#https와-cors-설정)). MySQL 3306은 열지 않는다 |
 
 탄력적 IP를 연결하면 `EC2_HOST`만 새 IP로 바꾸면 된다. 서버 안의 설정은 다시 할 필요가 없다. 연결하지 않은 탄력적 IP도 요금이 나오므로 인스턴스를 지우면 함께 릴리스한다.
 
@@ -204,6 +204,40 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
    ```
 
 7. 메모리 1GB 인스턴스라면 2GB swap을 추가한다. MySQL과 Spring을 함께 실행하면 메모리가 부족할 수 있다.
+
+## HTTPS와 CORS 설정
+
+GitHub Pages의 React 화면은 HTTPS라 API 서버에도 HTTPS가 필요하다. Caddy가 `<도메인>`의 인증서를 받아 앱(`my-server:8080`)으로 넘긴다. `<도메인>`은 EC2 IP를 가리키는 주소이며, 지금 값은 `ci.yml`의 `VITE_API_BASE_URL`에 있다.
+
+1. 보안 그룹 인바운드에 TCP 80, 443을 `0.0.0.0/0`으로 추가한다. 80은 인증서 발급에 필요하다.
+2. `~/app/compose.override.yaml`을 만든다. Docker Compose가 `compose.yaml`과 자동으로 합쳐 읽으므로 기존 파일과 `.env`는 고치지 않는다.
+
+   ```yaml
+   services:
+     my-server:
+       environment:
+         CORS_ALLOWED_ORIGINS: https://devdash-boot.github.io
+
+     caddy:
+       image: caddy:2
+       restart: unless-stopped
+       command: caddy reverse-proxy --from <도메인> --to my-server:8080
+       ports:
+         - "80:80"
+         - "443:443"
+       volumes:
+         - caddy_data:/data
+
+   volumes:
+     caddy_data:
+   ```
+
+3. `docker compose up -d`로 적용하고 `https://<도메인>/api/health`를 확인한다. 실패하면 `docker compose logs --tail 30 caddy`를 본다.
+
+- `CORS_ALLOWED_ORIGINS`에는 경로와 끝의 `/`를 넣지 않는다.
+- 되돌리려면 `rm compose.override.yaml && docker compose up -d --remove-orphans`를 실행한다.
+- React 빌드의 API 주소는 `ci.yml`의 `frontend` job에서 정한다. 도메인이 바뀌면 그 값과 `--from`을 함께 바꾸고 `main`에 병합한다.
+- 배포 화면이 공개되면 API 주소도 알려진다. 조직 가입 API는 인증 없이 열려 있다.
 
 ## RDS로 전환 (선택)
 

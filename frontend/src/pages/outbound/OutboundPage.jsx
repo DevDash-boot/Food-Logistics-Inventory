@@ -130,11 +130,11 @@ function OutboundPage({ stage }) {
       <div className="ob-filter">
         <label>
           출고일
-          <input type="date" value={from} max={to || undefined} onChange={(e) => change(setFrom)(e.target.value)} />
+          <input type="date" aria-label="시작 출고일" value={from} max={to || undefined} onChange={(e) => change(setFrom)(e.target.value)} />
         </label>
         <label>
           ~
-          <input type="date" value={to} min={from || undefined} onChange={(e) => change(setTo)(e.target.value)} />
+          <input type="date" aria-label="종료 출고일" value={to} min={from || undefined} onChange={(e) => change(setTo)(e.target.value)} />
         </label>
       </div>
 

@@ -58,6 +58,7 @@
 | `GET /api/inbound-orders` | `id`, `expectedDate`, `createdAt` |
 | `GET /api/inbound-orders/quality-holds` | `id`, `createdAt`, `quantity`, `remainingQuantity` |
 | `GET /api/inbound-orders/return-to-supplier` | `id`, `returnQuantity`, `processedAt` |
+| `GET /api/putaway-tasks` | `id`, `createdAt`, `plannedQuantity`, `remainingQuantity` |
 | `GET /api/outbound-orders` | `requestedDate`, `id`, `priority` (`priority,asc`는 상→중→하, `desc`는 하→중→상이고 같으면 납기·요청 번호순) |
 | `GET /api/customers` | `name`, `code`, `id` |
 | `GET /api/audit-logs` | `createdAt`, `id`, `action`, `targetType` |
@@ -215,6 +216,8 @@ refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14
 | GET | `/api/inbound-orders`, `/api/inbound-orders/{id}`, `/api/inbound-orders/quality-holds`, `/api/inbound-orders/return-to-supplier` | 로그인 사용자, 본인 조직만 조회 | 적용 |
 | POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/putaway-tasks`, `/api/putaway-tasks/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
+| POST | `/api/putaway-tasks/{id}/start`, `/api/putaway-tasks/{id}/complete`, `/api/putaway-tasks/{id}/hold` | `INBOUND_STAFF`, `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
 | POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
@@ -521,7 +524,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 }
 ```
 
-LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번의 LOT는 전량 격리되어 확정 응답에 포함되지 않는다. 4번은 합격한 50개만 적치 대기 상태가 된다. 가용 재고 반영은 #27의 적치 완료 시점이다.
+LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번의 LOT는 전량 격리되어 확정 응답에 포함되지 않는다. 4번은 합격한 50개만 적치 대기 상태가 된다. 확정과 동시에 합격 수량이 양수인 LOT마다 [적치 작업](#적치)을 하나 생성한다. 각 위치에 실제로 적치한 수량만 가용 재고에 더한다.
 
 | 오류 | 발생 조건 |
 |---|---|
@@ -582,13 +585,71 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 
 ### 적치
 
-| Method | Path | 설명 |
+입고·재고 담당자와 화면 개발자를 위한 #27 계약이다. 2026-12-22에 로컬 MySQL에서 [HTTP 요청과 결과](../테스트/수동/A-입고-사용자.md#적치-작업과-재고-반영-27)를 확인했다. 경로의 `{id}`는 적치 작업 번호 `taskId`다.
+
+| Method | Path | 동작 |
 |---|---|---|
-| GET | `/api/putaway-tasks` | 적치 작업 목록 |
-| GET | `/api/putaway-tasks/{id}` | 적치 작업 상세 |
-| POST | `/api/putaway-tasks/{id}/start` | 적치 시작 |
-| POST | `/api/putaway-tasks/{id}/complete` | 적치 완료 및 위치 재고 반영 |
-| POST | `/api/putaway-tasks/{id}/hold` | 적치 보류 |
+| GET | `/api/putaway-tasks` | 조직별 목록·검색 |
+| GET | `/api/putaway-tasks/{id}` | 작업 정보와 처리 이력 `lines`를 상세 ID 오름차순으로 반환 |
+| POST | `/api/putaway-tasks/{id}/start` | 본문 없이 시작 또는 재개. `PENDING`·`ON_HOLD` → `IN_PROGRESS` |
+| POST | `/api/putaway-tasks/{id}/complete` | 진행 중인 작업에서 한 위치에 부분 또는 전량 적치 |
+| POST | `/api/putaway-tasks/{id}/hold` | 진행 중인 작업을 `ON_HOLD`로 변경. 본문은 `{"holdReason":"냉장 공간 확인"}`. 사유는 공백만 허용하지 않으며 최대 1,000자 |
+
+세 POST의 성공 응답은 `200`이고 `data`는 `null`이다. 시작·재개 시 요청자가 담당자가 된다. 재개해도 최초 시작 시각과 마지막 보류 정보가 유지된다. 적치 처리자는 해당 완료 요청을 보낸 사용자다.
+
+**목록 조회** — `GET /api/putaway-tasks?orderId=3&productId=1&status=PENDING&size=1`
+
+`orderId`(입고 번호), `productId`, `status`는 모두 선택 조건이다. 기본값은 `page=0`, `size=20`, `sort=id,desc`다. 아래 예시는 확정 직후의 `data`다.
+
+```json
+{
+  "content": [{
+    "taskId": 3, "inboundOrderId": 3, "productId": 1, "productName": "Milk",
+    "lotNumber": "LOT-20261222-6", "storageType": "CHILLED",
+    "plannedQuantity": 30, "completedQuantity": 0, "remainingQuantity": 30,
+    "assigneeName": null, "status": "PENDING", "createdAt": "2026-12-22T17:52:47.750242"
+  }],
+  "page": 0, "size": 1, "totalElements": 2, "totalPages": 2
+}
+```
+
+**부분 적치** — `POST /api/putaway-tasks/2/complete`
+
+```json
+{"storageLocationId":1,"quantity":20,"remainingQuantity":50}
+```
+
+세 값 모두 필수다. 위치 ID와 이번 수량은 양수다. `remainingQuantity`에는 **처리 전 마지막으로 조회한 잔량**을 보낸다. 위 요청이 성공하면 20개가 즉시 가용 재고가 되고 잔량은 30개다. 다음 요청에는 30을 보낸다. 작업 잔량이 0이면 `COMPLETED`가 되고 같은 입고의 모든 작업이 완료되면 입고 주문도 `COMPLETED`가 된다.
+
+**상세 조회** — `GET /api/putaway-tasks/2`의 부분 적치 직후 `data` 예시
+
+```json
+{
+  "taskId": 2, "inboundOrderId": 3, "productId": 1, "productName": "Milk",
+  "lotId": 4, "lotNumber": "LOT-20261220-4", "manufacturedDate": "2026-12-20",
+  "expirationDate": "2027-01-30", "storageType": "CHILLED",
+  "plannedQuantity": 50, "completedQuantity": 20, "remainingQuantity": 30,
+  "status": "IN_PROGRESS", "assigneeName": "in27",
+  "holdReason": null, "heldStaffName": null, "heldAt": null,
+  "createdAt": "2026-12-22T17:52:47.747733", "startedAt": "2026-12-22T17:52:57.038143",
+  "completedAt": null,
+  "lines": [{
+    "lineId": 4, "storageLocationId": 1, "warehouseName": "Depot", "locationCode": "C1",
+    "quantity": 20, "remainingQuantity": 30, "processorName": "stock27",
+    "createdAt": "2026-12-22T17:53:06.744993"
+  }]
+}
+```
+
+`lines[].remainingQuantity`는 해당 처리 **직후**의 잔량이다. 적치 전에는 `lines`가 빈 배열이다. 실패하면 작업·위치 사용량·상세·재고·거래 이력이 모두 롤백된다.
+
+| 응답 | 발생 조건 |
+|---|---|
+| `400 VALIDATION_FAILED` | 필수 값 누락, 수량 0 이하, 음수 잔량, 빈 보류 사유, 허용하지 않은 정렬 필드 |
+| `400 INVALID_REQUEST` | 조회한 잔량과 현재 잔량 불일치, 잔량 초과, 보관 유형 불일치. 잔량이 달라졌다면 상세를 다시 조회한다. |
+| `403 FORBIDDEN` / `403 SUBSCRIPTION_REQUIRED` | 변경 권한 부족 / 업무 변경을 허용하는 구독 없음 |
+| `404 NOT_FOUND` | 작업 또는 위치가 없거나 다른 조직에 속함 |
+| `409 INVALID_STATE` | 중복 시작, 시작 전·보류 중·완료 후 적치, 위치 용량 초과 또는 비활성 창고·위치 |
 
 ### 재고·실사
 
@@ -668,7 +729,7 @@ LOT 상세의 `data` 예시
 }
 ```
 
-세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 반영은 #27 완료 처리에서 호출할 내부 서비스이며 #5에 별도 등록 API는 없다.
+세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 완료 요청마다 내부 재고 서비스가 `referenceType=PUTAWAY_LINE`, `referenceId=lineId`로 거래를 기록한다. 별도 등록 API는 없다.
 
 ### 출고·FEFO·피킹
 
@@ -813,6 +874,66 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 - 에러: 관리자가 아닌 등록·해제 `403 FORBIDDEN`, 없는 LOT·리콜과 다른 조직 `404 NOT_FOUND`, 이미 리콜 중인 LOT `409 DUPLICATE_REQUEST`, 이미 해제한 리콜 `409 INVALID_STATE`.
 - 감사 로그 `LOT_RECALL_REGISTERED`, `LOT_RECALL_RELEASED`를 남긴다.
 - 알려진 한계: `stock-check`와 출고 요청 등록 시의 가용 수량에는 리콜 LOT가 아직 포함된다. 재고(#5) 연동 때 함께 제외한다.
+
+#### 창고 만료 재고 폐기 (#12)
+
+| Method | Path | 설명 |
+|---|---|---|
+| POST | `/api/inventory/disposal-requests` | 수동 폐기 요청 생성 |
+| GET | `/api/inventory/disposal-requests` | 폐기 요청 목록 조회 |
+| GET | `/api/inventory/disposal-requests/{id}` | 폐기 요청 상세 조회 |
+| POST | `/api/inventory/disposal-requests/{id}/approve` | 폐기 승인 및 재고 격리 |
+| POST | `/api/inventory/disposal-requests/{id}/reject` | 폐기 요청 반려 |
+| POST | `/api/inventory/disposal-requests/{id}/process` | 부분·전량 폐기 처리 |
+
+- 만료 LOT만 폐기 요청할 수 있다.
+- 요청 출처는 `MANUAL`, `SCHEDULED`로 구분한다.
+- 스케줄러는 만료 재고의 폐기 요청을 자동 생성한다.
+- 승인 시 가용 수량을 격리 수량으로 이동한다.
+- 폐기 처리 시 격리 수량과 보관 위치 사용 용량을 차감하고 거래 이력을 기록한다.
+- 부분 폐기 시 `IN_PROGRESS`, 전량 폐기 시 `COMPLETED`로 전환한다.
+- 상태값은 `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `IN_PROGRESS`, `COMPLETED`다.
+
+##### 폐기 요청 생성
+
+`POST /api/inventory/disposal-requests`
+
+- 요청 헤더 `Idempotency-Key` 필수
+- 요청 본문 예시
+  `{"inventoryBalanceId": 1, "quantity": 5, "reason": "유통기한 만료"}`
+- 성공 시 `201 Created`
+- 같은 요청 키 또는 같은 재고의 진행 중인 폐기 요청은 중복 생성할 수 없다.
+
+##### 폐기 요청 반려
+
+`POST /api/inventory/disposal-requests/{id}/reject`
+
+- 요청 본문 예시
+  `{"reason": "폐기 대상 재확인 필요"}`
+- 성공 시 `200 OK`
+
+##### 폐기 처리
+
+`POST /api/inventory/disposal-requests/{id}/process`
+
+- 요청 본문 예시
+  `{"quantity": 2}`
+- 승인된 요청의 남은 수량 범위에서 처리한다.
+- 성공 시 `200 OK`
+
+##### 폐기 요청 응답
+
+- 생성·상세·승인·반려·처리 응답은 `ApiResponse<InventoryDisposalRequestRes>`를 사용한다.
+- 목록은 `ApiResponse<PageResponse<InventoryDisposalRequestRes>>`를 사용한다.
+- 응답 필드는 다음과 같다.
+  - `id`, `inventoryBalanceId`, `inventoryLotId`
+  - `lotNumber`, `expirationDate`, `locationCode`
+  - `source`, `status`
+  - `requestedQuantity`, `disposedQuantity`, `reason`
+  - `requestedById`, `requestedByName`
+  - `decidedById`, `decidedByName`, `rejectionReason`
+  - `requestedAt`, `decidedAt`, `completedAt`
+- 목록은 `status`로 필터링할 수 있다.
 
 ### 반품·품질
 

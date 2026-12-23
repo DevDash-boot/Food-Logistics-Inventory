@@ -54,10 +54,12 @@ erDiagram
   User ||--o{ ReceivingInspection : inspects
   ReceivingInspection |o--o| InventoryLot : creates
   InboundOrder ||--o{ PutawayTask : creates
-  ReceivingInspection ||--o{ PutawayTask : releases
-  PutawayTask ||--|{ PutawayLine : includes
+  InventoryLot ||--o{ PutawayTask : identifies
+  User |o--o{ PutawayTask : assigned
+  User |o--o{ PutawayTask : holds
+  PutawayTask ||--o{ PutawayLine : includes
+  User ||--o{ PutawayLine : processes
   StorageLocation ||--o{ PutawayLine : target
-  InventoryLot ||--o{ PutawayLine : moved
   InventoryLot ||--o{ InventoryBalance : stocked
   StorageLocation ||--o{ InventoryBalance : stores
   InventoryBalance ||--o{ InventoryTransaction : changes
@@ -90,6 +92,9 @@ erDiagram
   ReturnOrder ||--o{ DisposalRecord : may_dispose
   User ||--o{ DisposalRecord : approves
   ReturnOrder ||--o{ ReturnProcessingRequest : records
+  InventoryBalance ||--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : decides
   User ||--o{ ReturnProcessingRequest : processes
 
   User {
@@ -269,16 +274,26 @@ erDiagram
   PutawayTask {
     bigint id PK
     bigint inbound_order_id FK
-    string status
+    bigint inventory_lot_id FK
     bigint assignee_id FK
+    string status
+    int planned_quantity
+    int remaining_quantity
+    string hold_reason
+    bigint held_by FK
+    datetime created_at
+    datetime started_at
+    datetime completed_at
+    datetime held_at
   }
   PutawayLine {
     bigint id PK
-    bigint putaway_task_id FK
-    bigint inventory_lot_id FK
-    bigint target_location_id FK
+    bigint task_id FK
+    bigint location_id FK
+    bigint processor_id FK
     int quantity
-    int completed_quantity
+    int remaining_quantity
+    datetime created_at
   }
   InventoryLot {
     bigint id PK
@@ -471,6 +486,23 @@ erDiagram
     bigint processed_by FK
     datetime created_at
   }
+  InventoryDisposalRequest {
+    bigint id PK
+    bigint inventory_balance_id FK
+    string request_source
+    string request_key UK
+    int requested_quantity
+    int disposed_quantity
+    string reason
+    string status
+    bigint requested_by FK
+    bigint decided_by FK
+    string rejection_reason
+    datetime requested_at
+    datetime decided_at
+    datetime completed_at
+    bigint version
+  }
 ```
 
 ## 파트별 ERD
@@ -547,7 +579,7 @@ erDiagram
 
 ### 입고 ERD
 
-입고 개발자와 리뷰어를 위한 #2·#3 구현 기준이다(2026-12-18 확인). 검수 시 LOT와 불합격 격리를 생성하고 별도 요청으로 합격분만 확정한다. 적치 작업(#27)은 후속 설계다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)를 참고한다.
+입고 개발자와 리뷰어를 위한 #2·#3·#27 구현 기준이다(2026-12-22 확인). 검수 시 LOT와 불합격 격리를 생성하고 별도 요청으로 합격분만 확정한다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)와 [적치 API](API-명세.md#적치)를 참고한다.
 
 | 테이블 | 관계와 수량 규칙 |
 |---|---|
@@ -557,8 +589,14 @@ erDiagram
 | `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 검수 저장 후 검수 ID로 LOT 번호를 만들고 같은 트랜잭션에서 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 날짜만 사용한다. |
 | `quality_hold_tb` | 입고 불합격 LOT당 한 행을 생성한다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `processor`는 입고 검수자이며 공용 테이블에서는 NULL을 허용한다. |
 | `return_to_supplier_tb` | 반송 확정 요청마다 한 행을 저장한다. `processor`는 실제 반송 직원이며 필수다. `processed_at`은 생성 시 기록한다. |
+| `putaway_task_tb` | 입고 확정 시 `pass_quantity > 0`인 검수마다 작업 하나를 만든다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `planned_quantity`는 최초 합격 수량이며 `remaining_quantity`는 0부터 예정 수량까지다. 잔량이 0인 경우에만 완료 상태가 된다. |
+| `putaway_line_tb` | 적치에 성공할 때마다 한 행을 남긴다. `task_id`로 LOT와 주문을 찾고 `location_id`는 `storage_location.id`를 참조한다. `quantity`는 이번 수량, `remaining_quantity`는 처리 직후 잔량, `processor_id`는 실제 처리자다. |
 
-검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 확정 수량의 근거는 검수의 `pass_quantity`다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 적치 완료 전에는 합격분도 가용 재고에 포함하지 않는다.
+검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 각 위치에 적치한 수량만 즉시 가용 재고가 된다.
+
+작업별 누적 완료 수량은 `planned_quantity - remaining_quantity`로 계산하며 해당 작업의 상세 `quantity` 합과 같다. 작업 시작 전에는 담당자가 없고 첫 적치 전에는 상세가 없다. `assignee_id`는 최근 시작·재개한 사용자다. `held_by`, `hold_reason`, `held_at`은 최근 보류 기록이며 재개 후에도 유지한다.
+
+`V20261222_2__add_putaway_task_and_line.sql`은 기존 `PUTAWAY_PENDING` 주문 중 합격 수량이 있는 LOT만 대기 작업으로 이관한다. 이관 시점에 작업 생성 시각을 기록하며 위치 재고와 거래는 생성하지 않는다.
 
 ```mermaid
 erDiagram
@@ -572,9 +610,11 @@ erDiagram
   User ||--o{ ReceivingInspection : inspects
   ReceivingInspection |o--o| InventoryLot : creates
   InboundOrder ||--o{ PutawayTask : creates
-  ReceivingInspection ||--o{ PutawayTask : releases
-  PutawayTask ||--|{ PutawayLine : includes
-  InventoryLot ||--o{ PutawayLine : moved
+  InventoryLot ||--o{ PutawayTask : identifies
+  User |o--o{ PutawayTask : assigned
+  User |o--o{ PutawayTask : holds
+  PutawayTask ||--o{ PutawayLine : includes
+  User ||--o{ PutawayLine : processes
   StorageLocation ||--o{ PutawayLine : target
   InboundOrder |o--o{ QualityHold : may_hold
   User |o--o{ QualityHold : records
@@ -623,16 +663,26 @@ erDiagram
   PutawayTask {
     bigint id PK
     bigint inbound_order_id FK
-    string status
+    bigint inventory_lot_id FK
     bigint assignee_id FK
+    string status
+    int planned_quantity
+    int remaining_quantity
+    string hold_reason
+    bigint held_by FK
+    datetime created_at
+    datetime started_at
+    datetime completed_at
+    datetime held_at
   }
   PutawayLine {
     bigint id PK
-    bigint putaway_task_id FK
-    bigint inventory_lot_id FK
-    bigint target_location_id FK
+    bigint task_id FK
+    bigint location_id FK
+    bigint processor_id FK
     int quantity
-    int completed_quantity
+    int remaining_quantity
+    datetime created_at
   }
   Product {
     bigint id PK
@@ -692,7 +742,7 @@ erDiagram
 2. 보관 위치를 먼저 잠그고 남은 용량을 확인한다. 사용량을 늘린 뒤 LOT·위치별 재고를 잠금 조회한다. 두 조회 모두 비관적 쓰기 락을 사용한다. 재고 행이 없으면 생성하고, 있으면 같은 행의 가용 수량을 늘린다.
 3. 적치 수량이 30개이면 `PUTAWAY` 이력의 가용·할당·격리 증감량은 각각 `+30`, `0`, `0`이다. `reference_type`은 `PUTAWAY_LINE`, `reference_id`는 적치 상세 ID다. 위치 사용량·재고·이력은 한 트랜잭션에서 반영한다.
 
-**#27 연동 주의사항**: 적치 완료 처리와 재고 반영을 같은 쓰기 트랜잭션에서 호출한다. 중복 완료는 #27에서 차단해야 한다. 참조 ID만으로 중복을 차단하지 않는다. 상위 트랜잭션이 같은 `InventoryBalance`를 미리 로딩하면 다른 요청의 커밋 후 버전 충돌이 발생할 수 있으므로 재고 조회는 적치 서비스에 맡긴다.
+**적치 동시성 처리** — 완료 요청은 해당 조직의 주문과 그 주문의 작업들을 순서대로 잠근 뒤 진행 상태와 요청 직전 잔량을 확인한다. 작업 차감, 상세 저장, 위치 사용량 증가, 재고와 거래 기록, 마지막 작업의 주문 완료가 한 트랜잭션에서 처리된다. 재고 잔량 조회와 잠금은 `InventoryChangeService`가 담당한다. 동일한 요청이 다시 들어오면 완료 상태 또는 잔량 불일치로 차단한다.
 
 **출고 할당 시 재고 반영 (#6)**
 
@@ -966,6 +1016,9 @@ erDiagram
   ReturnOrder ||--o{ DisposalRecord : may_dispose
   User ||--o{ DisposalRecord : approves
   ReturnOrder ||--o{ ReturnProcessingRequest : records
+  InventoryBalance ||--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : decides
   User ||--o{ ReturnProcessingRequest : processes
 
   ReturnOrder {
@@ -1024,6 +1077,23 @@ erDiagram
     bigint processed_by FK
     datetime created_at
   }
+  InventoryDisposalRequest {
+    bigint id PK
+    bigint inventory_balance_id FK
+    string request_source
+    string request_key UK
+    int requested_quantity
+    int disposed_quantity
+    string reason
+    string status
+    bigint requested_by FK
+    bigint decided_by FK
+    string rejection_reason
+    datetime requested_at
+    datetime decided_at
+    datetime completed_at
+    bigint version
+  }
   Organization {
     bigint id PK
   }
@@ -1037,6 +1107,9 @@ erDiagram
     bigint id PK
   }
   InventoryLot {
+    bigint id PK
+  }
+  InventoryBalance {
     bigint id PK
   }
 ```
@@ -1153,7 +1226,11 @@ erDiagram
 | `ProductCategory` | 물리 테이블 `product_category`. `organization_id`는 소유 조직 FK, `category_group`은 공통 대분류 코드. `(organization_id, category_group, name)`은 복합 UNIQUE. 상품이 참조 중이면 상세 카테고리 삭제를 제한 | B, #4 |
 | `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓰지 않고 별도 엔터티로 구현했다 | C, #8 |
 
-- 창고 안 만료 재고 폐기(#12, 선택 기능)에 필요한 `DisposalRecord` 출처 구분은 진행이 정해지면 추가한다.
+- 창고 만료 재고 폐기(#12)는 `InventoryDisposalRequest`로 관리한다.
+- 요청 출처는 `MANUAL`, `SCHEDULED`로 구분한다.
+- 상태는 `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `IN_PROGRESS`, `COMPLETED`를 사용한다.
+- 자동 요청은 승인 대기 상태로 생성한다. 승인 시 가용 재고를 격리하고, 실제 폐기 시 격리 수량을 차감한다.
+- `request_key`는 유일하며 자동 요청의 요청자와 승인 전 결정자는 NULL일 수 있다.
 
 ### 구현 현황
 
@@ -1170,7 +1247,8 @@ erDiagram
 | RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
 | 입고 검수 추가 컬럼 | 입고·검수 구현 현황 참조 | #2 |
 | Product 유통기한 정책, InventoryLot | 구현됨(상품별 정책값 및 LOT 조회) | #5 |
-| InventoryBalance, InventoryTransaction | 구현됨(위치별 잔량·이력 조회 및 적치 반영 서비스). 적치 완료 API 연동은 #27에서 진행 | #5 #27 |
+| PutawayTask, PutawayLine | 구현됨(확정 시 자동 생성, 시작·보류·재개, 부분·전량 적치, 목록·상세 조회) | #27 |
+| InventoryBalance, InventoryTransaction | 구현됨(위치별 잔량·이력 조회 및 적치 완료 API 연동) | #5 #27 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
@@ -1181,7 +1259,7 @@ erDiagram
 
 - `InboundOrder`는 `REQUESTED`에서 `INSPECTING`을 거쳐 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 취소는 `CANCELLED`다.
 - `ReceivingInspection.result`는 LOT별로 `PASSED`, `PARTIAL_PASS`, `FAILED`를 사용한다.
-- `PutawayTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`, `CANCELLED`
+- `PutawayTask`는 `PENDING → IN_PROGRESS → COMPLETED`로 진행한다. 부분 적치 후 잔량이 있으면 `IN_PROGRESS`를 유지한다. 보류와 재개는 `IN_PROGRESS → ON_HOLD → IN_PROGRESS`다. `CANCELLED`는 예약 상태이며 취소 API는 없다.
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
 - `Allocation`: `ALLOCATED`, `PICKED`, `SHIPPED`, `RELEASED`
