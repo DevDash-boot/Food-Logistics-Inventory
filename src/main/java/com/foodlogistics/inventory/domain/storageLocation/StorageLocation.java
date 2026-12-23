@@ -99,4 +99,15 @@ public class StorageLocation {
 
         this.usedCapacity += quantity;
     }
+
+    public void decreaseUsedCapacity(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        if (usedCapacity < quantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "보관 위치 사용 용량이 재고 수량보다 작습니다");
+        }
+
+        usedCapacity -= quantity;
+    }
 }
