@@ -86,8 +86,9 @@ class PickingReassignServiceTest {
         assertThat(res.id()).isEqualTo(task.getId());
         AuditLogEvent event = events.stream(AuditLogEvent.class).findFirst().orElseThrow();
         assertThat(event.action()).isEqualTo("PICKING_REASSIGNED");
-        assertThat(event.targetId()).isEqualTo(task.getId());
-        assertThat(event.changeSummary()).isEqualTo("담당자: " + worker.getId() + " -> " + colleague.getId());
+        assertThat(event.targetType()).isEqualTo("OutboundOrder");
+        assertThat(event.targetId()).isEqualTo(task.getOutboundOrder().getId());
+        assertThat(event.changeSummary()).isEqualTo("작업 " + task.getId() + " 담당자: " + worker.getId() + " -> " + colleague.getId());
     }
 
     @Test

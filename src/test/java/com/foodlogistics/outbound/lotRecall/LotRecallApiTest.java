@@ -54,6 +54,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -264,6 +265,58 @@ class LotRecallApiTest {
         assertThat(shipmentStock.shipCalls()).extracting(FakeShipmentStockPort.ShipCall::inventoryBalanceId)
                 .containsExactly(2L);
         assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.SHIPPED);
+    }
+
+    @Test
+    void 해제로_피킹_작업이_삭제돼도_피킹_이력은_남는다() throws Exception {
+        stock(1, lotA, 30, 10);
+        Long orderId = newOrder();
+        allocate(orderId);
+        PickingTask task = pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
+        Long lineId = new ArrayList<>(task.getLines()).getFirst().getId();
+        String picked = "{\"lines\":[{\"pickingLineId\":" + lineId + ",\"quantity\":10}]}";
+        Long otherWorkerId = userRepository.save(User.builder()
+                .loginId("lot-recall-other-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("다른 작업자")
+                .organization(organization)
+                .build()).getId();
+
+        // 피킹 로그 네 종류를 모두 남긴 뒤 리콜로 해제
+        mockMvc.perform(post(TASK + "/start", task.getId())).andExpect(status().isOk());
+        mockMvc.perform(patch(TASK + "/assignee", task.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assigneeId\":" + otherWorkerId + "}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(TASK + "/complete", task.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(picked))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(ORDER + "/inspection", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"FAILED\",\"reason\":\"수량 불일치\",\"hold\":true}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post(TASK + "/resume", task.getId())).andExpect(status().isOk());
+        mockMvc.perform(post(TASK + "/start", task.getId())).andExpect(status().isOk());
+        mockMvc.perform(post(TASK + "/complete", task.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(picked))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(ORDER + "/inspection", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"PASSED\"}"))
+                .andExpect(status().isCreated());
+        recall(lotA);
+        mockMvc.perform(post(ORDER + "/release", orderId)).andExpect(status().isOk());
+
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+        mockMvc.perform(get(ORDER + "/history", orderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].action").value(org.hamcrest.Matchers.hasItems(
+                        "PICKING_STARTED", "PICKING_REASSIGNED", "PICKING_COMPLETED", "PICKING_RESUMED")))
+                .andExpect(jsonPath("$.data[?(@.action =~ /PICKING_.*/)].summary").value(
+                        org.hamcrest.Matchers.everyItem(
+                                org.hamcrest.Matchers.startsWith("작업 " + task.getId() + " "))));
     }
 
     @Test

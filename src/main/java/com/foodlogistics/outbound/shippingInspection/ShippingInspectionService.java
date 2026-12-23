@@ -67,11 +67,11 @@ public class ShippingInspectionService {
 
     // 할당을 해제하면 이전 합격은 무효다. 불합격 이력을 남겨 재할당한 상품을 다시 검수하게 한다
     @Transactional
-    public void invalidatePassed(OutboundOrder outboundOrder) {
+    public void invalidatePassed(OutboundOrder outboundOrder, String reason) {
         shippingInspectionRepository.findTopByOutboundOrderIdOrderByIdDesc(outboundOrder.getId())
                 .filter(latest -> latest.getResult() == ShippingInspectionResult.PASSED)
                 .ifPresent(latest -> shippingInspectionRepository.save(ShippingInspection.create(
-                        outboundOrder, ShippingInspectionResult.FAILED, "출고 기준 미달로 할당 해제",
+                        outboundOrder, ShippingInspectionResult.FAILED, reason,
                         LocalDateTime.now(outboundClock))));
     }
 

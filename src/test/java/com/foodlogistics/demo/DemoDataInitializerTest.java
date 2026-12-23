@@ -47,6 +47,13 @@ class DemoDataInitializerTest {
     }
 
     @Test
+    void 적치_작업을_남기지_않는다() {
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(4);
+        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isZero();
+        assertThat(count("select count(*) from inbound_order_tb where status <> 'COMPLETED'")).isZero();
+    }
+
+    @Test
     void 다시_실행해도_중복_생성하지_않는다() {
         initializer.run();
 

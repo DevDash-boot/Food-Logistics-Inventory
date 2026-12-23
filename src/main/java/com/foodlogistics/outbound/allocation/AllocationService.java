@@ -11,6 +11,7 @@ import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundRequestDatePolicy;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import com.foodlogistics.outbound.picking.PickingLine;
 import com.foodlogistics.outbound.picking.PickingService;
 import com.foodlogistics.outbound.shipment.ShippabilityChecker;
 import com.foodlogistics.outbound.shippingInspection.ShippingInspectionService;
@@ -171,12 +172,16 @@ public class AllocationService {
         List<Allocation> allocations = existing.stream().sorted(Comparator.comparing(Allocation::getInventoryBalanceId)).toList();
         // 피킹 작업 정리 (재고를 되돌리기 전에 검사)
         if (inspecting) {
-            // 검수 중 해제는 확정할 수 없는 요청(출고 기준 미달 LOT)만 허용한다
-            if (shippabilityChecker.allShippable(organizationId, outboundOrder, pickingService.getLines(outboundOrder))) {
-                throw new ApiException(ErrorCode.INVALID_STATE, "검수 중인 출고 요청은 출고 기준에 미달한 LOT가 있을 때만 해제할 수 있습니다.");
+            // 검수 중 해제는 확정 불가 요청만 허용
+            List<PickingLine> pickingLines = pickingService.getLines(outboundOrder);
+            boolean nothingPicked = pickingLines.stream().mapToInt(PickingLine::getQuantity).sum() == 0;
+            if (!nothingPicked && shippabilityChecker.allShippable(organizationId, outboundOrder, pickingLines)) {
+                throw new ApiException(ErrorCode.INVALID_STATE,
+                        "검수 중인 출고 요청은 담은 상품이 없거나 출고 기준에 미달한 LOT가 있을 때만 해제할 수 있습니다.");
             }
             pickingService.removeCompleted(outboundOrder);
-            shippingInspectionService.invalidatePassed(outboundOrder);
+            shippingInspectionService.invalidatePassed(outboundOrder,
+                    nothingPicked ? "실출고 수량 없음으로 할당 해제" : "출고 기준 미달로 할당 해제");
         } else {
             pickingService.removeNotStarted(outboundOrder);
         }

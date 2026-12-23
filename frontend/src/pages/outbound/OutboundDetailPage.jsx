@@ -350,41 +350,56 @@ function OutboundDetailPage() {
         <>
           <section className="ob-section">
             <h2>출고 검수</h2>
-            <div className="ob-actions">
-              <input
-                className="ob-input"
-                placeholder="불합격 사유"
-                aria-label="불합격 사유"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-              {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
-              {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true)), 'ob-btn-danger')}
-              {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
-            </div>
+            {order.inspectionResult === 'PASSED' ? (
+              <p role="status">검수에 합격했습니다.{pickedTotal > 0 && ' 아래에서 출고를 확정해 주세요.'}</p>
+            ) : (
+              <div className="ob-actions">
+                <input
+                  className="ob-input"
+                  placeholder="불합격 사유"
+                  aria-label="불합격 사유"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+                {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
+                {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true)), 'ob-btn-danger')}
+                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
+              </div>
+            )}
           </section>
 
           <section className="ob-section">
             <h2>출고 확정</h2>
-            <p>
-              실출고 <b>{pickedTotal}</b>개 (할당 {allocatedTotal}개)
-              {shortTotal > 0 && ` · 덜 담은 ${shortTotal}개는 출고 가능 재고로 돌아갑니다`}
-            </p>
-            <p className="ob-muted">
-              검수에 합격한 요청만 확정할 수 있고, 합격 여부는 서버가 확인합니다. 확정하면 재고가 차감되며 되돌릴 수
-              없습니다.
-            </p>
-            <div className="ob-actions">
-              {button(
-                '출고 확정',
-                () =>
-                  run(
-                    async () => setConfirmed(await api.confirmOrder(id)),
-                    `실출고 ${pickedTotal}개를 확정할까요? 확정하면 되돌릴 수 없습니다.`,
-                  ),
-                'ob-btn-primary',
-              )}
-            </div>
+            {task && pickedTotal === 0 ? (
+              <>
+                <p role="status">실제로 담은 상품이 없어 확정할 수 없습니다. 할당을 해제해 주세요.</p>
+                <div className="ob-actions">
+                  {button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))}
+                </div>
+              </>
+            ) : (
+              <>
+                <p>
+                  실출고 <b>{pickedTotal}</b>개 (할당 {allocatedTotal}개)
+                  {shortTotal > 0 && ` · 덜 담은 ${shortTotal}개는 출고 가능 재고로 돌아갑니다`}
+                </p>
+                <p className="ob-muted">
+                  검수에 합격한 요청만 확정할 수 있고, 합격 여부는 서버가 확인합니다. 확정하면 재고가 차감되며 되돌릴 수
+                  없습니다.
+                </p>
+                <div className="ob-actions">
+                  {button(
+                    '출고 확정',
+                    () =>
+                      run(
+                        async () => setConfirmed(await api.confirmOrder(id)),
+                        `실출고 ${pickedTotal}개를 확정할까요? 확정하면 되돌릴 수 없습니다.`,
+                      ),
+                    'ob-btn-primary',
+                  )}
+                </div>
+              </>
+            )}
           </section>
         </>
       )}

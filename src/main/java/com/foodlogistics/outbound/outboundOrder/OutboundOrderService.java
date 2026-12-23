@@ -17,6 +17,9 @@ import com.foodlogistics.outbound.allocation.AllocationStatus;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerService;
 import com.foodlogistics.outbound.picking.PickingRepository;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspection;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspectionRepository;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspectionResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,6 +61,7 @@ public class OutboundOrderService {
     private final PickingRepository pickingRepository;
     private final AuditLogRepository auditLogRepository;
     private final OutboundSettingService outboundSettingService;
+    private final ShippingInspectionRepository shippingInspectionRepository;
     private static final int SOON_DAYS = 3;   // 납기 임박 기준 일수
     private static final int MAX_PERFORMANCE_DAYS = 92;   // 실적 조회 최대 일수
 
@@ -92,7 +96,12 @@ public class OutboundOrderService {
     // 출고 요청 상세
     public OutboundOrderRes.OrderDto detail(Long organizationId, Long id) {
         OutboundOrder order = findOrder(organizationId, id);
-        return new OutboundOrderRes.OrderDto(order, getAvailableQuantities(organizationId, order));
+        // 화면의 검수 버튼 표시용 최신 결과
+        ShippingInspectionResult inspectionResult = shippingInspectionRepository
+                .findTopByOutboundOrderIdOrderByIdDesc(order.getId())
+                .map(ShippingInspection::getResult)
+                .orElse(null);
+        return new OutboundOrderRes.OrderDto(order, getAvailableQuantities(organizationId, order), inspectionResult);
     }
 
     // 출고 현황 요약 (상태별 건수, 오늘 출고 예정 건수, 긴급 대기 건수, 오늘 완료한 피킹 건수, 납기 초과 건수)

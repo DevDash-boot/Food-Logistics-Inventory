@@ -9,6 +9,10 @@ import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepos
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransaction;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -21,6 +25,8 @@ public class InventoryShipmentStockAdapter implements ShipmentStockPort {
     private final InventoryBalanceRepository inventoryBalanceRepository;
     private final InventoryTransactionRepository inventoryTransactionRepository;
     private final UserRepository userRepository;
+    private final StorageLocalRepository storageLocalRepository;
+    private final EntityManager entityManager;
 
     // 재고를 잠그며 LOT 유통기한과 상품의 출고 기준 일수를 읽는다.
     @Override
@@ -37,6 +43,12 @@ public class InventoryShipmentStockAdapter implements ShipmentStockPort {
         User user = findUser(organizationId, userId);
         balance.ship(allocatedQuantity, shippedQuantity);
         if (shippedQuantity > 0) {
+            // 실출고 수량만큼 보관 위치 사용량 차감
+            StorageLocation location = storageLocalRepository.findForUpdateByIdAndWarehouseOrganizationId(
+                            balance.getStorageLocation().getId(), organizationId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+            entityManager.refresh(location, LockModeType.PESSIMISTIC_WRITE);
+            location.decreaseUsedCapacity(shippedQuantity);
             inventoryTransactionRepository.save(
                     InventoryTransaction.shipment(balance, shippedQuantity, outboundOrderId, user));
         }

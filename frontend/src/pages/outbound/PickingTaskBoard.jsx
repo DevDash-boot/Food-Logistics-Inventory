@@ -25,6 +25,8 @@ function PickingTaskBoard({ onChanged }) {
   const canWork = (user?.roleCodes ?? []).some((code) => WORKER_ROLES.includes(code))
   const [status, setStatus] = useState('PENDING')
   const [tasks, setTasks] = useState(null)
+  const [page, setPage] = useState(0)
+  const [totalPages, setTotalPages] = useState(0)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
   const [waves, setWaves] = useState([])
@@ -35,16 +37,32 @@ function PickingTaskBoard({ onChanged }) {
 
   // 작업 목록과, 목록에 있는 작업이 속한 묶음을 함께 읽는다.
   const load = useCallback(async () => {
-    const page = await fetchPickingTasks({ status, size: 50 })
-    const waveIds = [...new Set(page.content.map((task) => task.waveId).filter(Boolean))]
-    return { tasks: page.content, waves: await Promise.all(waveIds.map(fetchPickingWave)) }
-  }, [status])
+    const result = await fetchPickingTasks({ status, page, size: 50 })
+    const waveIds = [...new Set(result.content.map((task) => task.waveId).filter(Boolean))]
+    return {
+      tasks: result.content,
+      totalPages: result.totalPages,
+      waves: await Promise.all(waveIds.map(fetchPickingWave)),
+    }
+  }, [status, page])
 
   const show = useCallback((result) => {
     setTasks(result.tasks)
     setWaves(result.waves)
     setSelected([])
+    setTotalPages(result.totalPages)
+    // 작업이 줄어 사라진 페이지에서 마지막 페이지로 이동
+    setPage((current) => Math.min(current, Math.max(result.totalPages - 1, 0)))
   }, [])
+
+  // 다른 목록을 읽기 전에 이전 목록 비우기
+  const changeList = (nextStatus, nextPage) => {
+    setTasks(null)
+    setWaves([])
+    setSelected([])
+    setStatus(nextStatus)
+    setPage(nextPage)
+  }
 
   useEffect(() => {
     let ignore = false
@@ -121,12 +139,7 @@ function PickingTaskBoard({ onChanged }) {
             type="button"
             className="ob-chip"
             aria-pressed={status === value}
-            onClick={() => {
-              setTasks(null)
-              setWaves([])
-              setSelected([])
-              setStatus(value)
-            }}
+            onClick={() => changeList(value, 0)}
           >
             {PICKING_STATUS_LABELS[value]}
           </button>
@@ -281,6 +294,24 @@ function PickingTaskBoard({ onChanged }) {
           </article>
           ))}
         </>
+      )}
+      {totalPages > 1 && (
+        <div className="ob-pager">
+          <button type="button" className="ob-btn" disabled={page === 0} onClick={() => changeList(status, page - 1)}>
+            이전
+          </button>
+          <span>
+            {page + 1} / {totalPages}
+          </span>
+          <button
+            type="button"
+            className="ob-btn"
+            disabled={page + 1 >= totalPages}
+            onClick={() => changeList(status, page + 1)}
+          >
+            다음
+          </button>
+        </div>
       )}
       {!canWork && <p className="ob-muted">피킹 시작·완료는 출고관리 직원과 조직 관리자만 할 수 있습니다.</p>}
     </section>

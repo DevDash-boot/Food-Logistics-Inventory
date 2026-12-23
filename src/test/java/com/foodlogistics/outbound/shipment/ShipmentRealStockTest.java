@@ -56,6 +56,7 @@ class ShipmentRealStockTest {
         balance = InventoryBalance.builder().inventoryLot(lot).storageLocation(location).build();
         balance.increaseAvailable(10);
         balance.allocate(7);
+        location.increaseUsedCapacity(10);
         persist(balance);
     }
 
@@ -91,6 +92,7 @@ class ShipmentRealStockTest {
         assertThat(history.get(0).getAllocatedDelta()).isEqualTo(-7);
         assertThat(history.get(0).getAvailableDelta()).isZero();
         assertThat(history.get(0).getReferenceId()).isEqualTo(ORDER_ID);
+        assertThat(balance.getStorageLocation().getUsedCapacity()).isEqualTo(3);
     }
 
     @Test
@@ -105,6 +107,7 @@ class ShipmentRealStockTest {
         // 이력의 합계가 재고 변화와 같다.
         assertThat(history.stream().mapToInt(InventoryTransaction::getAllocatedDelta).sum()).isEqualTo(-7);
         assertThat(3 + history.stream().mapToInt(InventoryTransaction::getAvailableDelta).sum()).isEqualTo(5);
+        assertThat(balance.getStorageLocation().getUsedCapacity()).isEqualTo(5);
     }
 
     @Test
@@ -114,6 +117,7 @@ class ShipmentRealStockTest {
         assertThat(balance.getAvailableQuantity()).isEqualTo(10);
         assertThat(history()).extracting(InventoryTransaction::getType)
                 .containsExactly(InventoryTransactionType.RELEASE);
+        assertThat(balance.getStorageLocation().getUsedCapacity()).isEqualTo(10);
     }
 
     @Test

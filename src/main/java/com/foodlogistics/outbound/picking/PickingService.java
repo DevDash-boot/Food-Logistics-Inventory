@@ -175,9 +175,9 @@ public class PickingService {
                 organizationId,
                 userId,
                 "PICKING_STARTED",
-                "PickingTask",
-                pickingTask.getId(),
-                "피킹 시작. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+                "OutboundOrder",
+                pickingTask.getOutboundOrder().getId(),
+                "작업 " + pickingTask.getId() + " 피킹 시작. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
         ));
         return toDto(organizationId, pickingTask);
     }
@@ -208,9 +208,9 @@ public class PickingService {
                 organizationId,
                 userId,
                 "PICKING_COMPLETED",
-                "PickingTask",
-                pickingTask.getId(),
-                "피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+                "OutboundOrder",
+                pickingTask.getOutboundOrder().getId(),
+                "작업 " + pickingTask.getId() + " 피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
         ));
         return toDto(organizationId, pickingTask);
     }
@@ -352,9 +352,9 @@ public class PickingService {
                 organizationId,
                 userId,
                 "PICKING_REASSIGNED",
-                "PickingTask",
-                pickingTask.getId(),
-                "담당자: " + previousAssigneeId + " -> " + newAssigneeId
+                "OutboundOrder",
+                pickingTask.getOutboundOrder().getId(),
+                "작업 " + pickingTask.getId() + " 담당자: " + previousAssigneeId + " -> " + newAssigneeId
         ));
         return toDto(organizationId, pickingTask);
     }
@@ -382,9 +382,9 @@ public class PickingService {
                 organizationId,
                 userId,
                 "PICKING_RESUMED",
-                "PickingTask",
-                task.getId(),
-                "피킹 보류 해제. 출고 요청 상태: " + task.getOutboundOrder().getStatus()
+                "OutboundOrder",
+                task.getOutboundOrder().getId(),
+                "작업 " + task.getId() + " 피킹 보류 해제. 출고 요청 상태: " + task.getOutboundOrder().getStatus()
         ));
         return toDto(organizationId, task);
     }

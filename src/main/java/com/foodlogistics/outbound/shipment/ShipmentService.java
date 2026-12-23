@@ -61,6 +61,11 @@ public class ShipmentService {
         List<PickingLine> pickingLines = pickingTask.getLines().stream()
                 .sorted(Comparator.comparing(line -> line.getAllocation().getInventoryBalanceId()))
                 .toList();
+        // 실출고 없는 확정 차단
+        int shippedQuantity = pickingLines.stream().mapToInt(PickingLine::getQuantity).sum();
+        if (shippedQuantity == 0) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "실제로 담은 상품이 없어 확정할 수 없습니다. 할당을 해제해 주세요.");
+        }
         // 5. 실제로 나가는 LOT가 모두 출고 기준을 통과한 뒤에 재고를 차감한다
         if (!shippabilityChecker.allShippable(organizationId, outboundOrder, pickingLines)) {
             throw new ApiException(ErrorCode.INVALID_STATE,
@@ -76,7 +81,6 @@ public class ShipmentService {
         // 7. 출고 요청 확정과 출고일 기록
         outboundOrder.ship(LocalDateTime.now(outboundClock));
         // 8. 감사 로그: 같은 트랜잭션이라 롤백되면 함께 사라진다
-        int shippedQuantity = pickingLines.stream().mapToInt(PickingLine::getQuantity).sum();
         eventPublisher.publishEvent(new AuditLogEvent(
                 organizationId,
                 userId,

@@ -58,7 +58,7 @@ public class SecurityConfig {
     private CorsFilter corsFilter(List<String> allowedOrigins, ObjectMapper objectMapper) {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(allowedOrigins);
-        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
+        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "PUT"));
         config.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "Idempotency-Key"));
         config.setExposedHeaders(List.of(HttpHeaders.AUTHORIZATION, "Refresh-Token"));
 

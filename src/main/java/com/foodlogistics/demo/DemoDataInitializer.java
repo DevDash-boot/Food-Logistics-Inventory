@@ -11,9 +11,9 @@ import com.foodlogistics.account.user.UserService;
 import com.foodlogistics.inbound.inbound_order.InboundOrderReq;
 import com.foodlogistics.inbound.inbound_order.InboundOrderRes;
 import com.foodlogistics.inbound.inbound_order.InboundOrderService;
-import com.foodlogistics.inbound.inbound_order.ReceivingInspection;
-import com.foodlogistics.inbound.inbound_order.ReceivingInspectionRepository;
-import com.foodlogistics.inventory.domain.inventoryBalance.InventoryChangeService;
+import com.foodlogistics.inbound.putaway.PutawayReq;
+import com.foodlogistics.inbound.putaway.PutawayRes;
+import com.foodlogistics.inbound.putaway.PutawayService;
 import com.foodlogistics.inventory.domain.product.ProductService;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.product.dto.ProductRequest;
@@ -43,6 +43,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -75,8 +76,7 @@ public class DemoDataInitializer {
     private final ProductService productService;
     private final SupplierService supplierService;
     private final InboundOrderService inboundOrderService;
-    private final ReceivingInspectionRepository receivingInspectionRepository;
-    private final InventoryChangeService inventoryChangeService;
+    private final PutawayService putawayService;
     private final CustomerService customerService;
     private final OutboundOrderService outboundOrderService;
     private final AllocationService allocationService;
@@ -182,10 +182,12 @@ public class DemoDataInitializer {
                                         temperature == null ? null : new BigDecimal(temperature), quantity, 0))))
                         .toList()), inbound.inboundOrderId());
         inboundOrderService.confirm(principal, inbound.inboundOrderId());
-        // 적치 라인 ID 자리에 검수 ID 사용
-        for (ReceivingInspection inspection : receivingInspectionRepository.findAllPassedInspections(inbound.inboundOrderId())) {
-            inventoryChangeService.putaway(principal.organizationId(), inspection.getInventoryLot().getId(),
-                    locationId, quantity, inspection.getId(), principal.userId());
+        // 입고 확정이 만든 적치 작업의 완료
+        for (PutawayRes.PutawayListRes task : putawayService.putawayList(principal, inbound.inboundOrderId(),
+                null, null, PageRequest.of(0, 10)).content()) {
+            putawayService.startPutaway(task.taskId(), principal);
+            putawayService.completePutaway(task.taskId(), principal, new PutawayReq.CompletePutawayReq(
+                    locationId, task.plannedQuantity(), task.plannedQuantity()));
         }
     }
 

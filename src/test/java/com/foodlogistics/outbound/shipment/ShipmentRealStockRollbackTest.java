@@ -86,6 +86,7 @@ class ShipmentRealStockRollbackTest {
                 InventoryLot lot = save(new InventoryLot(product, "L" + i, EXPIRATION.minusMonths(2), EXPIRATION));
                 InventoryBalance balance = InventoryBalance.builder().inventoryLot(lot).storageLocation(location).build();
                 balance.increaseAvailable(10);
+                location.increaseUsedCapacity(10);
                 balanceIds[i] = save(balance).getId();
                 order.addLine(product, 7);
             }
@@ -131,6 +132,9 @@ class ShipmentRealStockRollbackTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getErrorCode()).isNotEqualTo(ErrorCode.NOT_FOUND));
 
+        // 보관 위치 사용량도 원복
+        assertThat(tx.<Integer>execute(status -> em.find(InventoryBalance.class, firstBalanceId)
+                .getStorageLocation().getUsedCapacity())).isEqualTo(20);
         // 앞쪽 재고는 할당 상태 그대로이고 출고 이력이 없다.
         InventoryBalance first = balance(firstBalanceId);
         assertThat(first.getAllocatedQuantity()).isEqualTo(7);

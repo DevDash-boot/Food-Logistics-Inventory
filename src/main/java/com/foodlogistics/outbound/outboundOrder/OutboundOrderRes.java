@@ -1,6 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
 import com.foodlogistics.common.audit.AuditLog;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspectionResult;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -13,22 +14,24 @@ public class OutboundOrderRes {
     // 출고 요청 응답
     public record OrderDto(Long id, OutboundStatus status, LocalDateTime requestedDate,
                            Long customerId, String customerName, List<LineDto> lines, OutboundPriority priority,
-                           OutboundCancelReason cancelReason, String cancelMemo, boolean sameDayTarget) {
+                           OutboundCancelReason cancelReason, String cancelMemo, boolean sameDayTarget,
+                           ShippingInspectionResult inspectionResult) {
         public OrderDto(OutboundOrder order) {
-            this(order, order.getLines().stream().map(LineDto::new).toList());
+            this(order, order.getLines().stream().map(LineDto::new).toList(), null);
         }
 
-        // 상품별 가용 수량을 채운 응답
-        public OrderDto(OutboundOrder order, Map<Long, Integer> available) {
+        // 상품별 가용 수량과 최신 검수 결과를 채운 응답
+        public OrderDto(OutboundOrder order, Map<Long, Integer> available,
+                        ShippingInspectionResult inspectionResult) {
             this(order, order.getLines().stream()
                     .map(line -> new LineDto(line, available.getOrDefault(line.getProductId(), 0)))
-                    .toList());
+                    .toList(), inspectionResult);
         }
 
-        private OrderDto(OutboundOrder order, List<LineDto> lines) {
+        private OrderDto(OutboundOrder order, List<LineDto> lines, ShippingInspectionResult inspectionResult) {
             this(order.getId(), order.getStatus(), order.getRequestedDate(),
                     order.getCustomer().getId(), order.getCustomer().getName(), lines, order.getPriority(),
-                    order.getCancelReason(), order.getCancelMemo(), order.isSameDayTarget());
+                    order.getCancelReason(), order.getCancelMemo(), order.isSameDayTarget(), inspectionResult);
         }
     }
 

@@ -23,8 +23,10 @@ function formatSeconds(seconds) {
 
 const percent = (rate) => `${Math.round(rate * 1000) / 10}%`
 
+// 지역 시간 기준 날짜 문자열
 function toDateInput(date) {
-  return date.toISOString().slice(0, 10)
+  const pad = (value) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 // 피킹 통계와 이상 작업을 한 번에 본다. 담당자 재배정은 조직 관리자만 한다.

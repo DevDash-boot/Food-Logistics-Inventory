@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -69,10 +70,16 @@ class ShipmentDetailApiTest {
     private long orgId;
     private long userId;
     private long orderId;
+    private long locationId;
 
     @BeforeEach
     void setUp() {
         // 상품 2개를 7개씩 요청하고, L1은 2개 모자라게 피킹한다
+        prepare(5);
+    }
+
+    // L1의 피킹 수량을 받아 검수 합격까지 진행
+    private void prepare(int shortLineQuantity) {
         tx.executeWithoutResult(status -> {
             String suffix = UUID.randomUUID().toString();
             Organization org = save(new Organization("Detail " + suffix));
@@ -91,6 +98,8 @@ class ShipmentDetailApiTest {
                 save(balance);
                 order.addLine(product, 7);
             }
+            location.increaseUsedCapacity(20);
+            locationId = location.getId();
             orgId = org.getId();
             userId = user.getId();
             orderId = save(order).getId();
@@ -100,7 +109,7 @@ class ShipmentDetailApiTest {
         Long taskId = pickingRepository.findByOutboundOrderId(orderId).orElseThrow().getId();
         List<PickingReq.LineDto> lines = pickingService.start(orgId, userId, taskId).lines().stream()
                 .map((PickingRes.PickingLineDto line) -> "L1".equals(line.lotNumber())
-                        ? new PickingReq.LineDto(line.id(), 5, "파손")
+                        ? new PickingReq.LineDto(line.id(), shortLineQuantity, "파손")
                         : new PickingReq.LineDto(line.id(), line.allocatedQuantity(), null))
                 .toList();
         pickingService.complete(orgId, userId, taskId, new PickingReq.CompleteDto(lines));
@@ -160,6 +169,35 @@ class ShipmentDetailApiTest {
         TestSecurityContextHolder.clearContext();
 
         shipment().andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 출고_상세에_최신_검수_결과가_나온다() throws Exception {
+        mockMvc.perform(get("/api/outbound-orders/{id}", orderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("INSPECTING"))
+                .andExpect(jsonPath("$.data.inspectionResult").value("PASSED"));
+    }
+
+    @Test
+    void 확정하면_실출고_수량만큼_보관_위치_사용량이_줄어든다() {
+        confirm();
+
+        // 20에서 실출고 7과 5를 뺀 값
+        assertThat(usedCapacity()).isEqualTo(8);
+    }
+
+    @Test
+    void 하나도_담지_않은_라인이_있어도_확정되고_그_수량은_사용량에_남는다() {
+        prepare(0);
+
+        confirm();
+
+        assertThat(usedCapacity()).isEqualTo(13);
+    }
+
+    private int usedCapacity() {
+        return tx.execute(status -> em.find(StorageLocation.class, locationId).getUsedCapacity());
     }
 
     private void confirm() {

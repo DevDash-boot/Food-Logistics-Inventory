@@ -88,6 +88,7 @@ class OutboundPerformanceApiTest {
             InventoryLot lot = save(new InventoryLot(product, "L", today.minusMonths(1), today.plusYears(5)));
             InventoryBalance balance = InventoryBalance.builder().inventoryLot(lot).storageLocation(location).build();
             balance.increaseAvailable(100);
+            location.increaseUsedCapacity(100);
             save(balance);
             firstCustomerId = save(Customer.create(organization, "C1", "가나마트", null)).getId();
             secondCustomerId = save(Customer.create(organization, "C2", "다라마트", null)).getId();

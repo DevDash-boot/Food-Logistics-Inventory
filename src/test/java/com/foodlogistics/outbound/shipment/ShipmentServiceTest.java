@@ -20,6 +20,8 @@ import com.foodlogistics.outbound.picking.PickingLine;
 import com.foodlogistics.outbound.picking.PickingRepository;
 import com.foodlogistics.outbound.picking.PickingTask;
 import com.foodlogistics.subscription.billing.SubscriptionAccessService;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspection;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspectionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,6 +86,8 @@ class ShipmentServiceTest {
     PickingRepository pickingRepository;
     @Autowired
     AuditLogRepository auditLogRepository;
+    @Autowired
+    ShippingInspectionRepository shippingInspectionRepository;
     @Autowired
     FakeAllocationStockPort allocationStock;
     @Autowired
@@ -368,6 +373,37 @@ class ShipmentServiceTest {
         return value == null ? "null" : "\"" + value + "\"";
     }
 
+    // ---------- 실출고 없는 요청 ----------
+
+    @Test
+    void 실제로_담은_수량이_없으면_확정할_수_없다() throws Exception {
+        inspected(0, 0, "위치에 없음");
+
+        expectNotConfirmable("PICKED");
+    }
+
+    @Test
+    void 실제로_담은_수량이_없으면_검수_합격_뒤에도_해제할_수_있다() throws Exception {
+        inspected(0, 0, "위치에 없음");
+
+        release().andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REQUESTED"));
+
+        expectAllocationStatus("RELEASED");
+        assertThat(allocationStock.balance(1).getAllocated()).isZero();
+        assertThat(allocationStock.balance(2).getAllocated()).isZero();
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+        assertThat(latestInspection().map(ShippingInspection::getReason)).contains("실출고 수량 없음으로 할당 해제");
+    }
+
+    @Test
+    void 검수_전이라도_담은_수량이_없으면_해제할_수_있다() throws Exception {
+        completed(0, 0, "위치에 없음");
+
+        release().andExpect(status().isOk());
+
+        assertThat(latestInspection()).isEmpty();
+    }
+
     // ---------- 요청·확인 ----------
 
     private ResultActions release() throws Exception {
@@ -391,6 +427,10 @@ class ShipmentServiceTest {
         mockMvc.perform(get(ORDER + "/allocations", orderId))
                 .andExpect(jsonPath("$.data[0].status").value(allocationStatus))
                 .andExpect(jsonPath("$.data[1].status").value(allocationStatus));
+    }
+
+    private Optional<ShippingInspection> latestInspection() {
+        return shippingInspectionRepository.findTopByOutboundOrderIdOrderByIdDesc(orderId);
     }
 
     private long shippedAuditCount() {
