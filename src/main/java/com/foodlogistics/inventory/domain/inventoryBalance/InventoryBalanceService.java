@@ -4,9 +4,13 @@ import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -26,6 +30,7 @@ public class InventoryBalanceService {
 
     private final InventoryBalanceRepository inventoryBalanceRepository;
     private final InventoryLotRepository inventoryLotRepository;
+    private final StorageLocalRepository storageLocalRepository;
 
     public PageResponse<InventoryBalanceResponse.ListItem> getInventoryBalances(
             Long organizationId,
@@ -117,6 +122,77 @@ public class InventoryBalanceService {
                         .findExpiringInventory(organizationId, today, pageable)
                         .map(InventoryBalanceResponse.ListItem::from);
 
+        return PageResponse.from(balances);
+    }
+
+    // 보관 위치별 LOT 재고 조회
+    public PageResponse<InventoryBalanceResponse.LocationInventoryItem> getInventoryByLocation(
+            Long organizationId,
+            Long locationId,
+            Long productId,
+            String lotNumber,
+            LocalDate expirationFrom,
+            LocalDate expirationTo,
+            StorageType storageType,
+            int page
+    ) {
+//        1. 페이지 번호 검증
+        if (page < 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 2. 유통기한 검색 범위 검증
+        // 저장 위치 방식(존재하는 위치에 재고 없음, 존재하지 않는 위치, 다른 조직의 위치등)이
+        // 모두 빈 목록으로 반환될 수 있기 때문
+        if (expirationFrom != null && expirationTo != null
+                && expirationFrom.isAfter(expirationTo)) {
+            throw new ApiException(
+                    ErrorCode.INVALID_REQUEST,
+                    "유통기한 시작일은 종료일보다 늦을 수 없습니다."
+            );
+        }
+
+        // 3. 보관 위치 조회 및 조직 검증
+        StorageLocation location = storageLocalRepository
+                .findByIdAndWarehouseOrganizationId(
+                        locationId,
+                        organizationId
+                )
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 4. 삭제된 보관 위치 및 창고 조회 차단
+        if (location.getStatus() == InventoryStatus.DELETED
+                || location.getWarehouse().getStatus() == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+
+        // 5. LOT 번호 공백 처리
+        String normalizedLotNumber =
+                lotNumber == null || lotNumber.isBlank()
+                        ? null
+                        : lotNumber.strip();
+
+        // 6. 페이지네이션 설정
+        Pageable pageable = PageRequest.of(
+                page,
+                InventoryPagination.PAGE_SIZE
+        );
+
+        // 7. 위치별 재고 조회 및 DTO 변환
+        Page<InventoryBalanceResponse.LocationInventoryItem> balances =
+                inventoryBalanceRepository.findInventoryByLocation(
+                        organizationId,
+                        locationId,
+                        productId,
+                        normalizedLotNumber,
+                        expirationFrom,
+                        expirationTo,
+                        storageType,
+                        InventoryStatus.DELETED,
+                        pageable
+                ).map(InventoryBalanceResponse.LocationInventoryItem::from);
+
+        // 8. 공통 페이지 응답 반환
         return PageResponse.from(balances);
     }
 }

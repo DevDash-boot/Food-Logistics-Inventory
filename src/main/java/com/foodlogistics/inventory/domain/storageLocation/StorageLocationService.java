@@ -114,4 +114,32 @@ public class StorageLocationService {
         }
         return location;
     }
+
+    // 조직별 보관 위치 목록 조회 및 조건별 검색
+    public PageResponse<StorageLocationResponse.SearchItem> searchStorageLocations(
+            Long organizationId,
+            Long warehouseId,
+            StorageType storageType,
+            InventoryStatus status,
+            Pageable pageable
+    ) {
+        // 1. 삭제 상태 직접 조회 방지
+        if (status == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 2. 조직별 보관 위치 검색 및 DTO 변환
+        Page<StorageLocationResponse.SearchItem> locations =
+                storageLocalRepository.searchStorageLocations(
+                        organizationId,
+                        warehouseId,
+                        storageType,
+                        status,
+                        InventoryStatus.DELETED,
+                        pageable
+                ).map(StorageLocationResponse.SearchItem::from);
+
+        // 3. 공통 페이지 응답 반환
+        return PageResponse.from(locations);
+    }
 }

@@ -3,6 +3,7 @@ package com.foodlogistics.inventory.domain.storageLocation;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationRequest;
 import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationResponse;
 import jakarta.validation.Valid;
@@ -75,5 +76,43 @@ public class StorageLocationController {
     ) {
         storageLocationService.deleteStorageLocation(principal.organizationId(), warehouseId, id);
         return ResponseEntity.noContent().build();
+    }
+
+    // 조직별 보관 위치 목록 조회 및 조건별 검색
+    @GetMapping("/api/storage-locations")
+    public ResponseEntity<ApiResponse<PageResponse<StorageLocationResponse.SearchItem>>> searchStorageLocations(
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
+            @RequestParam(required = false) Long warehouseId,
+            @RequestParam(required = false) StorageType storageType,
+            @RequestParam(required = false) InventoryStatus status,
+            @ParameterObject
+            @AllowedSort({"code", "id", "storageType", "capacity", "usedCapacity"})
+            Pageable pageable
+    ) {
+        // 1. 기본 정렬 및 동일 값에 대한 추가 정렬
+        Sort sort = pageable.getSort().isSorted()
+                ? pageable.getSort()
+                : Sort.by("code");
+
+        if (sort.getOrderFor("id") == null) {
+            sort = sort.and(Sort.by("id"));
+        }
+
+        Pageable sorted = PageRequest.of(
+                pageable.getPageNumber(),
+                pageable.getPageSize(),
+                sort
+        );
+
+        // 2. 보관 위치 검색
+        return ApiResponse.ok(
+                storageLocationService.searchStorageLocations(
+                        jwtPrincipal.organizationId(),
+                        warehouseId,
+                        storageType,
+                        status,
+                        sorted
+                )
+        );
     }
 }

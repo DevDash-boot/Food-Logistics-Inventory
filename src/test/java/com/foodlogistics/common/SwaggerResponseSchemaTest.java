@@ -465,7 +465,7 @@ class SwaggerResponseSchemaTest {
         delete("/api/warehouses/{id}", warehouseId);
     }
 
-    // 재고 반영은 아직 연동 전이라 잔고와 거래 이력을 직접 저장하고 조회한다
+    // 적치된 재고와 위치 사용량을 맞춘 뒤 실사와 이동 API를 검증한다.
     private void inventoryFlow() throws Exception {
         long warehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-INV\",\"name\":\"재고 창고\"}"));
         long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
@@ -475,6 +475,7 @@ class SwaggerResponseSchemaTest {
                 .storageLocation(storageLocationRepository.findById(locationId).orElseThrow())
                 .build();
         balance.increaseAvailable(10);
+        balance.getStorageLocation().increaseUsedCapacity(10);
         balance = inventoryBalanceRepository.save(balance);
         inventoryTransactionRepository.save(InventoryTransaction.putaway(
                 balance, 10, 1L, userRepository.findById(userId).orElseThrow()));
@@ -498,6 +499,29 @@ class SwaggerResponseSchemaTest {
                 {"stocktakeId":%d,"stocktakeLineId":%d,"quantityDelta":1,
                  "reasonType":"COUNT_ERROR","reason":"실측 수량 차이","requestId":"%s"}
                 """.formatted(stocktakeId, lineId, java.util.UUID.randomUUID()));
+
+        movementFlow(warehouseId, locationId, balance.getInventoryLot().getId());
+    }
+
+    private void movementFlow(long warehouseId, long fromId, long lotId) throws Exception {
+        long toId = dataId(post("/api/warehouses/{id}/locations", 201, """
+                {"code":"B-02","storageType":"CHILLED","capacity":100}
+                """, warehouseId));
+        get("/api/storage-locations");
+        get("/api/inventory/locations/{locationId}", fromId);
+
+        String path = "/api/inventory/movements";
+        String request = """
+                {"inventoryLotId":%d,"fromLocationId":%d,"toLocationId":%d,
+                 "quantity":2,"reason":"보관 위치 재배치"}
+                """.formatted(lotId, fromId, toId);
+        long completedId = dataId(post(path, 201, request));
+        post(path + "/{id}/start", 200, null, completedId);
+        post(path + "/{id}/complete", 200, null, completedId);
+
+        long cancelledId = dataId(post(path, 201, request));
+        post(path + "/{id}/cancel", 200, null, cancelledId);
+        get(path);
     }
 
     private void boardFlow() throws Exception {

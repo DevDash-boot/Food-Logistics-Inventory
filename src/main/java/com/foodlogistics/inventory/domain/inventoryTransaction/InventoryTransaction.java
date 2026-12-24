@@ -219,4 +219,50 @@ public class InventoryTransaction {
                 .createdBy(createdBy)
                 .build();
     }
+
+    // 재고 이동에 따른 출발 위치 거래 이력 생성
+    public static InventoryTransaction moveOut(
+            InventoryBalance inventoryBalance,
+            int quantity,
+            Long movementId,
+            User createdBy
+    ) {
+        if (quantity <= 0 || movementId == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(inventoryBalance)
+                .type(InventoryTransactionType.MOVE_OUT)
+                .availableDelta(-quantity)
+                .allocatedDelta(0)
+                .quarantinedDelta(0)
+                .referenceType("INVENTORY_MOVEMENT")
+                .referenceId(movementId)
+                .createdBy(createdBy)
+                .build();
+    }
+
+    // 재고 이동에 따른 도착 위치 거래 이력 생성
+    public static InventoryTransaction moveIn(
+            InventoryBalance inventoryBalance,
+            int quantity,
+            Long movementId,
+            User createdBy
+    ) {
+        if (quantity <= 0 || movementId == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(inventoryBalance)
+                .type(InventoryTransactionType.MOVE_IN)
+                .availableDelta(quantity)
+                .allocatedDelta(0)
+                .quarantinedDelta(0)
+                .referenceType("INVENTORY_MOVEMENT")
+                .referenceId(movementId)
+                .createdBy(createdBy)
+                .build();
+    }
 }

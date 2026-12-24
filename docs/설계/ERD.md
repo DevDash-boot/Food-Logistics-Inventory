@@ -66,6 +66,10 @@ erDiagram
   InventoryLot ||--o{ InventoryMovement : moves
   StorageLocation ||--o{ InventoryMovement : source
   StorageLocation ||--o{ InventoryMovement : destination
+  User ||--o{ InventoryMovement : requests
+  User |o--o{ InventoryMovement : starts
+  User |o--o{ InventoryMovement : completes
+  User |o--o{ InventoryMovement : cancels
   Warehouse ||--o{ Stocktake : schedules
   Stocktake ||--|{ StocktakeLine : includes
   InventoryBalance ||--o{ StocktakeLine : counted
@@ -331,10 +335,15 @@ erDiagram
     int quantity
     string reason
     string status
+    string cancel_reason
     bigint requested_by FK
+    bigint started_by FK
     bigint completed_by FK
+    bigint cancelled_by FK
     datetime requested_at
+    datetime started_at
     datetime completed_at
+    datetime cancelled_at
   }
   Stocktake {
     bigint id PK
@@ -756,6 +765,10 @@ erDiagram
   InventoryLot ||--o{ InventoryMovement : moves
   StorageLocation ||--o{ InventoryMovement : source
   StorageLocation ||--o{ InventoryMovement : destination
+  User ||--o{ InventoryMovement : requests
+  User |o--o{ InventoryMovement : starts
+  User |o--o{ InventoryMovement : completes
+  User |o--o{ InventoryMovement : cancels
   Warehouse ||--o{ Stocktake : schedules
   Stocktake ||--|{ StocktakeLine : includes
   InventoryBalance ||--o{ StocktakeLine : counted
@@ -830,7 +843,17 @@ erDiagram
     bigint from_location_id FK
     bigint to_location_id FK
     int quantity
+    string reason
     string status
+    string cancel_reason
+    bigint requested_by FK
+    bigint started_by FK
+    bigint completed_by FK
+    bigint cancelled_by FK
+    datetime requested_at
+    datetime started_at
+    datetime completed_at
+    datetime cancelled_at
   }
   Stocktake {
     bigint id PK
@@ -1217,6 +1240,7 @@ erDiagram
 | Product 유통기한 정책, InventoryLot | 구현됨(상품별 정책값 및 LOT 조회) | #5 |
 | PutawayTask, PutawayLine | 구현됨(확정 시 자동 생성, 시작·보류·재개, 부분·전량 적치, 목록·상세 조회) | #27 |
 | InventoryBalance, InventoryTransaction | 구현됨(위치별 잔량·이력 조회 및 적치 완료 API 연동) | #5 #27 |
+| InventoryMovement | 구현됨(`inventory_movement_tb`, 동일 창고 내 LOT 이동 요청·시작·완료·취소 및 이력 조회) | #29 |
 | 그 밖의 엔터티 | 설계만 있음 | 각 파트 이슈 |
 
 ## 상태값 기준
@@ -1237,6 +1261,10 @@ erDiagram
 - 검수 중인 요청에 출고 기준 미달 LOT가 있어 할당을 해제하면 `OutboundOrder`는 `INSPECTING` → `REQUESTED`, `Allocation`은 `PICKED` → `RELEASED`가 되고 `PickingTask`·`PickingLine`은 삭제한다. 최신 검수가 `PASSED`면 `FAILED`(`출고 기준 미달로 할당 해제`) 이력을 추가해 이전 합격을 무효로 한다.
 - `PickingTask`는 출고 요청 1건당 1건이다. `assignee_id`는 작업을 시작한 사용자이고 시작 전에는 비어 있다. `PickingLine.quantity`는 실제 피킹 수량이며, 할당 수량보다 적으면 `short_reason`이 필수다.
 - `InventoryMovement`: `REQUESTED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`
+- `InventoryMovement.cancel_reason`: 수동 취소는 `MANUAL_CANCEL`, 자동 취소는 `INSUFFICIENT_STOCK` 또는 `INSUFFICIENT_CAPACITY`다. 자동 취소 시 `cancelled_by`는 NULL이다.
+- 이동 대상 상품은 LOT를 통해 식별한다. 출발·도착 위치는 서로 달라야 하며 수량은 양수다. 요청자와 요청 시각은 필수이며 시작·완료·취소 시각은 해당 단계에서 기록한다.
+- 요청·시작 시 재고와 공간을 예약하지 않는다. 완료 시 같은 LOT의 두 위치에 대해 가용 수량과 사용량을 반대 방향으로 증감한다. 도착지 잔량이 없으면 생성하고 출발지 잔량이 0이어도 행을 유지한다.
+- 이동 완료 거래 두 건은 `reference_type = INVENTORY_MOVEMENT`, `reference_id = InventoryMovement.id`로 연결한다. `MOVE_OUT`과 `MOVE_IN`의 가용 수량 변화량 합계는 0이며 할당·격리 수량은 변하지 않는다.
 - `Stocktake.status`는 `IN_PROGRESS` → `COMPLETED` → `ADJUSTED` 순서다. 실측 완료 시 `COMPLETED`가 되며, 승인 후 모든 상세의 남은 조정량이 0이면 `ADJUSTED`가 된다. 처음부터 차이가 없으면 `COMPLETED`를 유지한다.
 - `InventoryAdjustment.reason_type`은 `DAMAGE`(파손), `LOSS`(분실), `COUNT_ERROR`(수량 착오), `RECEIVING_ERROR`(입고 오류), `SHIPPING_ERROR`(출고 오류), `OTHER`(기타) 중 하나다.
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
