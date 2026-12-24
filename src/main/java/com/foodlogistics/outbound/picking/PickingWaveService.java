@@ -8,6 +8,7 @@ import com.foodlogistics.common.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -106,7 +107,8 @@ public class PickingWaveService {
     }
 
     // 묶음 빼기
-    @Transactional
+    // 묶음 잠금 뒤 최신 작업 목록을 읽기 위한 격리 수준
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PickingWaveRes.WaveDto delete(Long organizationId, Long userId, Long waveId, Long taskId) {
         PickingTask task = pickingService.findTaskForUpdate(organizationId, taskId);
         PickingWave wave = findWaveForUpdate(organizationId, waveId);

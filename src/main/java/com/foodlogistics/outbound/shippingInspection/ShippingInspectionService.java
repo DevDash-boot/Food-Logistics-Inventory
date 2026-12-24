@@ -10,6 +10,7 @@ import com.foodlogistics.outbound.picking.PickingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -28,7 +29,8 @@ public class ShippingInspectionService {
     private final Clock outboundClock;
 
     // 출고 검수
-    @Transactional
+    // 묶음 잠금 뒤 최신 작업 목록을 읽기 위한 격리 수준
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ShippingInspectionRes.InspectionDto inspect(Long organizationId, Long userId, Long outboundOrderId,
                                                        ShippingInspectionReq.CreateDto req) {
         OutboundOrder outboundOrder = outboundOrderRepository.findForUpdate(outboundOrderId, organizationId)

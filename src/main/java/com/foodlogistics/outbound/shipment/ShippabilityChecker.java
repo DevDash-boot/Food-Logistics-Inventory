@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.shipment;
 
+import com.foodlogistics.outbound.allocation.Allocation;
 import com.foodlogistics.outbound.lotRecall.LotRecallRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.picking.PickingLine;
@@ -26,7 +27,7 @@ public class ShippabilityChecker {
         LocalDate baseDate = today.isAfter(requestedDate) ? today : requestedDate;
         boolean shippable = true;
         List<PickingLine> sorted = pickingLines.stream()
-                .sorted(Comparator.comparing(line -> line.getAllocation().getInventoryBalanceId()))
+                .sorted(Comparator.comparing(PickingLine::getAllocation, Allocation.STOCK_LOCK_ORDER))
                 .toList();
         for (PickingLine pickingLine : sorted) {
             ShipmentStockPort.LotInfo lot = shipmentStockPort.getLotForUpdate(

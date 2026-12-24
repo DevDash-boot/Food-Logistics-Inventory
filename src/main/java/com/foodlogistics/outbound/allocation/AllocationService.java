@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -114,7 +115,8 @@ public class AllocationService {
     }
 
     // 할당 실행: 유통기한이 빠른 LOT부터 할당한다. (FEFO)
-    @Transactional
+    // 잠금 대기 뒤 최신 재고를 읽기 위한 격리 수준
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AllocationRes.ResultDto allocate(Long organizationId, Long userId, Long outboundOrderId) {
         // 1. 출고 요청을 조직 범위에서 잠그고 조회
         OutboundOrder outboundOrder = outboundOrderRepository.findForUpdate(outboundOrderId, organizationId)
@@ -156,20 +158,21 @@ public class AllocationService {
     }
 
     // 할당 해제: 할당한 수량을 가용 재고로 되돌리고 출고 요청을 REQUESTED로 바꾼다.
-    @Transactional
+    // 묶음 잠금 뒤 최신 작업 목록을 읽기 위한 격리 수준
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AllocationRes.ResultDto release(Long organizationId, Long userId, Long outboundOrderId) {
         // 1. 출고 요청을 조직 범위에서 잠그고 조회
         OutboundOrder outboundOrder = outboundOrderRepository.findForUpdate(outboundOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
-        // 2. 해제할 할당을 잠그고 조회 (검수 중이면 피킹을 마친 할당)
+        // 2. 해제할 할당 조회 (검수 중이면 피킹을 마친 할당), 1의 잠금으로 보호
         boolean inspecting = outboundOrder.getStatus() == OutboundStatus.INSPECTING;
-        List<Allocation> existing = allocationRepository.findForUpdateByOutboundOrderIdAndAllocationStatus(
+        List<Allocation> existing = allocationRepository.findByOutboundOrderIdAndAllocationStatus(
                 outboundOrderId, inspecting ? AllocationStatus.PICKED : AllocationStatus.ALLOCATED);
         if (existing.isEmpty()) {
             throw new ApiException(ErrorCode.INVALID_STATE, "해제할 할당이 없습니다");
         }
-        // 3. inventoryBalanceId 오름차순으로 처리 (데드락 방지)
-        List<Allocation> allocations = existing.stream().sorted(Comparator.comparing(Allocation::getInventoryBalanceId)).toList();
+        // 3. 할당과 같은 재고 잠금 순서로 처리 (데드락 방지)
+        List<Allocation> allocations = existing.stream().sorted(Allocation.STOCK_LOCK_ORDER).toList();
         // 피킹 작업 정리 (재고를 되돌리기 전에 검사)
         if (inspecting) {
             // 검수 중 해제는 확정 불가 요청만 허용

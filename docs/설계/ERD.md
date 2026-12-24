@@ -771,7 +771,7 @@ erDiagram
 
 **출고 할당 시 재고 반영 (#6)**
 
-1. 후보 재고는 `inventory_balance_tb`에서 가용 수량이 양수인 행을 잠금 조회한다. 같은 상품의 후보는 재고 id 오름차순으로 잠가 할당과 해제의 잠금 순서를 같게 한다. 유통기한순 정렬은 잠금 순서와 별개로 `FefoAllocator`가 한다.
+1. 후보 재고는 `inventory_balance_tb`에서 가용 수량이 양수인 행의 id를 먼저 읽고, 기본 키로 한 행씩 잠근 뒤 가용 수량을 다시 확인한다. 할당·해제·출고 확정은 모두 상품 id, 재고 id 오름차순으로 잠근다. 유통기한순 정렬은 잠금 순서와 별개로 `FefoAllocator`가 한다.
 2. 할당은 가용 수량을 줄이고 할당 수량을 같은 양만큼 늘린다. 해제는 반대다. 이때 `ALLOCATION`·`RELEASE` 이력의 `reference_type`은 `OUTBOUND_ORDER`, `reference_id`는 출고 요청 ID다. 수량 변경과 이력은 한 트랜잭션에서 반영하며, 이력이 없는 수량 변경은 없다.
 3. `allocated_quantity`는 `InventoryBalance`의 `allocate`·`releaseAllocation`·`decreaseAllocated`로만 바꾼다. 서비스가 필드를 직접 바꾸지 않는다.
 

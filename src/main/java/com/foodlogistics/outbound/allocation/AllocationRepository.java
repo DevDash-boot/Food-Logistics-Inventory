@@ -65,9 +65,5 @@ public interface AllocationRepository extends JpaRepository<Allocation, Long> {
 
     // 중복 할당 여부 확인
     boolean existsByOutboundOrderIdAndAllocationStatus(Long outboundOrderId, AllocationStatus status);
-
-    // 해제 시 동시 수정 방지용 잠금 조회
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    List<Allocation> findForUpdateByOutboundOrderIdAndAllocationStatus(Long outboundOrderId, AllocationStatus status);
 }
 
