@@ -84,6 +84,19 @@ class AssistantRetryTest {
     }
 
     @Test
+    void 입력란이_없는_화면의_되묻기는_내부_용어를_보여_주지_않는다() throws Exception {
+        doReturn(reply("""
+                {"type":"CLARIFY","changes":[],"answer":"어떤 입력란 (fieldId) 을 바꿀까요?"}"""))
+                .when(chatModel).call(any(Prompt.class));
+
+        mockMvc.perform(post("/api/assistant/messages").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"message":"수량 20으로 바꿔줘","screenId":"/","fields":[]}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.type").value("CLARIFY"))
+                .andExpect(jsonPath("$.data.answer").value("이 화면에는 바꿀 입력란이 없습니다."));
+    }
+
+    @Test
     void 없는_도구를_부르면_한_번_더_시도한다() throws Exception {
         doThrow(new IllegalStateException(UNKNOWN_TOOL)).doReturn(answer())
                 .when(chatModel).call(any(Prompt.class));

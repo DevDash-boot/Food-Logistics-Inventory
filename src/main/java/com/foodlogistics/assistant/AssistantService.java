@@ -234,6 +234,12 @@ public class AssistantService {
         if (res.getType() == AssistantResponseType.CHANGE && guarded.getType() == AssistantResponseType.CLARIFY) {
             rememberPending(conversationId, res.getChanges());
         }
+        // 입력란 없는 화면의 되묻기 문구 고정
+        if (req.fields().isEmpty() && guarded.getType() == AssistantResponseType.CLARIFY
+                && guarded.getAnswer() != null && guarded.getAnswer().contains("입력란")) {
+            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.CLARIFY,
+                    List.of(), "이 화면에는 바꿀 입력란이 없습니다.", List.of(), null);
+        }
         return guarded;
     }
 

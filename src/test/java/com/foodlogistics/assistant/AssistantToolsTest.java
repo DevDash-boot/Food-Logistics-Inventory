@@ -362,7 +362,7 @@ class AssistantToolsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.type").value("ANSWER"))
                 .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("테스트 출고처")))
-                .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("REQUESTED")));
+                .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("상태: 요청됨")));
     }
 
     @Test

@@ -116,6 +116,12 @@ class AssistantControllerTest {
                 """.formatted(message, id)));
     }
 
+    @Test
+    void 대화_ID가_100자를_넘으면_400이다() throws Exception {
+        ask("수량을 20으로", "a".repeat(101)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
     private String startConversation(String message) throws Exception {
         String body = ask(message, null).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
