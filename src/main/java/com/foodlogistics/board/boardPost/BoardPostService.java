@@ -76,7 +76,7 @@ public class BoardPostService {
     public PageResponse<BoardPostRes.ListDto> searchNotices(Long organizationId, BoardPostReq.NoticeSearchDto searchDto, Pageable pageable) {
         if (pageable.getSort().isUnsorted()) {
             pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
-                    Sort.by(Sort.Direction.DESC, "createdAt"));
+                    Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         }
         Page<BoardPost> page = boardPostRepository.searchPage(organizationId, BoardPostType.NOTICE,
                 null, null, null, searchDto.keyword(), null, pageable);
@@ -161,7 +161,7 @@ public class BoardPostService {
                                                               BoardPostReq.HandoverSearchDto searchDto, Pageable pageable) {
         if (pageable.getSort().isUnsorted()) {
             pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
-                    Sort.by(Sort.Direction.DESC, "createdAt"));
+                    Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         }
         // mine이 true면 요청의 writerId는 무시하고 로그인 사용자의 글만 조회
         Long writerId = Boolean.TRUE.equals(searchDto.mine()) ? userId : searchDto.writerId();

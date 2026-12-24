@@ -86,6 +86,13 @@ class ValidatedPageableArgumentResolverTest {
         assertThat(resolve("sort", "id,DESC").getSort()).isEqualTo(Sort.by(Sort.Direction.DESC, "id"));
     }
 
+    @Test
+    void 쉼표만_있거나_방향이_빈_sort는_400이다() {
+        assertValidationFailed("sort", ",");
+        assertValidationFailed("sort", ",,");
+        assertValidationFailed("sort", "id,");
+    }
+
     // ---- page ----
 
     @Test
