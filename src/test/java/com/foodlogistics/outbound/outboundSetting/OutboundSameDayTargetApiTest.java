@@ -45,7 +45,7 @@ class OutboundSameDayTargetApiTest {
     private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
 
-    @MockitoBean(name = "outboundClock")
+    @MockitoBean(name = "businessClock")
     private Clock clock;
 
     @Autowired OutboundOrderService outboundOrderService;

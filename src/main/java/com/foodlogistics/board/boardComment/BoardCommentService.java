@@ -15,6 +15,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -24,6 +27,7 @@ public class BoardCommentService {
     private final BoardPostRepository boardPostRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final UserRepository userRepository;
+    private final Clock clock;
 
     private User getWriter(Long writerId) {
         return userRepository.findById(writerId)
@@ -55,7 +59,7 @@ public class BoardCommentService {
         if (!comment.isWrittenBy(principal.userId())) {
             throw new ApiException(ErrorCode.FORBIDDEN, "작성자만 수정할 수 있습니다.");
         }
-        comment.edit(req.content());
+        comment.edit(req.content(), LocalDateTime.now(clock));
         return new BoardCommentRes.ListDto(comment);
     }
 

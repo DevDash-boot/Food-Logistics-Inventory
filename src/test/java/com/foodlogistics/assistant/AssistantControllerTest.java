@@ -29,6 +29,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Clock;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -201,7 +203,7 @@ class AssistantControllerTest {
     void 서버를_재시작해도_대화와_소유자가_남는다() throws Exception {
         String conversationId = startConversation("첫번째지시");
         AssistantService restarted = new AssistantService(chatClientBuilder.clone(), objectMapper, validator,
-                docSearch, outboundTools, sessionRepository);
+                docSearch, outboundTools, sessionRepository, Clock.system(ZoneId.of("Asia/Seoul")));
         AssistantReq.MessageDto req = new AssistantReq.MessageDto("두번째지시", conversationId, "test", List.of());
 
         restarted.ask(1L, 1L, req);

@@ -61,10 +61,10 @@ public class BoardComment {
     }
 
     // 댓글 내용 수정
-    public void edit(String content) {
+    public void edit(String content, LocalDateTime editedAt) {
         validateContent(content);
         this.content = content;
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = editedAt;
     }
 
     private static void validateContent(String content) {

@@ -45,7 +45,7 @@ class OutboundOrderDueFilterApiTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 17, 15, 0);
     private static final LocalDateTime TODAY = NOW.toLocalDate().atStartOfDay();
 
-    @MockitoBean(name = "outboundClock")
+    @MockitoBean(name = "businessClock")
     Clock outboundClock;
 
     @Autowired

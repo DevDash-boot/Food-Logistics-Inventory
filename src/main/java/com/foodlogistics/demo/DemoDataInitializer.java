@@ -48,6 +48,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -80,6 +81,7 @@ public class DemoDataInitializer {
     private final CustomerService customerService;
     private final OutboundOrderService outboundOrderService;
     private final AllocationService allocationService;
+    private final Clock clock;
 
     @Value("${app.demo-data.password}")
     private String password;
@@ -149,7 +151,7 @@ public class DemoDataInitializer {
         BillingKey billingKey = billingKeyRepository.save(
                 BillingKey.create(organization, "demo-billing-key-" + orgId, "시연용 결제수단"));
         Subscription subscription = Subscription.create(organization, plan, billingKey);
-        subscription.activate(LocalDateTime.now());
+        subscription.activate(LocalDateTime.now(clock));
         subscriptionRepository.save(subscription);
     }
 
@@ -171,9 +173,9 @@ public class DemoDataInitializer {
     private void stock(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
                        int daysToExpire, String temperature, Long locationId) {
         InboundOrderRes.InboundRes inbound = inboundOrderService.createOrder(principal,
-                new InboundOrderReq.OrderReq(supplierId, LocalDate.now(),
+                new InboundOrderReq.OrderReq(supplierId, LocalDate.now(clock),
                         List.of(new InboundOrderReq.LineReq(quantity, productId))));
-        LocalDateTime manufactured = LocalDateTime.now().minusDays(1);
+        LocalDateTime manufactured = LocalDateTime.now(clock).minusDays(1);
         inboundOrderService.inspection(principal, new InboundOrderReq.OrderInspectionReq(
                 inbound.lines().stream()
                         .map(l -> new InboundOrderReq.InspectionReq(l.inboundLineId(), List.of(
@@ -202,7 +204,7 @@ public class DemoDataInitializer {
     private Long order(Long orgId, Long userId, Long customerId, OutboundPriority priority,
                        OutboundOrderReq.LineDto... lines) {
         return outboundOrderService.create(orgId, userId, new OutboundOrderReq.CreateDto(
-                LocalDateTime.now().plusDays(3), customerId, List.of(lines), priority)).id();
+                LocalDateTime.now(clock).plusDays(3), customerId, List.of(lines), priority)).id();
     }
 
     private void allocate(Long orgId, Long userId, Long orderId) {

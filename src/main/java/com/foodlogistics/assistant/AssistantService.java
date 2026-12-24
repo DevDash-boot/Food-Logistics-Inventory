@@ -21,10 +21,10 @@ import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -70,9 +70,11 @@ public class AssistantService {
 
     private final AssistantDocSearch assistantDocSearch;
     private final AssistantOutboundTools assistantOutboundTools;
+    private final Clock clock;
 
     // 준비: 대화 기억 기능을 붙인 ChatClient를 만든다
-    public AssistantService(ChatClient.Builder builder, ObjectMapper objectMapper, AssistantChangeValidator validator, AssistantDocSearch assistantDocSearch, AssistantOutboundTools assistantOutboundTools, SessionRepository sessionRepository) {
+    public AssistantService(ChatClient.Builder builder, ObjectMapper objectMapper, AssistantChangeValidator validator, AssistantDocSearch assistantDocSearch, AssistantOutboundTools assistantOutboundTools, SessionRepository sessionRepository, Clock clock) {
+        this.clock = clock;
         this.sessionRepository = sessionRepository;
         this.assistantDocSearch = assistantDocSearch;
         this.assistantOutboundTools = assistantOutboundTools;
@@ -180,7 +182,7 @@ public class AssistantService {
             throw new ApiException(ErrorCode.AI_UNAVAILABLE);
         }
         toolContext.put(AssistantOutboundTools.CAN_VIEW_PICKING, canViewPicking);
-        systemExtra = "\n- 오늘은 " + LocalDate.now(ZoneId.of("Asia/Seoul"))
+        systemExtra = "\n- 오늘은 " + LocalDate.now(clock)
                 + "이다. DATE 입력란의 after는 yyyy-MM-dd, DATETIME 입력란의 after는 yyyy-MM-ddTHH:mm 형식으로 쓴다."
                 + " 시각을 말하지 않으면 09:00으로 한다.\n"
                 + toSystemExtra(documents);
