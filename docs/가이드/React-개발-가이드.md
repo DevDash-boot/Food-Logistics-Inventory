@@ -146,7 +146,7 @@ npm run dev
 
 | 화면 부분 | 로그인 후 쓰는 값 |
 |---|---|
-| 요약 카드 | 전체 재고(`/api/inventory`의 `totalQuantity` 합), 오늘 출고(`/api/outbound-orders/performance`의 확정 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량), 처리 중 주문(`/api/outbound-orders/summary`). 전체 재고는 모든 쪽을 읽어야 해서 5분마다, 나머지는 30초마다 다시 읽는다 |
+| 요약 카드 | 전체 재고(`/api/inventory`의 `totalQuantity` 합), 오늘 출고 완료(`/api/outbound-orders/performance`의 확정 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량), 처리 중 주문(`/api/outbound-orders/summary`). 전체 재고는 모든 쪽을 읽어야 해서 5분마다, 나머지는 30초마다 다시 읽는다 |
 | 창고 현황 링 | 전체·냉동·냉장 사용률(`usedCapacity / capacity`, `storageType`별) |
 | 입출고 차량, 트럭 | 진행 중인 입고·출고 주문 각 2건까지. 상태가 도착 중·작업 중 단계로 바뀐다 |
 | 작업 현황 | 출고일(입고는 등록 시각)이 늦은 순으로 입고·출고 주문 4건. 출고 요청 목록과 같은 순서다 |
@@ -209,7 +209,7 @@ npm install three
 | 피킹 | `ALLOCATED`, `PICKING` |
 | 출고 검수 | `INSPECTING` |
 | 처리 중 주문 | 위 세 단계의 합 |
-| 오늘 출고 | 오늘 확정한 **수량(개)**. 출고 완료는 지금까지 확정한 **주문(건)**이라 서로 다르다 |
+| 오늘 출고 완료 | 오늘 출고 확정한 **상품 수량(개)**. 단계별 현황과 상태 단추의 출고 완료는 지금까지 확정한 **주문(건)**이라 서로 다르고, 대시보드는 그 아래에 오늘과 이전 건수를 나눠 보여 준다 |
 
 **대시보드(`src/pages/dashboard/`)**
 

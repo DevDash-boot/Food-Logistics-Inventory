@@ -17,7 +17,7 @@ import { toDateInput } from '../outbound/status.js'
 // 값 이름, 실패했을 때 보여 줄 이름, 조회 함수
 const SOURCES = [
   ['summary', '출고 현황', fetchSummary],
-  ['shipped', '오늘 출고', () => fetchShippedOn(toDateInput(new Date()))],
+  ['shipped', '오늘 출고 완료', () => fetchShippedOn(toDateInput(new Date()))],
   ['inbound', '입고 현황', fetchInboundCounts],
   ['received', '오늘 입고', () => fetchReceivedOn(toDateInput(new Date()))],
   ['stock', '재고', () => fetchStock(toDateInput(new Date()))],

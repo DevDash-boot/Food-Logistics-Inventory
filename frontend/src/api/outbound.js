@@ -21,9 +21,11 @@ export const cancelOrder = (id, reason, memo) => post(`${ORDERS}/${id}/cancel`, 
 // 출고 확정 실적. groupBy는 DATE나 CUSTOMER, 기간은 92일까지
 export const fetchPerformance = (from, to, groupBy) => get(`${ORDERS}/performance`, { from, to, groupBy })
 
-// 하루 동안 출고 확정한 수량
-export const fetchShippedOn = async (date) =>
-  (await fetchPerformance(date, date, 'DATE')).reduce((sum, row) => sum + row.quantity, 0)
+// 하루 동안 출고 확정한 주문 건수와 상품 수량
+export const fetchShippedOn = async (date) => {
+  const [row] = await fetchPerformance(date, date, 'DATE')
+  return { orders: row?.orderCount ?? 0, quantity: row?.quantity ?? 0 }
+}
 
 // FEFO 할당
 export const fetchAllocations = (id) => get(`${ORDERS}/${id}/allocations`)
