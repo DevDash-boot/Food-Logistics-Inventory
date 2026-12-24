@@ -69,6 +69,15 @@ class DemoDataInitializerTest {
     }
 
     @Test
+    void 재고_부족_요청은_가용_재고보다_많지만_지나치게_크지_않다() {
+        assertThat(count("select max(requested_quantity) from outbound_line_tb")).isLessThanOrEqualTo(1_300);
+        assertThat(count("select count(*) from outbound_order_tb o join outbound_line_tb l on l.outbound_order_id = o.id "
+                + "where o.status = 'WAITING_STOCK' and l.requested_quantity <= (select sum(b.available_quantity) "
+                + "from inventory_balance_tb b join inventory_lot_tb t on t.id = b.inventory_lot_id "
+                + "where t.product_id = l.product_id)")).isZero();
+    }
+
+    @Test
     void 반품_상태가_단계별로_나뉜다() {
         assertThat(returns("REQUESTED")).isEqualTo(40);
         assertThat(returns("INSPECTING")).isEqualTo(20);

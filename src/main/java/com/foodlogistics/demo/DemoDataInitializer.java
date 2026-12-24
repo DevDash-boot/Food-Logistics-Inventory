@@ -216,7 +216,7 @@ public class DemoDataInitializer {
         // 할당 시연용 요청
         order(orgId, userId, school, OutboundPriority.NORMAL, line(milk, 15), line(rice, 4));
         // 재고 부족 시연용 요청
-        order(orgId, userId, mart, OutboundPriority.NORMAL, line(dumpling, 5000));
+        order(orgId, userId, mart, OutboundPriority.NORMAL, line(dumpling, 1_000));
 
         List<DemoProduct> products = bulkProducts(orgId, categoryIds, warehouseId, milk, rice, dumpling);
         bulkStocks(principal, suppliers(orgId, supplierId), products);
@@ -431,7 +431,8 @@ public class DemoDataInitializer {
         List<String> shortReasons = List.of("포장 파손", "수량 불일치", "표시 불량");
         for (int i = 0; i < OUTBOUND_COUNT - 5; i++) {
             DemoProduct product = products.get(i % products.size());
-            int quantity = i >= REQUESTED_END ? 100_000 : 30 + i % 6 * 12;
+            // 재고 부족 건은 가용 재고보다 조금 많은 수량
+            int quantity = i >= REQUESTED_END ? 1_000 + i % 4 * 100 : 30 + i % 6 * 12;
             Long customerId = customers.get(i % customers.size());
             OutboundPriority priority = priorities[i % priorities.length];
             int daysLater = 1 + i % 7;
