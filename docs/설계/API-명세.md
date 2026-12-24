@@ -9,7 +9,7 @@
 - 검증 실패는 `400`, 권한 부족은 `403`, 대상 없음은 `404`, 상태·재고 충돌은 `409`를 사용한다.
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
 - 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`, `7-게시판`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
-- Swagger UI의 **Authorize**에 JWT를 넣고 호출한다(`Bearer ` 접두어 제외). 가입(`POST /api/organizations`)·로그인(`POST /api/auth/login`)·`/api/health`는 문서에서 인증 제외로 표시하고, 에러 형식은 각 API의 `default` 응답으로 보인다.
+- Swagger UI의 **Authorize**에 JWT를 넣고 호출한다(`Bearer ` 접두어 제외). 가입(`POST /api/organizations`)·로그인(`POST /api/auth/login`)·재발급(`POST /api/auth/refresh`)·로그아웃(`POST /api/auth/logout`)·`/api/health`는 문서에서 인증 제외로 표시하고, 에러 형식은 각 API의 `default` 응답으로 보인다.
 - 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 화면은 React SPA로 전환하기로 했고, 옮기기 전까지 mustache 화면이 이 방식으로 남는다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
 - `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용하며, 적용 현황은 아래 "역할별 권한"을 따른다.
 - 다른 출처의 화면(React 개발 서버 등)은 환경 변수 `CORS_ALLOWED_ORIGINS`(쉼표 구분)에 적은 출처만 `/api`를 호출할 수 있다(#94). 기본값은 비어 있고(`local` 프로필만 `http://localhost:5173`), 같은 출처 호출은 영향이 없다. 허용 메서드는 `GET`·`POST`·`PATCH`·`DELETE`, 허용 요청 헤더는 `Authorization`·`Content-Type`이며, 화면이 읽을 수 있게 `Authorization`·`Refresh-Token` 응답 헤더를 노출한다. 사전 요청(`OPTIONS`)은 토큰 없이 응답한다.
@@ -97,8 +97,8 @@
 | 400 | `VALIDATION_FAILED` | 필수 값 누락, 형식·범위 오류, 잘못된 페이징·정렬 값 |
 | 400 | `INVALID_REQUEST` | JSON 파싱 실패, 파라미터 타입 불일치(검색 조건 객체 포함), 필수 쿼리 파라미터·헤더 누락, 표에 없는 그 밖의 요청 오류 |
 | 401 | `UNAUTHORIZED` | access 토큰이 없거나 서명·형식이 잘못된 경우, 또는 비활성 계정의 로그인 요청 |
-| 401 | `ACCESS_TOKEN_EXPIRED` | access 토큰의 서명은 맞지만 만료됨. #66 1단계 클라이언트는 다시 로그인한다 |
-| 401 | `LOGIN_FAILED` | 로그인 실패. 로그인 ID가 없거나 비밀번호가 틀린 경우를 같은 응답으로 돌려준다 |
+| 401 | `ACCESS_TOKEN_EXPIRED` | 서명이 유효한 access 토큰 만료. 유효한 refresh 토큰으로 재발급하거나 다시 로그인한다 |
+| 401 | `LOGIN_FAILED` | 미등록 ID, 잘못된 비밀번호, 로그인 일시 제한에 동일한 응답을 반환한다 |
 | 401 | `REFRESH_TOKEN_INVALID` | refresh 토큰이 없거나 만료됐거나 이미 사용·폐기됨. 다시 로그인해야 한다 |
 | 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
 | 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
@@ -140,9 +140,9 @@
 
 ### 사용자·권한
 
-#### #66 1단계 구현
+#### 가입·로그인·직원 생성 (#66)
 
-1단계 시나리오 테스트를 통과했다. 이 단계의 조직 범위 제한은 관리자 기능인 직원 생성에 적용된다. 직원 역할은 계정 생성 시 부여할 수 있다. 업무 담당 역할별 권한 검사는 #13에서 적용했으며 아래 "역할별 권한" 표를 따른다.
+2026-12-24 확인. 관리자는 본인 조직의 직원만 생성·조회·변경할 수 있다. 업무별 권한은 아래 역할별 권한 표를 따른다.
 
 | Method | Path | 접근 조건 | 성공 | `data` 필드 |
 |---|---|---|---|---|
@@ -151,13 +151,14 @@
 | GET | `/api/users/me` | 로그인 | `200` | `id`, `loginId`, `name`, `organizationId`, `organizationName`, `roleCodes` |
 | POST | `/api/users` | `ORG_ADMIN` | `201` | `id`, `loginId`, `name`, `organizationId`, `organizationName`, `roleCodes` |
 
-- **조직 가입**은 조직과 최초 `ORG_ADMIN` 계정을 함께 생성한다. 요청 본문에 `organizationName`, `loginId`, `password`, `name`이 필요하다. 응답의 `id`는 최초 관리자 사용자 ID다.
-- **로그인**은 `loginId`, `password`를 받으며 access 토큰을 응답 헤더 `Authorization: Bearer <access 토큰>`으로 발급한다. 비밀번호와 토큰은 응답 본문에 포함하지 않는다. 등록되지 않은 로그인 ID 또는 잘못된 비밀번호로 요청하면 `401 LOGIN_FAILED`, 비활성 계정은 `401 UNAUTHORIZED`로 응답한다.
+- **조직 가입**은 조직과 최초 `ORG_ADMIN` 계정을 함께 생성한다. 요청 본문에 `organizationName`, `loginId`, `password`, `name`이 필요하다. 응답의 `id`는 최초 관리자 사용자 ID다. `loginId`, `name`, `organizationName`은 각각 최대 255자다.
+- **로그인**은 `loginId`, `password`를 받으며 응답 헤더 `Authorization: Bearer <access 토큰>`과 `Refresh-Token: <refresh 토큰>`을 함께 발급한다. 비밀번호와 토큰은 응답 본문에 포함하지 않는다. 등록되지 않은 로그인 ID 또는 잘못된 비밀번호로 요청하면 `401 LOGIN_FAILED`, 비활성 계정은 `401 UNAUTHORIZED`로 응답한다.
+- **로그인 제한**은 계정별로 비밀번호가 연속 5회 틀리면 15분간 적용한다. 제한 중에는 올바른 비밀번호에도 `401 LOGIN_FAILED`를 반환하며 재시도해도 시간이 연장되지 않는다. 성공하거나 제한 시간이 지나면 실패 횟수를 다시 센다. 기존 계정은 4~7자 비밀번호로도 로그인할 수 있다.
 - **내 정보 조회**는 JWT의 사용자 ID로 본인 정보만 반환한다. 요청에서 대상 사용자나 조직을 지정할 수 없다.
 - **직원 생성**은 `loginId`, `password`, `name`, `roleCodes`를 받는다. 직원은 관리자 JWT의 `organizationId`에 해당하는 조직에 생성된다. `loginId`와 `name`은 각각 최대 255자이고 `roleCodes`에는 역할 코드가 하나 이상 있어야 한다. 코드는 `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`다. 일반 직원이 요청하면 `403 FORBIDDEN`이다.
-- 조직 가입과 직원 생성의 비밀번호는 영문 대소문자·숫자로 구성된 4~72자다. 입력 제약 위반은 `400 VALIDATION_FAILED`, JSON 파싱 실패나 정의되지 않은 역할 코드는 `400 INVALID_REQUEST`, 중복 로그인 ID는 `409 CONFLICT`다. 로그인 ID는 조직과 무관하게 유일하다.
+- 조직 가입과 직원 생성의 비밀번호는 8~72자다. 영문 대소문자, 숫자, ASCII 특수문자를 허용하며 공백은 허용하지 않는다. 특수문자는 선택 사항이다. 입력 제약 위반은 `400 VALIDATION_FAILED`, JSON 파싱 실패나 정의되지 않은 역할 코드는 `400 INVALID_REQUEST`, 중복 로그인 ID는 `409 CONFLICT`다. 로그인 ID는 조직과 무관하게 유일하다.
 - **JWT 인증**은 서버 세션 없이 처리한다. 인증이 필요한 요청은 `Authorization: Bearer <access 토큰>`을 보낸다. access 토큰은 HS512로 서명하고 만료 기준은 `jwt.access-token-expiration`의 `30m`이다. 클레임은 `sub`(문자열로 표현한 사용자 ID), `iss`, `iat`, `exp`, `loginId`, `organizationId`, `roles`이며 `roles`에는 `ROLE_` 접두사가 붙는다. 보호된 요청에서 토큰이 없거나 형식·서명이 잘못되면 `401 UNAUTHORIZED`, 서명이 맞고 만료됐으면 `401 ACCESS_TOKEN_EXPIRED`다. 인증·인가 실패에는 공통 `ErrorResponse`를 사용한다.
-- **로그아웃**은 클라이언트가 보관한 access 토큰을 삭제하고 이후 요청에서 인증 헤더를 생략하는 방식이다. 이미 발급된 토큰은 만료까지 유효하다. 토큰 만료 후에는 다시 로그인한다.
+- **로그아웃** 시 서버에 refresh 토큰 폐기를 요청하고 클라이언트에서 두 토큰을 삭제한다. 이미 발급된 access 토큰은 로그아웃·비활성화·역할 변경 후에도 만료 전까지 기존 권한으로 유효하다.
 
 조직 가입 요청 예시
 
@@ -177,25 +178,44 @@
 {"id":2,"loginId":"inbound-worker","name":"입고 담당자","organizationId":1,"organizationName":"물류센터 A","roleCodes":["INBOUND_STAFF"]}
 ```
 
-#### #66 2단계 계획
+#### 토큰 재발급·로그아웃 및 사용자 관리 (#66)
 
-| Method | Path | 예정 동작 |
-|---|---|---|
-| POST | `/api/auth/refresh` | 요청 본문의 refresh 토큰을 검증한 후 access 토큰과 새 refresh 토큰을 발급한다 |
-| POST | `/api/auth/logout` | 요청 본문의 refresh 토큰을 폐기한다. 이미 없는 토큰이어도 성공으로 응답한다 |
-| GET | `/api/users` | 조직 관리자가 같은 조직의 사용자 목록을 조회한다 |
-| PATCH | `/api/users/{id}/status` | 조직 관리자가 같은 조직 사용자의 활성·비활성 상태를 전환한다 |
-| PATCH | `/api/users/{id}/roles` | 조직 관리자가 같은 조직 사용자의 역할을 변경한다 |
+| Method | Path | 접근 조건 | 요청 | 성공 시 `data` |
+|---|---|---|---|---|
+| POST | `/api/auth/refresh` | access 토큰 불필요 | `{"refreshToken":"<UUID>"}` | `200`, `null`. 로그인과 같은 두 헤더로 새 토큰 전달 |
+| POST | `/api/auth/logout` | access 토큰 불필요 | `{"refreshToken":"<UUID>"}` | `200`, `null`. 이미 폐기된 토큰도 성공 |
+| GET | `/api/users` | `ORG_ADMIN` | 아래 검색·페이징 조건 | `200`, 사용자 페이지 |
+| PATCH | `/api/users/{id}/status` | `ORG_ADMIN` | `{"status":"INACTIVE"}` 또는 `{"status":"ACTIVE"}` | `200`, `null` |
+| PATCH | `/api/users/{id}/roles` | `ORG_ADMIN` | `{"roleCodes":["INBOUND_STAFF","QUALITY_STAFF"]}` | `200`, `null`. 전체 역할 교체 |
 
-refresh 토큰은 `refresh_token_tb`에 저장하는 UUID로 기준 만료는 14일이다. 로그인·재발급 응답의 `Refresh-Token` 헤더로 전달하고, 재발급·서버 로그아웃 요청은 본문에 `refreshToken`을 보낸다. 재발급 시 이전 refresh 토큰을 교체하고 현재 역할로 access 토큰을 발급한다. 로그아웃, 비밀번호 변경, 계정 비활성화 시 해당 refresh 토큰을 폐기한다. 사용자 관리 시 마지막 조직 관리자를 보호한다.
+- 로그인 시 발급한 refresh 토큰의 유효기간은 14일이다. 재발급하면 기존 토큰을 폐기하고 최초 만료 시각을 유지한다. 새 access 토큰에는 현재 역할을 반영한다. 같은 refresh 토큰으로 동시에 재발급하면 한 건만 성공한다.
+- 재발급·로그아웃 본문의 `refreshToken` 누락이나 공백은 `400 VALIDATION_FAILED`다. 재발급 시 미등록·만료·폐기된 토큰은 `401 REFRESH_TOKEN_INVALID`다. 로그아웃은 전달한 토큰만 폐기하고 비활성화는 해당 사용자의 모든 refresh 토큰을 폐기한다.
+- 목록은 `keyword`(이름 또는 로그인 ID 부분 일치), `status`, `roleCode`를 선택적으로 조합한다. 역할 조건에 맞는 사용자의 전체 역할을 반환한다. 기본값은 `page=0&size=20&sort=id,asc`다. 크기는 1~100이고 정렬은 `id,asc` 또는 `id,desc`만 허용한다.
+- 두 변경 API는 대상이 없거나 다른 조직이면 `404 NOT_FOUND_USER`, 마지막 활성 관리자를 비활성화하거나 관리자 역할을 제거하면 `409 CONFLICT`를 반환한다. 동일한 상태·역할로 재요청하면 성공한다. 빈 역할 목록은 `400 VALIDATION_FAILED`, 중복 역할은 `409 DUPLICATE_REQUEST`다.
+
+`GET /api/users?roleCode=INBOUND_STAFF&status=ACTIVE` 응답의 `data` 예시
+
+```json
+{
+  "content": [
+    {"id": 3, "loginId": "worker", "name": "입고 직원", "status": "ACTIVE", "roleCodes": ["INBOUND_STAFF", "QUALITY_STAFF"]}
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
 
 #### 역할별 권한 (#13)
 
-원칙: 조회(`GET`)는 로그인한 사용자 전체에게 허용하고(감사 로그는 `ORG_ADMIN`만), 변경은 담당 역할과 `ORG_ADMIN`만 허용한다. 권한이 없으면 `403 FORBIDDEN`, 인증이 없으면 `401`이다. 다른 조직의 데이터는 역할과 관계없이 접근할 수 없다.
+원칙: 조회(`GET`)는 로그인한 사용자 전체에게 허용하고(사용자 목록과 감사 로그는 `ORG_ADMIN`만), 변경은 담당 역할과 `ORG_ADMIN`만 허용한다. 권한이 없으면 `403 FORBIDDEN`, 인증이 없으면 `401`이다. 다른 조직의 데이터는 역할과 관계없이 접근할 수 없다.
 
 | Method | Path | 허용 역할 | 적용 |
 |---|---|---|---|
 | POST | `/api/users` | `ORG_ADMIN` | 적용 |
+| GET | `/api/users` | `ORG_ADMIN` | 적용 |
+| PATCH | `/api/users/{id}/status`, `/api/users/{id}/roles` | `ORG_ADMIN` | 적용 |
 | POST | `/api/stocktakes`, `/api/stocktakes/{id}/complete` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/inventory/adjustments` | `ORG_ADMIN` | 적용 |
 | POST | `/api/outbound-orders/**` (등록·취소·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |

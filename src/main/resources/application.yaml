@@ -42,6 +42,7 @@ jwt:
   secret: ${JWT_SECRET}
   issuer: food-logistics # Jwt를 발급한 주체.
   access-token-expiration: 30m
+  refresh-token-expiration: 14d
 
 portone:
   api-secret: ${PORTONE_API_SECRET:}

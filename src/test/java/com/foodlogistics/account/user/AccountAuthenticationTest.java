@@ -1,6 +1,7 @@
 package com.foodlogistics.account.user;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.stream.Stream;
 
 import com.foodlogistics.account.auth.JwtUtil;
@@ -68,10 +69,10 @@ class AccountAuthenticationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {4, 72})
+    @ValueSource(ints = {8, 72})
     void 가입한_관리자가_비밀번호_경계값으로_로그인해_토큰으로_인증한다(int passwordLength) throws Exception {
         String loginId = "signup-flow-admin-" + passwordLength;
-        String password = "A".repeat(passwordLength);
+        String password = "A".repeat(passwordLength - 1) + "!";
         signup(loginId, password, "테스트 조직")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.id").isNumber());
@@ -105,15 +106,65 @@ class AccountAuthenticationTest {
     }
 
     private static Stream<String> invalidSignupPasswords() {
-        return Stream.of("", "Abc", "A".repeat(73), "Letter!", "한글Letters");
+        return Stream.of("", "Abc", "1234", "A".repeat(73), "Letter!", "한글Letters");
+    }
+
+    @Test
+    void 가입_필드가_255자이면_허용하고_초과하면_필드별_오류를_반환한다() throws Exception {
+        String limit = "x".repeat(255);
+        String body = """
+                {"loginId":"%s","password":"Signup!1","name":"%s","organizationName":"%s"}
+                """;
+        mockMvc.perform(post("/api/organizations").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(limit, limit, limit)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/organizations").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted("x".repeat(300), limit + "a", limit + "b")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("loginId")))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("name")))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("organizationName")));
+    }
+
+    @Test
+    void 로그인_성공은_실패를_초기화하고_연속_5회_실패하면_정상_비밀번호도_거부한다() throws Exception {
+        String id = "login-limit-admin";
+        signup(id, "Correct!", "제한 테스트").andExpect(status().isCreated());
+        login("missing-login-limit", "Invalid!").andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
+        login(id, "Invalid!").andExpect(status().isUnauthorized());
+        login(id, "Correct!").andExpect(status().isOk());
+        assertThat(userRepository.findByLoginId(id).orElseThrow().getFailedLoginCount()).isZero();
+        for (int i = 0; i < 5; i++) {
+            login(id, "Invalid!").andExpect(status().isUnauthorized());
+        }
+        login(id, "Correct!").andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("LOGIN_FAILED"))
+                .andExpect(header().doesNotExist(HttpHeaders.AUTHORIZATION))
+                .andExpect(header().doesNotExist("Refresh-Token"));
+        assertThat(userRepository.findByLoginId(id).orElseThrow().isLoginLocked(Instant.now())).isTrue();
+    }
+
+    @Test
+    void 잠금_중_재시도로_시간이_늘어나지_않고_15분_경계에서_해제된다() {
+        User user = new User();
+        Instant now = Instant.parse("2026-12-24T00:00:00Z");
+        for (int i = 0; i < 5; i++) user.recordLoginFailure(now);
+        user.recordLoginFailure(now.plusSeconds(899));
+        assertThat(user.isLoginLocked(now.plusSeconds(899))).isTrue();
+        assertThat(user.isLoginLocked(now.plusSeconds(900))).isFalse();
+        user.recordLoginFailure(now.plusSeconds(900));
+        assertThat(user.getFailedLoginCount()).isOne();
+        assertThat(user.getLoginLockedUntil()).isNull();
     }
 
     @Test
     void 다른_조직으로_가입해도_이미_있는_로그인_ID는_거부한다() throws Exception {
         String loginId = "duplicate-signup-admin";
-        signup(loginId, "Letters", "첫 번째 조직").andExpect(status().isCreated());
+        signup(loginId, "Letters!", "첫 번째 조직").andExpect(status().isCreated());
 
-        signup(loginId, "Letters", "두 번째 조직")
+        signup(loginId, "Letters!", "두 번째 조직")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CONFLICT"));
     }
@@ -121,7 +172,7 @@ class AccountAuthenticationTest {
     @Test
     void 잘못된_비밀번호로_로그인하면_토큰을_발급하지_않는다() throws Exception {
         String loginId = "wrong-password-admin";
-        signup(loginId, "Letters", "로그인 테스트 조직").andExpect(status().isCreated());
+        signup(loginId, "Letters!", "로그인 테스트 조직").andExpect(status().isCreated());
 
         login(loginId, "Invalid")
                 .andExpect(status().isUnauthorized())
@@ -145,7 +196,7 @@ class AccountAuthenticationTest {
 
     @Test
     void 만료된_액세스_토큰은_ACCESS_TOKEN_EXPIRED를_반환한다() throws Exception {
-        LoginUser user = createTokenTestUser("expired-token-admin");
+        LoginUser user = createTokenTestUser("expired-refreshToken-admin");
         String token = new JwtUtil(jwtSecret, Duration.ofMinutes(-1), jwtIssuer).createAccessToken(user);
 
         expectUnauthorizedToken(token, "ACCESS_TOKEN_EXPIRED");
@@ -162,7 +213,7 @@ class AccountAuthenticationTest {
 
     @Test
     void 형식이_잘못된_액세스_토큰은_UNAUTHORIZED를_반환한다() throws Exception {
-        expectUnauthorizedToken("Bearer malformed-token", "UNAUTHORIZED");
+        expectUnauthorizedToken("Bearer malformed-refreshToken", "UNAUTHORIZED");
     }
 
     private LoginUser createTokenTestUser(String loginId) throws Exception {
