@@ -11,7 +11,8 @@ export const inboundStages = (counts) => [
   { label: '입고 완료', value: counts && counts.COMPLETED, done: true },
 ]
 
-export function outboundStages(summary) {
+export function outboundStages(summary, shipped) {
+  const done = summary && countOf(summary, ['SHIPPED'])
   const stage = (label, name, to) => ({
     label,
     to,
@@ -22,7 +23,8 @@ export function outboundStages(summary) {
     stage('할당 대기', 'allocation', '/outbound/allocation'),
     stage('피킹', 'picking', '/outbound/picking'),
     stage('출고 검수', 'inspection', '/outbound/inspection'),
-    { label: '출고 완료', to: '/outbound', value: summary && countOf(summary, ['SHIPPED']), done: true },
+    // 누적 건수라서 오늘 확정한 건수를 나눠 보여 준다
+    { label: '출고 완료', to: '/outbound', value: done, notes: summary && shipped && [`오늘 ${shipped.orders}`, `이전 ${done - shipped.orders}`], done: true },
   ]
 }
 

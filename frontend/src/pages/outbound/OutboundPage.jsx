@@ -134,8 +134,8 @@ function OutboundPage({ stage }) {
       {stage === 'all' && (
         <section className="kpis ol-kpis" aria-label="요약">
           <div className="kpi" data-tone="ok">
-            <small>오늘 출고</small>
-            <strong>{shipped === null ? '-' : `${shipped.toLocaleString('ko-KR')}개`}</strong>
+            <small>오늘 출고 완료</small>
+            <strong>{shipped ? `${shipped.quantity.toLocaleString('ko-KR')}개` : '-'}</strong>
           </div>
           {KPIS.map(({ label, tone, count }) => (
             <div key={label} className="kpi" data-tone={tone}>
@@ -161,6 +161,7 @@ function OutboundPage({ stage }) {
                 {value && <b>{summary.statusCounts[value] ?? 0}</b>}
               </button>
             ))}
+            <small className="ob-muted">전체 기간 주문 건수</small>
           </div>
         )}
 
