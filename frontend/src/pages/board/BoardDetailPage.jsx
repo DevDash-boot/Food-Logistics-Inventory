@@ -12,9 +12,6 @@ import {
 import { useAuth } from '../../auth/useAuth.js'
 import BoardTabs from './BoardTabs.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS, formatDateTime } from './labels.js'
-import DesignSwitcher from '../../components/DesignSwitcher.jsx'
-import { useDesign } from '../../components/useDesign.js'
-import { BOARD_DESIGNS } from './designs.js'
 import './board.css'
 
 // 공지사항(kind='notices')과 인수인계(kind='handovers')의 상세 화면
@@ -23,7 +20,6 @@ function BoardDetailPage({ kind }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const isNotice = kind === 'notices'
-  const [design, setDesign] = useDesign(`board-${kind}`, BOARD_DESIGNS)
   const isAdmin = (user.roleCodes ?? []).includes('ORG_ADMIN')
   const [post, setPost] = useState(null)
   const [comment, setComment] = useState('')
@@ -88,7 +84,7 @@ function BoardDetailPage({ kind }) {
     })
 
   return (
-    <div className="bd" data-design={design}>
+    <div className="bd">
       <div className="bd-top">
         <Link to={`/board/${kind}`} className="bd-btn">
           목록으로
@@ -186,7 +182,6 @@ function BoardDetailPage({ kind }) {
         </article>
       )}
       </div>
-      <DesignSwitcher options={BOARD_DESIGNS} value={design} onChange={setDesign} />
     </div>
   )
 }

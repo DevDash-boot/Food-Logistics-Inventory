@@ -1,14 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { fetchOrders, fetchSummary } from '../../api/outbound.js'
-import DesignSwitcher from '../../components/DesignSwitcher.jsx'
-import { useDesign } from '../../components/useDesign.js'
-import OutboundViews from './OutboundViews.jsx'
+import OutboundTable from './OutboundTable.jsx'
 import PickingTaskBoard from './PickingTaskBoard.jsx'
-import { OUTBOUND_DESIGNS } from './designs.js'
 import { STATUS_LABELS } from './status.js'
 import './outbound.css'
-import './outbound-views.css'
 
 // 메뉴 5개는 같은 목록 화면이고, 보여 주는 상태만 다르다.
 const STAGES = {
@@ -41,7 +37,6 @@ const STAGES = {
 
 function OutboundPage({ stage }) {
   const { title, guide, statuses } = STAGES[stage]
-  const [design, setDesign] = useDesign('outbound', OUTBOUND_DESIGNS)
   const [status, setStatus] = useState(statuses[0])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -84,7 +79,7 @@ function OutboundPage({ stage }) {
   const selectStatus = change(setStatus)
 
   return (
-    <div className="ol" data-design={design}>
+    <div className="ol">
       <div className="ob-head">
         <div>
           <h1>{title}</h1>
@@ -155,7 +150,7 @@ function OutboundPage({ stage }) {
       ) : result.content.length === 0 ? (
         <p className="ob-empty">조건에 맞는 출고 요청이 없습니다.</p>
       ) : (
-        <OutboundViews design={design} orders={result.content} statuses={statuses} />
+        <OutboundTable orders={result.content} />
       )}
 
       {result && result.totalPages > 1 && (
@@ -176,7 +171,6 @@ function OutboundPage({ stage }) {
           </button>
         </div>
       )}
-      <DesignSwitcher options={OUTBOUND_DESIGNS} value={design} onChange={setDesign} />
     </div>
   )
 }

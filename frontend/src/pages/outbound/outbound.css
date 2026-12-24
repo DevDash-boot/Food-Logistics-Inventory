@@ -1,4 +1,16 @@
 /* 출고 화면 스타일. 색·간격은 index.css의 변수만 쓴다. */
+.ol {
+  margin: calc(var(--space-4) * -1);
+  padding: var(--space-4);
+  min-height: 70vh;
+  color: var(--color-text);
+}
+
+.ol a:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .ob-head {
   display: flex;
   flex-wrap: wrap;

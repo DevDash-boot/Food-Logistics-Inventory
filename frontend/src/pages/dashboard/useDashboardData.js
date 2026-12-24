@@ -3,7 +3,7 @@ import { fetchHandovers, fetchPinnedNotices } from '../../api/board.js'
 import { fetchSummary } from '../../api/outbound.js'
 import { FLOW } from './flow.js'
 
-// 모든 대시보드 시안이 같은 데이터를 쓴다. 한 영역이 실패해도 나머지는 보여 준다.
+// 한 영역이 실패해도 나머지는 보여 준다.
 export function useDashboardData() {
   const [summary, setSummary] = useState(null)
   const [pinned, setPinned] = useState([])
@@ -29,8 +29,7 @@ export function useDashboardData() {
 
   const counts = summary?.statusCounts ?? {}
   const sum = (...codes) => codes.reduce((total, code) => total + (counts[code] ?? 0), 0)
-  const max = Math.max(1, ...FLOW.map(([code]) => counts[code] ?? 0))
   const total = FLOW.reduce((acc, [code]) => acc + (counts[code] ?? 0), 0)
 
-  return { summary, pinned, open, failed, counts, sum, max, total }
+  return { summary, pinned, open, failed, counts, sum, total }
 }
