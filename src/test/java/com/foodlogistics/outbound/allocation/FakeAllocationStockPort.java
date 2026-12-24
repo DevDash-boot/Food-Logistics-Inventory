@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /*
- * 테스트 전용 가짜 재고 구현. B의 재고 API를 쓰는 실제 어댑터(작업 3/4)가 붙기 전까지 쓴다. (@Component 금지)
+ * 테스트 전용 가짜 재고 구현. 실제 어댑터(InventoryAllocationStockAdapter)의 DB 의존 없이 서비스 로직만 확인할 때 쓴다. (@Component 금지)
  * 수량을 메모리에서 관리하고, 실제 구현이 지켜야 할 계약을 흉내 낸다.
  *
  * - 후보 조회·할당·해제는 호출한 쪽의 트랜잭션 안에서만 할 수 있다.
@@ -25,7 +25,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * - 실패 주입: failOnAllocateCall(n)이면 n번째 allocate 호출에서 예외를 던진다. (중간 오류 원복 테스트용)
  *
  * 한계: 실제 DB의 잠금·격리 수준·격리(quarantine) LOT 제외·거래 이력은 확인하지 못한다.
- *       이 부분은 실제 어댑터가 붙은 뒤 통합 테스트(가능하면 Testcontainers MySQL)로 확인한다.
+ *       재고 수량과 거래 이력은 실제 어댑터를 쓰는 StockConsistencyFlowTest가 확인한다.
  */
 public class FakeAllocationStockPort implements AllocationStockPort {
 
@@ -64,6 +64,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     private final ReentrantLock stockLock = new ReentrantLock();
     private int allocateCalls;
     private int failAtCall = -1;
+    private int locationCodeCalls;
     private Map<Long, int[]> snapshot = Map.of();
 
     // ---------- 테스트에서 쓰는 준비·확인 메서드 ----------
@@ -74,6 +75,12 @@ public class FakeAllocationStockPort implements AllocationStockPort {
         locationCodes.clear();
         allocateCalls = 0;
         failAtCall = -1;
+        locationCodeCalls = 0;
+    }
+
+    // 위치 코드 조회 횟수
+    public int locationCodeCalls() {
+        return locationCodeCalls;
     }
 
     public void addLot(long balanceId, long lotId, long productId, LocalDate expirationDate, int available) {
@@ -104,10 +111,21 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     @Override
     public StockCandidates getCandidatesForUpdate(Long organizationId, Long productId) {
         lockUntilTransactionEnd();
+        return candidatesOf(productId);
+    }
+
+    // 잠그지 않고 조회한다. 트랜잭션 없이도 부를 수 있다.
+    @Override
+    public StockCandidates getCandidates(Long organizationId, Long productId) {
+        return candidatesOf(productId);
+    }
+
+    private StockCandidates candidatesOf(Long productId) {
         List<FefoAllocator.Candidate> candidates = new ArrayList<>();
         for (Balance b : balances.values()) {
             if (b.productId.equals(productId)) {
-                candidates.add(new FefoAllocator.Candidate(b.balanceId, b.lotId, b.expirationDate, b.available));
+                candidates.add(new FefoAllocator.Candidate(b.balanceId, b.lotId, b.expirationDate, b.available,
+                        locationCodes.get(b.balanceId)));
             }
         }
         int minDays = minShippableDaysByProduct.getOrDefault(productId, DEFAULT_MIN_SHIPPABLE_DAYS);
@@ -115,7 +133,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     }
 
     @Override
-    public void allocate(Long organizationId, Long userId, Long inventoryBalanceId, int quantity) {
+    public void allocate(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
         lockUntilTransactionEnd();
         allocateCalls++;
         if (allocateCalls == failAtCall) {
@@ -130,7 +148,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     }
 
     @Override
-    public void release(Long organizationId, Long userId, Long inventoryBalanceId, int quantity) {
+    public void release(Long organizationId, Long userId, Long outboundOrderId, Long inventoryBalanceId, int quantity) {
         lockUntilTransactionEnd();
         Balance b = find(inventoryBalanceId);
         if (b.allocated < quantity) {
@@ -142,11 +160,34 @@ public class FakeAllocationStockPort implements AllocationStockPort {
 
     @Override
     public Map<Long, String> getLocationCodes(Long organizationId, Collection<Long> inventoryBalanceIds) {
+        locationCodeCalls++;
         Map<Long, String> result = new HashMap<>();
         for (Long balanceId : inventoryBalanceIds) {
             String code = locationCodes.get(balanceId);
             if (code != null) {
                 result.put(balanceId, code);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Map<Long, LocalDate> getLotExpirations(Long organizationId, Collection<Long> inventoryLotIds) {
+        Map<Long, LocalDate> result = new HashMap<>();
+        for (Balance b : balances.values()) {
+            if (inventoryLotIds.contains(b.lotId)) {
+                result.put(b.lotId, b.expirationDate);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Map<Long, String> getLotNumbers(Long organizationId, Collection<Long> inventoryLotIds) {
+        Map<Long, String> result = new HashMap<>();
+        for (Balance b : balances.values()) {
+            if (inventoryLotIds.contains(b.lotId)) {
+                result.put(b.lotId, "LOT-" + b.lotId);
             }
         }
         return result;

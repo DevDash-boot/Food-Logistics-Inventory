@@ -106,7 +106,7 @@ jobs:
           java-version: '21'
       - name: Gradle 준비
         uses: gradle/actions/setup-gradle@v5
-      - name: MySQL 마이그레이션 검증
+      - name: MySQL 마이그레이션·동시성 검증
         env:
           SPRING_DATASOURCE_URL: jdbc:mysql://localhost:3306/food_logistics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
           SPRING_DATASOURCE_USERNAME: food_user
@@ -153,9 +153,15 @@ jobs:
           path: frontend/dist
 
   # A-3) main push 또는 main에서 수동 실행일 때: React 화면을 GitHub Pages에 배포
+  #   화면이 옛 API를 부르지 않게 검사가 모두 통과하고 서버 배포가 실패하지 않았을 때만 올린다
+  #   DEPLOY_ENABLED가 꺼져 서버 배포를 건너뛴 날에는 화면만 올라간다
   pages:
-    needs: frontend
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, migration-mysql, frontend, deploy]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.test.result == 'success' && needs.migration-mysql.result == 'success'
+      && needs.frontend.result == 'success'
+      && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -181,7 +187,7 @@ jobs:
   #   확인 시점: 12/23 배포 검증에서 일부러 실패하는 이미지를 올려 롤백이 되는지 한 번 확인한다 (EC2 켜진 시간에만)
   #   주의: 서버는 09:00~18:00에만 켠다, 중지(Stop)만 쓰고 종료(Terminate)는 하지 않는다
   deploy:
-    needs: [test, migration-mysql]  # 테스트와 MySQL 마이그레이션 검증이 통과해야 실행
+    needs: [test, migration-mysql, frontend]  # 테스트, MySQL 마이그레이션 검증, 프론트 검사가 모두 통과해야 실행
     # 저장소 변수 DEPLOY_ENABLED=true일 때만 배포 (EC2를 꺼 둘 때는 없거나 false)
     if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest  # 어디서 : Github가 빌려주는 리눅스 컴퓨터
@@ -221,7 +227,7 @@ jobs:
           cache-to: type=gha,mode=max  # max: builder 단계(의존성) 레이어까지 저장
       # 6) EC2에 SSH로 들어가 태그를 바꾸고 다시 띄우기
       - name: EC2에 배포
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.EC2_HOST }}  # EC2 퍼블릭 IP (탄력적 IP가 없으면 재시작마다 바뀜)
           username: ubuntu

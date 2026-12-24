@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -37,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @Import(AllocationTestConfig.class)
 @Transactional
+@DisableForeignKeys
 class AllocationServiceTest {
 
     // 판정 기준일 = 출고 요청일. 요청일 검증은 Service(등록)에만 있어서 엔터티를 직접 만들면 고정 날짜를 써도 된다.
@@ -433,6 +435,187 @@ class AllocationServiceTest {
         assertThat(list).extracting(AllocationRes.AllocationDto::inventoryLotId).containsExactlyInAnyOrder(1L, 2L);
     }
 
+    // ---------- 할당 근거 표시 ----------
+
+    @Test
+    void 할당_응답에는_유통기한_순번_잔여_일수가_채워진다() {
+        lot(2, product.getId(), 60, 20);   // 일부러 유통기한이 늦은 LOT를 먼저 등록
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::inventoryLotId).containsExactly(1L, 2L);
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::fefoRank).containsExactly(1, 2);
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::remainingDays).containsExactly(30L, 60L);
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::expirationDate)
+                .containsExactly(BASE.plusDays(30), BASE.plusDays(60));
+    }
+
+    @Test
+    void 기준_미달_LOT를_건너뛰어도_순번은_할당된_LOT끼리_1부터_매긴다() {
+        lot(1, product.getId(), 0, 50);    // 정책값 1일에 못 미쳐 제외
+        lot(2, product.getId(), 5, 10);
+        lot(3, product.getId(), 9, 10);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::inventoryLotId).containsExactly(2L, 3L);
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::fefoRank).containsExactly(1, 2);
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::remainingDays).containsExactly(5L, 9L);
+    }
+
+    @Test
+    void 순번은_출고_라인별로_따로_매긴다() {
+        lot(1, product.getId(), 30, 10);
+        lot(2, otherProduct.getId(), 40, 10);
+        OutboundOrder order = newOrder(new Line(product.getId(), 10), new Line(otherProduct.getId(), 10));
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::fefoRank).containsExactly(1, 1);
+    }
+
+    @Test
+    void 조회와_해제_응답에도_근거가_채워진다() {
+        lot(1, product.getId(), 30, 50);
+        lot(2, product.getId(), 60, 20);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
+        allocate(order);
+
+        List<AllocationRes.AllocationDto> list = allocationService.getAllocations(org.getId(), order.getId());
+        AllocationRes.ResultDto released = allocationService.release(org.getId(), userId, order.getId());
+
+        assertThat(list).extracting(AllocationRes.AllocationDto::fefoRank).containsExactlyInAnyOrder(1, 2);
+        assertThat(list).extracting(AllocationRes.AllocationDto::remainingDays).containsExactlyInAnyOrder(30L, 60L);
+        assertThat(released.allocations()).extracting(AllocationRes.AllocationDto::fefoRank)
+                .containsExactlyInAnyOrder(1, 2);
+        assertThat(released.allocations()).extracting(AllocationRes.AllocationDto::status)
+                .containsOnly(AllocationStatus.RELEASED);
+    }
+
+    @Test
+    void 멱등_재호출의_응답에도_근거가_채워진다() {
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
+        allocate(order);
+
+        AllocationRes.ResultDto again = allocate(order);
+
+        assertThat(again.allocations()).extracting(AllocationRes.AllocationDto::fefoRank).containsExactly(1);
+        assertThat(again.allocations()).extracting(AllocationRes.AllocationDto::remainingDays).containsExactly(30L);
+    }
+
+    // ---------- 할당 미리 보기 ----------
+
+    @Test
+    void 미리_보기는_어느_LOT에서_몇_개가_잡힐지_근거와_함께_보여_준다() {
+        lot(2, product.getId(), 60, 20);
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
+
+        AllocationRes.PreviewDto preview = allocationService.preview(org.getId(), order.getId());
+
+        assertThat(preview.fullyAllocatable()).isTrue();
+        assertThat(preview.calculatedAt()).isNotNull();
+        assertThat(preview.lines()).hasSize(1);
+        AllocationRes.PreviewLineDto line = preview.lines().getFirst();
+        assertThat(line.requestedQuantity()).isEqualTo(70);
+        assertThat(line.allocatableQuantity()).isEqualTo(70);
+        assertThat(line.shortage()).isZero();
+        assertThat(line.picks()).extracting(AllocationRes.PreviewPickDto::inventoryLotId).containsExactly(1L, 2L);
+        assertThat(line.picks()).extracting(AllocationRes.PreviewPickDto::quantity).containsExactly(50, 20);
+        assertThat(line.picks()).extracting(AllocationRes.PreviewPickDto::fefoRank).containsExactly(1, 2);
+        assertThat(line.picks()).extracting(AllocationRes.PreviewPickDto::remainingDays).containsExactly(30L, 60L);
+    }
+
+    @Test
+    void 미리_보기는_재고도_할당도_출고_요청_상태도_바꾸지_않는다() {
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
+        OutboundStatus before = order.getStatus();
+
+        allocationService.preview(org.getId(), order.getId());
+
+        assertThat(stock.balance(1).getAvailable()).isEqualTo(50);
+        assertThat(stock.balance(1).getAllocated()).isZero();
+        assertThat(allocationRepository.findByOutboundOrderIdAndOutboundOrderOrganizationId(order.getId(), org.getId()))
+                .isEmpty();
+        assertThat(outboundOrderRepository.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(before);
+    }
+
+    @Test
+    void 재고가_모자라면_할당_가능_수량까지만_보여_주고_부족분을_알려_준다() {
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 70));
+
+        AllocationRes.PreviewDto preview = allocationService.preview(org.getId(), order.getId());
+
+        assertThat(preview.fullyAllocatable()).isFalse();
+        AllocationRes.PreviewLineDto line = preview.lines().getFirst();
+        assertThat(line.allocatableQuantity()).isEqualTo(50);
+        assertThat(line.shortage()).isEqualTo(20);
+        assertThat(line.picks().stream().mapToInt(AllocationRes.PreviewPickDto::quantity).sum())
+                .isEqualTo(line.allocatableQuantity());
+    }
+
+    @Test
+    void 미리_보기와_실제_할당은_같은_LOT와_수량을_고른다() {
+        lot(1, product.getId(), 0, 50);    // 기준 미달로 제외
+        lot(2, product.getId(), 5, 30);
+        lot(3, product.getId(), 9, 30);
+        OutboundOrder order = newOrder(new Line(product.getId(), 40));
+
+        AllocationRes.PreviewDto preview = allocationService.preview(org.getId(), order.getId());
+        AllocationRes.ResultDto res = allocate(order);
+
+        List<AllocationRes.PreviewPickDto> picks = preview.lines().getFirst().picks();
+        assertThat(picks).extracting(AllocationRes.PreviewPickDto::inventoryBalanceId)
+                .containsExactlyElementsOf(res.allocations().stream().map(AllocationRes.AllocationDto::inventoryBalanceId).toList());
+        assertThat(picks).extracting(AllocationRes.PreviewPickDto::quantity)
+                .containsExactlyElementsOf(quantities(res));
+    }
+
+    @Test
+    void 여러_라인은_라인별로_미리_본다() {
+        lot(1, product.getId(), 30, 10);
+        lot(2, otherProduct.getId(), 40, 5);
+        OutboundOrder order = newOrder(new Line(product.getId(), 10), new Line(otherProduct.getId(), 8));
+
+        AllocationRes.PreviewDto preview = allocationService.preview(org.getId(), order.getId());
+
+        assertThat(preview.fullyAllocatable()).isFalse();
+        assertThat(preview.lines()).extracting(AllocationRes.PreviewLineDto::shortage).containsExactly(0, 3);
+    }
+
+    @Test
+    void 이미_할당된_요청은_미리_볼_수_없다() {
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
+        allocate(order);
+
+        assertApiError(() -> allocationService.preview(org.getId(), order.getId()), ErrorCode.INVALID_STATE);
+    }
+
+    @Test
+    void 취소된_요청은_미리_볼_수_없다() {
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
+        order.cancel();
+
+        assertApiError(() -> allocationService.preview(org.getId(), order.getId()), ErrorCode.INVALID_STATE);
+    }
+
+    @Test
+    void 없거나_다른_조직의_출고_요청은_미리_볼_수_없다() {
+        lot(1, product.getId(), 30, 50);
+        OutboundOrder order = newOrder(new Line(product.getId(), 20));
+
+        assertApiError(() -> allocationService.preview(org.getId(), Long.MAX_VALUE), ErrorCode.NOT_FOUND);
+        assertApiError(() -> allocationService.preview(otherOrg.getId(), order.getId()), ErrorCode.NOT_FOUND);
+    }
+
     // ---------- 감사 로그 ----------
 
     private List<String> auditActions() {
@@ -451,5 +634,19 @@ class AllocationServiceTest {
 
         allocationService.release(org.getId(), userId, order.getId());
         assertThat(auditActions()).containsExactlyInAnyOrder("OUTBOUND_ALLOCATED", "OUTBOUND_ALLOCATION_RELEASED");
+    }
+
+    @Test
+    void 요청일이_지난_주문에는_오늘_이미_만료된_LOT를_할당하지_않는다() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
+        stock.addLot(1, 1, product.getId(), today.minusDays(3), 10);   // 요청일엔 유효, 오늘은 만료
+        stock.addLot(2, 2, product.getId(), today.plusDays(30), 10);
+        OutboundOrder order = OutboundOrder.create(org, customer, today.minusDays(10).atTime(9, 0));
+        order.addLine(product, 5);
+        outboundOrderRepository.save(order);
+
+        AllocationRes.ResultDto res = allocate(order);
+
+        assertThat(res.allocations()).extracting(AllocationRes.AllocationDto::inventoryLotId).containsExactly(2L);
     }
 }

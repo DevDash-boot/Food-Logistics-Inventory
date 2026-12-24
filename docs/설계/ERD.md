@@ -33,6 +33,7 @@ erDiagram
   Organization ||--o{ Warehouse : owns
   Organization ||--o{ InboundOrder : owns
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o| OutboundSetting : configures
   Organization ||--o{ Customer : owns
   Customer ||--o{ OutboundOrder : receives
   Organization ||--o{ ReturnOrder : owns
@@ -81,6 +82,7 @@ erDiagram
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o| PickingTask : creates
+  PickingWave |o--o{ PickingTask : groups
   PickingTask ||--|{ PickingLine : includes
   Allocation ||--o{ PickingLine : fulfills
   OutboundOrder ||--o{ ShippingInspection : inspected
@@ -106,6 +108,8 @@ erDiagram
     bigint organization_id FK
     string login_id UK
     string password
+    int failed_login_count
+    timestamp login_locked_until
     string name
     string status
   }
@@ -192,7 +196,7 @@ erDiagram
     bigint id PK
     bigint user_id FK
     string token UK
-    datetime expires_at
+    timestamp expired_at
   }
   AuditLog {
     bigint id PK
@@ -379,6 +383,9 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string cancel_reason "nullable, 취소 사유 (#8)"
+    string cancel_memo "nullable, 취소 메모 500자 (#8)"
+    boolean same_day_target "당일 대상 여부 (#9)"
   }
   Customer {
     bigint id PK
@@ -408,7 +415,17 @@ erDiagram
     bigint id PK
     bigint outbound_order_id FK
     bigint assignee_id FK
+    bigint picking_wave_id FK "묶음이 없으면 NULL"
     string status
+  }
+  PickingWave {
+    bigint id PK
+    bigint organization_id FK
+    bigint assignee_id FK
+    string status
+    datetime created_at
+    datetime started_at
+    datetime completed_at
   }
   PickingLine {
     bigint id PK
@@ -417,11 +434,19 @@ erDiagram
     int quantity
     string short_reason
   }
+  OutboundSetting {
+    bigint id PK
+    bigint organization_id FK "unique"
+    time cutoff_time "당일 출고 마감 시각 (#9)"
+    datetime updated_at
+    bigint updated_by
+  }
   ShippingInspection {
     bigint id PK
     bigint outbound_order_id FK
     string result
     string reason
+    datetime inspected_at "nullable, 컬럼 추가 전 이력은 null"
   }
   ReturnOrder {
     bigint id PK
@@ -507,14 +532,14 @@ erDiagram
 | 계정·감사 | A·D | `account`, `common` | Organization, User, Role, UserRole, RefreshToken, AuditLog |
 | 입고 | A | `inbound` | InboundOrder, InboundLine, ReceivingInspection, PutawayTask, PutawayLine. 거래처는 `inventory.domain.supplier.Supplier` 참조 |
 | 재고·창고 | B | `inventory` | Product, Warehouse, StorageLocation, InventoryLot, InventoryBalance, InventoryTransaction, InventoryMovement, Stocktake, StocktakeLine, InventoryAdjustment |
-| 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingLine, ShippingInspection |
+| 출고 | C | `outbound` | OutboundOrder, OutboundLine, Allocation, PickingTask, PickingWave, PickingLine, ShippingInspection, OutboundSetting |
 | 반품·품질 | D | `returnquality` | ReturnOrder, ReturnLine, ReturnInspection, QualityHold, ReturnToSupplier, DisposalRecord, ReturnProcessingRequest |
 | 구독·결제 | D | `subscription` | SubscriptionPlan, Subscription, BillingKey, Payment, PaymentWebhookEvent |
 | 게시판 | C | `board` | BoardPost, BoardComment |
 
 ### 계정·감사 ERD
 
-사용자는 `user_tb.organization_id`로 한 조직에 소속되며 `user_role_tb`를 통해 여러 역할을 가질 수 있다. #66 1단계에서 `Organization`, `User`, `Role`, `UserRole`을 구현했다. 아래 그림의 `RefreshToken`은 #66 2단계 설계다.
+사용자는 `user_tb.organization_id`로 한 조직에 소속되며 `user_role_tb`를 통해 여러 역할을 가질 수 있다. 사용자 한 명은 로그인 세션별로 여러 `RefreshToken`을 가질 수 있다. 계정 영역은 2026-12-24에 확인했다.
 
 ```mermaid
 erDiagram
@@ -535,6 +560,8 @@ erDiagram
     bigint organization_id FK
     string login_id UK
     string password
+    int failed_login_count
+    timestamp login_locked_until
     string name
     string status
   }
@@ -551,7 +578,7 @@ erDiagram
     bigint id PK
     bigint user_id FK
     string token UK
-    datetime expires_at
+    timestamp expired_at
   }
   AuditLog {
     bigint id PK
@@ -567,8 +594,10 @@ erDiagram
 
 - `organization_tb`와 `user_tb`의 신규 행은 `ACTIVE`로 생성한다. 조직 가입 시 조직, 최초 관리자 계정, 관리자 계정과 `ORG_ADMIN`을 연결하는 `user_role_tb` 행을 한 트랜잭션에서 생성한다.
 - `user_tb.organization_id`는 필수 외래 키다. `login_id`는 최대 255자이고 전체 조직에서 유일하다. #66 1단계에서 조직 관리자가 직원을 생성하면 관리자 JWT의 조직 ID를 `organization_id`에 적용한다.
+- [로그인 제한 마이그레이션](../../src/main/resources/db/migration/V20261224_2__add_user_login_limits.sql)은 `user_tb`에 연속 실패 횟수 `failed_login_count`(필수, 기본 0)와 잠금 만료 시각 `login_locked_until`(`timestamp(6)`, 기본 NULL)을 추가한다. 로그인 시 사용자 행을 잠가 실패 횟수를 갱신한다. 5회 연속 실패하면 15분간 로그인을 제한하며 계정의 활성 상태는 변경하지 않는다.
 - `role_tb.role_code`는 유일한 문자열 코드이며 애플리케이션 시작 시 정의된 역할 코드를 초기화한다. `user_role_tb`는 `user_id`와 `role_id`를 필수 외래 키로 두고 두 컬럼의 조합을 유일하게 유지한다.
-- 1단계 access 토큰은 JWT로 발급하며 계정 테이블에 저장하지 않는다. 2단계에서 추가할 `refresh_token_tb`는 유일한 UUID 토큰과 만료 시각을 저장한다. 재발급 시 토큰을 교체하고 로그아웃·비밀번호 변경·계정 비활성화 시 폐기할 예정이다. [API 명세](API-명세.md#사용자권한)
+- access 토큰은 JWT로 발급하고 DB에 저장하지 않는다. [계정 마이그레이션](../../src/main/resources/db/migration/V20261224_1__add_refresh_token.sql)은 `refresh_token_tb`에 자동 증가 PK `id`, 필수 FK `user_id` → `user_tb.id`, 유일한 UUID `token`(`varchar(36)`, 대소문자 구분), 만료 시각 `expired_at`(`timestamp(6)`)을 둔다. 모든 컬럼은 필수이며 사용자별 폐기를 위해 `user_id`에 인덱스를 둔다.
+- 로그인·재발급·비활성화는 같은 사용자 행을 먼저 잠근다. 재발급은 토큰 행을 잠가 유효성을 다시 확인하고 기존 만료 시각을 유지한 채 토큰을 교체한다. 로그아웃은 해당 토큰만, 계정 비활성화는 해당 사용자의 모든 토큰을 삭제한다. 상태·역할 변경은 조직 행을 잠근 후 마지막 활성 관리자를 보호한다. [API 명세](API-명세.md#사용자권한)
 
 ### 입고 ERD
 
@@ -749,6 +778,20 @@ erDiagram
 
 **적치 동시성 처리** — 완료 요청은 해당 조직의 주문과 그 주문의 작업들을 순서대로 잠근 뒤 진행 상태와 요청 직전 잔량을 확인한다. 작업 차감, 상세 저장, 위치 사용량 증가, 재고와 거래 기록, 마지막 작업의 주문 완료가 한 트랜잭션에서 처리된다. 재고 잔량 조회와 잠금은 `InventoryChangeService`가 담당한다. 동일한 요청이 다시 들어오면 완료 상태 또는 잔량 불일치로 차단한다.
 
+**출고 할당 시 재고 반영 (#6)**
+
+1. 후보 재고는 `inventory_balance_tb`에서 가용 수량이 양수인 행의 id를 먼저 읽고, 기본 키로 한 행씩 잠근 뒤 가용 수량을 다시 확인한다. 할당·해제·출고 확정은 모두 상품 id, 재고 id 오름차순으로 잠근다. 유통기한순 정렬은 잠금 순서와 별개로 `FefoAllocator`가 한다.
+2. 할당은 가용 수량을 줄이고 할당 수량을 같은 양만큼 늘린다. 해제는 반대다. 이때 `ALLOCATION`·`RELEASE` 이력의 `reference_type`은 `OUTBOUND_ORDER`, `reference_id`는 출고 요청 ID다. 수량 변경과 이력은 한 트랜잭션에서 반영하며, 이력이 없는 수량 변경은 없다.
+3. `allocated_quantity`는 `InventoryBalance`의 `allocate`·`releaseAllocation`·`decreaseAllocated`로만 바꾼다. 서비스가 필드를 직접 바꾸지 않는다.
+
+**출고 가능 수량 기준 (#6)**
+
+- 출고 가능 수량은 출고 요청일(`requested_date`의 날짜) 기준으로 유통기한까지 남은 일수가 상품의 `min_shippable_days` 이상인 LOT의 가용 수량 합이다. 리콜 중인 LOT는 제외한다.
+- `min_shippable_days`가 0이면 유통기한 당일 출고를 허용하고, 유통기한이 요청일보다 이르면(만료) 제외한다. 기본값은 1이며 상품별로 설정한다. 기준은 최소 잔여 일수만 쓰고 최소 잔여 비율은 적용하지 않는다.
+- 격리 수량과 할당 수량은 `available_quantity`와 별도 컬럼이므로 출고 가능 수량에 포함되지 않는다. 가용 수량을 격리로 옮기는 처리는 아직 코드에 없고, 생기면 같은 컬럼 이동 규칙을 따라야 한다.
+- 판정은 `FefoAllocator.isEligible`·`shippableQuantity` 한 곳에 있다. 출고 가능 수량 조회(`ShippableStockPort`)와 실제 할당이 같은 규칙을 쓰고, 재고 쪽 포트(`AllocationStockPort`)는 LOT·위치별 가용 수량과 `min_shippable_days`만 준다.
+- 기준에 못 미치는 LOT가 쌓이면 출고할 수 없는 재고가 늘어난다. 실물 처리는 #12(폐기)에서 하고, 출고 확정 때(#10)는 기준을 한 번 더 검사한다.
+
 ```mermaid
 erDiagram
   Organization ||--o{ Product : owns
@@ -889,11 +932,12 @@ erDiagram
 
 ### 출고 ERD
 
-`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이다. `PickingTask`·`PickingLine`·`ShippingInspection`은 #9에서 구현했다. 출고 확정(#10)은 새 엔터티 없이 `OutboundOrder.shipped_at`만 추가한다. LOT 리콜 보류(#8)는 `LotRecall`(`lot_recall_tb`)이 LOT를 참조하며, 해제해도 행을 지우지 않는다. `Allocation`의 `inventory_balance_id`·`inventory_lot_id`는 B의 재고 엔터티가 생기기 전까지 연관관계 없이 ID 값만 보관한다.
+`Allocation`이 출고 요청과 재고(LOT·위치 잔량)를 잇는다. 할당된 수량은 다른 출고에 중복 할당하지 않는다. `OutboundOrder`·`OutboundLine`·`Allocation`은 구현된 엔터티(`outbound_order_tb`, `outbound_line_tb`, `allocation_tb`)이다. `PickingTask`·`PickingLine`·`ShippingInspection`은 #9에서 구현했다. 출고 확정(#10)은 새 엔터티 없이 `OutboundOrder.shipped_at`만 추가한다. LOT 리콜 보류(#8)는 `LotRecall`(`lot_recall_tb`)이 LOT를 참조하며, 해제해도 행을 지우지 않는다. `Allocation`의 `inventory_balance_id`는 `inventory_balance_tb`, `inventory_lot_id`는 `inventory_lot_tb`를 가리키는 `@ManyToOne`(LAZY)이며 외래키가 있다(`fk_allocation_inventory_balance`, `fk_allocation_inventory_lot`).
 
 ```mermaid
 erDiagram
   Organization ||--o{ OutboundOrder : owns
+  Organization ||--o| OutboundSetting : configures
   Organization ||--o{ Customer : owns
   Customer ||--o{ OutboundOrder : receives
   OutboundOrder ||--|{ OutboundLine : includes
@@ -903,6 +947,7 @@ erDiagram
   InventoryLot ||--o{ Allocation : allocated
   InventoryBalance ||--o{ Allocation : reserved_from
   OutboundOrder ||--o| PickingTask : creates
+  PickingWave |o--o{ PickingTask : groups
   PickingTask ||--|{ PickingLine : includes
   Allocation ||--o{ PickingLine : fulfills
   OutboundOrder ||--o{ ShippingInspection : inspected
@@ -925,6 +970,9 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string cancel_reason "nullable, 취소 사유 (#8)"
+    string cancel_memo "nullable, 취소 메모 500자 (#8)"
+    boolean same_day_target "당일 대상 여부 (#9)"
   }
   Customer {
     bigint id PK
@@ -954,7 +1002,17 @@ erDiagram
     bigint id PK
     bigint outbound_order_id FK
     bigint assignee_id FK
+    bigint picking_wave_id FK "묶음이 없으면 NULL"
     string status
+  }
+  PickingWave {
+    bigint id PK
+    bigint organization_id FK
+    bigint assignee_id FK
+    string status
+    datetime created_at
+    datetime started_at
+    datetime completed_at
   }
   PickingLine {
     bigint id PK
@@ -962,6 +1020,13 @@ erDiagram
     bigint allocation_id FK
     int quantity
     string short_reason
+  }
+  OutboundSetting {
+    bigint id PK
+    bigint organization_id FK "unique"
+    time cutoff_time "당일 출고 마감 시각 (#9)"
+    datetime updated_at
+    bigint updated_by
   }
   ShippingInspection {
     bigint id PK
@@ -1232,10 +1297,11 @@ erDiagram
 | OutboundOrder, OutboundLine | 구현됨(상품은 `Product` 연관관계) | #8 |
 | Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
-| PickingTask, PickingLine, ShippingInspection | 구현됨 | #9 |
-| 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(재고 차감·거래 이력은 임시 구현, B 연동 전) | #10 |
+| PickingTask, PickingWave, PickingLine, ShippingInspection, OutboundSetting | 구현됨 | #9 |
+| 출고 확정(`OutboundOrder.shipped_at`) | 구현됨(실제 재고 차감과 `SHIPMENT`·`RELEASE` 거래 이력) | #10 |
+| 취소 사유(`OutboundOrder.cancel_reason`, `cancel_memo`) | 구현됨(`V20261224_4`). 사유 enum `CUSTOMER_REQUEST`·`DUPLICATE_ORDER`·`WRONG_ENTRY`·`OUT_OF_STOCK`·`OTHER`, 사유 없이 취소하면 둘 다 NULL | #8 |
 | BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함). 12/21 추가: `board_comment_tb.updated_at`, `board_post_tb.outbound_order_id`(출고 요청 번호, 외래키 없이 번호만 보관), `display_start_date`·`display_end_date`(공지 노출 기간) | #124 |
-| RefreshToken | 설계만 있음 | #66 2단계(저장·재발급·폐기) |
+| RefreshToken | 구현됨 | #66 2단계 저장·재발급·폐기 |
 | 입고 검수 추가 컬럼 | 입고·검수 구현 현황 참조 | #2 |
 | Product 유통기한 정책, InventoryLot | 구현됨(상품별 정책값 및 LOT 조회) | #5 |
 | PutawayTask, PutawayLine | 구현됨(확정 시 자동 생성, 시작·보류·재개, 부분·전량 적치, 목록·상세 조회) | #27 |
@@ -1255,7 +1321,8 @@ erDiagram
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
 - `Allocation`: `ALLOCATED`, `PICKED`, `SHIPPED`, `RELEASED`
-- `PickingTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`
+- `PickingTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`. `ON_HOLD`는 검수 불합격 보류이며 해제하면 `PENDING`이다
+- `PickingWave`: `PENDING`, `IN_PROGRESS`, `COMPLETED`. 작업 2건 이상을 묶고, 대기 중에 1건 이하로 남으면 묶음을 지운다
 - `ShippingInspection.result`: `PASSED`, `FAILED`(`reason` 필수)
 - 출고 확정은 최신 `ShippingInspection.result`가 `PASSED`일 때만 가능하다. `OutboundOrder`는 `INSPECTING` → `SHIPPED`, `Allocation`은 `PICKED` → `SHIPPED`가 되고 `OutboundOrder.shipped_at`에 확정 시각을 남긴다(확정 전에는 비어 있음). `Allocation.quantity`는 할당 수량 그대로 두며 실출고 수량은 `PickingLine.quantity`다.
 - 검수 중인 요청에 출고 기준 미달 LOT가 있어 할당을 해제하면 `OutboundOrder`는 `INSPECTING` → `REQUESTED`, `Allocation`은 `PICKED` → `RELEASED`가 되고 `PickingTask`·`PickingLine`은 삭제한다. 최신 검수가 `PASSED`면 `FAILED`(`출고 기준 미달로 할당 해제`) 이력을 추가해 이전 합격을 무효로 한다.

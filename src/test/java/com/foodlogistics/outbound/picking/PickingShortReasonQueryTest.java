@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -7,6 +8,7 @@ import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.outbound.allocation.Allocation;
+import com.foodlogistics.outbound.allocation.AllocationFixture;
 import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.allocation.AllocationTestConfig;
 import com.foodlogistics.outbound.customer.Customer;
@@ -30,7 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @Import(AllocationTestConfig.class)
 @Transactional
+@DisableForeignKeys
 class PickingShortReasonQueryTest {
+    @jakarta.persistence.PersistenceContext
+    jakarta.persistence.EntityManager em;
+
 
     private static final LocalDateTime DAY = LocalDateTime.of(2026, 12, 10, 10, 0);
 
@@ -138,7 +144,7 @@ class PickingShortReasonQueryTest {
         PickingTask task = PickingTask.create(order);
         for (LineSpec spec : lines) {
             Allocation allocation = allocationRepository.save(
-                    Allocation.create(order, order.getLines().get(0), 1L, 1L, spec.allocated()));
+                    AllocationFixture.create(em, order, order.getLines().get(0), spec.allocated()));
             task.addLine(allocation);
         }
         ReflectionTestUtils.setField(task, "status", status);

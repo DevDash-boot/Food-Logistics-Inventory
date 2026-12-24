@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -10,6 +11,7 @@ import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.outbound.allocation.Allocation;
+import com.foodlogistics.outbound.allocation.AllocationFixture;
 import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.allocation.AllocationTestConfig;
 import com.foodlogistics.outbound.customer.Customer;
@@ -44,7 +46,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(AllocationTestConfig.class)
 @Transactional
+@DisableForeignKeys
 class PickingDelayApiTest {
+    @jakarta.persistence.PersistenceContext
+    jakarta.persistence.EntityManager em;
+
 
     private static final String STALLED = "/api/picking-tasks/stalled";
     private static final String SLOW = "/api/picking-tasks/slow";
@@ -161,7 +167,7 @@ class PickingDelayApiTest {
         order.addLine(product, 100);
         outboundOrderRepository.save(order);
         PickingTask task = PickingTask.create(order);
-        task.addLine(allocationRepository.save(Allocation.create(order, order.getLines().get(0), 1L, 1L, 10)));
+        task.addLine(allocationRepository.save(AllocationFixture.create(em, order, order.getLines().get(0), 10)));
         ReflectionTestUtils.setField(task, "status", status);
         ReflectionTestUtils.setField(task, "assignee", assignee);
         ReflectionTestUtils.setField(task, "startedAt", startedAt);

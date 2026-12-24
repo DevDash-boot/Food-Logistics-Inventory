@@ -48,7 +48,7 @@ class OutboundOrderSummaryApiTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 17, 15, 0);
     private static final LocalDateTime TODAY = NOW.toLocalDate().atStartOfDay();
 
-    @MockitoBean(name = "outboundClock")
+    @MockitoBean(name = "businessClock")
     Clock outboundClock;
 
     @Autowired
@@ -219,6 +219,48 @@ class OutboundOrderSummaryApiTest {
         scheduled.keySet().forEach(status -> order(status, TODAY.plusHours(10)));
 
         summary().andExpect(jsonPath("$.data.todayScheduled").value(5));
+    }
+
+    // ---------- 납기 초과 ----------
+
+    @Test
+    void 납기_초과는_오늘_0시_이전의_진행_중_요청만_센다() throws Exception {
+        order(OutboundStatus.REQUESTED, TODAY.minusSeconds(1));
+        order(OutboundStatus.PICKING, TODAY.minusDays(5));
+        // 오늘 0시부터는 초과가 아니다
+        order(OutboundStatus.REQUESTED, TODAY);
+        order(OutboundStatus.REQUESTED, TODAY.plusDays(1));
+        // 출고 완료와 취소는 지난 요청이어도 세지 않는다
+        order(OutboundStatus.SHIPPED, TODAY.minusDays(1));
+        order(OutboundStatus.CANCELLED, TODAY.minusDays(1));
+
+        summary().andExpect(jsonPath("$.data.overdue").value(2));
+    }
+
+    @Test
+    void 납기_초과_건수는_목록의_OVERDUE_조건과_같다() throws Exception {
+        order(OutboundStatus.WAITING_STOCK, TODAY.minusDays(2));
+        order(OutboundStatus.REQUESTED, TODAY.minusDays(1));
+        order(OutboundStatus.SHIPPED, TODAY.minusDays(1));
+
+        summary().andExpect(jsonPath("$.data.overdue").value(2));
+        mockMvc.perform(get("/api/outbound-orders").param("dueFilter", "OVERDUE"))
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+    }
+
+    @Test
+    void 요청이_없으면_납기_초과도_0이다() throws Exception {
+        summary().andExpect(jsonPath("$.data.overdue").value(0));
+    }
+
+    @Test
+    void 다른_조직의_납기_초과_요청은_세지_않는다() throws Exception {
+        Organization other = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
+        Customer otherCustomer = customerRepository.save(Customer.create(other, "C001", "다른 출고처", null));
+        order(other, otherCustomer, OutboundStatus.REQUESTED, OutboundPriority.NORMAL, TODAY.minusDays(1));
+        order(OutboundStatus.REQUESTED, TODAY.minusDays(1));
+
+        summary().andExpect(jsonPath("$.data.overdue").value(1));
     }
 
     // ---------- 권한·조직 ----------

@@ -1,10 +1,15 @@
 package com.foodlogistics.outbound.lotRecall;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.RoleCode;
+import com.foodlogistics.account.user.RoleRepository;
+import com.foodlogistics.account.user.UserRole;
+import com.foodlogistics.account.user.UserRoleRepository;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.audit.AuditLog;
 import com.foodlogistics.common.audit.AuditLogRepository;
@@ -25,6 +30,7 @@ import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 import com.foodlogistics.outbound.picking.PickingLine;
 import com.foodlogistics.outbound.picking.PickingRepository;
+import com.foodlogistics.outbound.picking.PickingStatus;
 import com.foodlogistics.outbound.picking.PickingTask;
 import com.foodlogistics.outbound.shipment.FakeShipmentStockPort;
 import com.foodlogistics.outbound.shipment.ShipmentTestConfig;
@@ -54,6 +60,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -63,6 +70,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
+@DisableForeignKeys
 class LotRecallApiTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";
@@ -87,6 +95,10 @@ class LotRecallApiTest {
     AllocationRepository allocationRepository;
     @Autowired
     UserRepository userRepository;
+    @Autowired
+    RoleRepository roleRepository;
+    @Autowired
+    UserRoleRepository userRoleRepository;
     @Autowired
     ProductRepository productRepository;
     @Autowired
@@ -267,6 +279,63 @@ class LotRecallApiTest {
     }
 
     @Test
+    void 해제로_피킹_작업이_삭제돼도_피킹_이력은_남는다() throws Exception {
+        stock(1, lotA, 30, 10);
+        Long orderId = newOrder();
+        allocate(orderId);
+        PickingTask task = pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
+        Long lineId = new ArrayList<>(task.getLines()).getFirst().getId();
+        String picked = "{\"lines\":[{\"pickingLineId\":" + lineId + ",\"quantity\":10}]}";
+        User otherWorker = userRepository.save(User.builder()
+                .loginId("lot-recall-other-" + organization.getId())
+                .encodedPassword("test-hash")
+                .name("다른 작업자")
+                .organization(organization)
+                .build());
+        userRoleRepository.save(new UserRole(otherWorker, roleRepository.findByRoleCode(RoleCode.OUTBOUND_STAFF)));
+        Long otherWorkerId = otherWorker.getId();
+        // 담당자를 넘긴 뒤에도 완료할 수 있는 조직 관리자
+        userRoleRepository.save(new UserRole(userRepository.findById(userId).orElseThrow(),
+                roleRepository.findByRoleCode(RoleCode.ORG_ADMIN)));
+
+        // 피킹 로그 네 종류를 모두 남긴 뒤 리콜로 해제
+        mockMvc.perform(post(TASK + "/start", task.getId())).andExpect(status().isOk());
+        mockMvc.perform(patch(TASK + "/assignee", task.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assigneeId\":" + otherWorkerId + "}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(TASK + "/complete", task.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(picked))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(ORDER + "/inspection", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"FAILED\",\"reason\":\"수량 불일치\",\"hold\":true}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post(TASK + "/resume", task.getId())).andExpect(status().isOk());
+        mockMvc.perform(post(TASK + "/start", task.getId())).andExpect(status().isOk());
+        mockMvc.perform(post(TASK + "/complete", task.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(picked))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(ORDER + "/inspection", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"PASSED\"}"))
+                .andExpect(status().isCreated());
+        recall(lotA);
+        mockMvc.perform(post(ORDER + "/release", orderId)).andExpect(status().isOk());
+
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+        mockMvc.perform(get(ORDER + "/history", orderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].action").value(org.hamcrest.Matchers.hasItems(
+                        "PICKING_STARTED", "PICKING_REASSIGNED", "PICKING_COMPLETED", "PICKING_RESUMED")))
+                .andExpect(jsonPath("$.data[?(@.action =~ /PICKING_.*/)].summary").value(
+                        org.hamcrest.Matchers.everyItem(
+                                org.hamcrest.Matchers.startsWith("작업 " + task.getId() + " "))));
+    }
+
+    @Test
     void 리콜이_없는_검수_중_요청은_해제할_수_없다() throws Exception {
         stock(1, lotA, 30, 10);
         Long orderId = newOrder();
@@ -308,6 +377,123 @@ class LotRecallApiTest {
         release(recallId).andExpect(status().isOk());
 
         confirm(orderId).andExpect(status().isOk());
+    }
+
+    // ---------- 피킹 차단 ----------
+
+    @Test
+    void 리콜_LOT가_할당된_작업은_피킹을_시작할_수_없다() throws Exception {
+        stock(1, lotA, 30, 10);
+        Long orderId = newOrder();
+        allocate(orderId);
+        PickingTask task = pickingTask(orderId);
+        recall(lotA);
+
+        mockMvc.perform(post(TASK + "/start", task.getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message").value("리콜된 LOT가 있습니다. 할당을 해제하고 다시 할당해 주세요."));
+
+        assertThat(task.getStatus()).isEqualTo(PickingStatus.PENDING);
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.ALLOCATED);
+    }
+
+    @Test
+    void 피킹_중_리콜된_LOT를_담으면_완료할_수_없다() throws Exception {
+        stock(1, lotA, 30, 10);
+        Long orderId = newOrder();
+        PickingTask task = startedTask(orderId);
+        recall(lotA);
+
+        complete(task, 10)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message").value("리콜된 LOT는 담지 말고 수량 0과 사유를 입력해 주세요."));
+
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.PICKING);
+    }
+
+    @Test
+    void 피킹_중_리콜된_LOT를_0개로_입력하면_완료된다() throws Exception {
+        stock(1, lotA, 30, 6);
+        stock(2, lotB, 60, 4);
+        Long orderId = newOrder();
+        PickingTask task = startedTask(orderId);
+        recall(lotB);
+
+        complete(task, 6, 0).andExpect(status().isOk());
+
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.INSPECTING);
+    }
+
+    @Test
+    void 검수_불합격_뒤_리콜되면_할당을_해제하고_다른_LOT로_다시_할당한다() throws Exception {
+        Long orderId = failedOrder(false);
+        stock(2, lotB, 60, 10);
+        recall(lotA);
+
+        mockMvc.perform(post(TASK + "/start", pickingTask(orderId).getId())).andExpect(status().isConflict());
+        releaseAllocation(orderId).andExpect(status().isOk());
+
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.REQUESTED);
+        allocate(orderId);
+        assertThat(allocatedLots(orderId)).containsExactly(lotB);
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.ALLOCATED);
+    }
+
+    @Test
+    void 불합격_보류_중에_리콜돼도_할당을_해제할_수_있다() throws Exception {
+        Long orderId = failedOrder(true);
+        assertThat(pickingTask(orderId).getStatus()).isEqualTo(PickingStatus.ON_HOLD);
+        recall(lotA);
+
+        releaseAllocation(orderId).andExpect(status().isOk());
+
+        assertThat(allocatedLots(orderId)).isEmpty();
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+    }
+
+    @Test
+    void 재피킹_대기_중이어도_리콜이_아니면_할당을_해제할_수_없다() throws Exception {
+        Long orderId = failedOrder(false);
+
+        releaseAllocation(orderId).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATE"));
+
+        assertThat(allocatedLots(orderId)).containsExactly(lotA);
+    }
+
+    @Test
+    void 재피킹을_시작한_뒤에는_리콜돼도_할당을_해제할_수_없다() throws Exception {
+        Long orderId = failedOrder(false);
+        mockMvc.perform(post(TASK + "/start", pickingTask(orderId).getId())).andExpect(status().isOk());
+        recall(lotA);
+
+        releaseAllocation(orderId).andExpect(status().isConflict());
+
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.PICKING);
+    }
+
+    @Test
+    void 묶음_시작은_리콜된_작업과_LOT를_알려주고_모두_대기로_둔다() throws Exception {
+        stock(1, lotA, 30, 10);
+        stock(2, lotB, 60, 10);
+        Long recalledOrder = newOrder();
+        Long normalOrder = newOrder();
+        allocate(recalledOrder);
+        allocate(normalOrder);
+        Long recalledTask = pickingTask(recalledOrder).getId();
+        Long normalTask = pickingTask(normalOrder).getId();
+        mockMvc.perform(post("/api/picking-waves").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"taskIds\":[" + recalledTask + "," + normalTask + "]}")).andExpect(status().isCreated());
+        recall(lotA);
+
+        mockMvc.perform(post("/api/picking-waves/{id}/start", pickingTask(normalOrder).getWave().getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("리콜된 LOT가 있습니다: 작업 " + recalledTask + "(LOT LOT-" + lotA
+                        + "). 묶음에서 빼고 할당을 해제한 뒤 다시 할당해 주세요."));
+
+        assertThat(pickingTask(recalledOrder).getStatus()).isEqualTo(PickingStatus.PENDING);
+        assertThat(pickingTask(normalOrder).getStatus()).isEqualTo(PickingStatus.PENDING);
     }
 
     // ---------- 권한·조직·감사 ----------
@@ -415,22 +601,52 @@ class LotRecallApiTest {
 
     // 할당 → 피킹(라인 순서대로 quantities만큼) → 검수 합격
     private void inspectedOrder(Long orderId, int... quantities) throws Exception {
+        PickingTask task = startedTask(orderId);
+        complete(task, quantities).andExpect(status().isOk());
+        mockMvc.perform(post(ORDER + "/inspection", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"PASSED\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    // LOT-A 10개를 피킹한 뒤 검수 불합격
+    private Long failedOrder(boolean hold) throws Exception {
+        stock(1, lotA, 30, 10);
+        Long orderId = newOrder();
+        complete(startedTask(orderId), 10).andExpect(status().isOk());
+        mockMvc.perform(post(ORDER + "/inspection", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"FAILED\",\"reason\":\"포장 파손\",\"hold\":" + hold + "}"))
+                .andExpect(status().isCreated());
+        return orderId;
+    }
+
+    private ResultActions releaseAllocation(Long orderId) throws Exception {
+        return mockMvc.perform(post(ORDER + "/release", orderId));
+    }
+
+    private PickingTask pickingTask(Long orderId) {
+        return pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
+    }
+
+    // 할당 → 피킹 시작
+    private PickingTask startedTask(Long orderId) throws Exception {
         allocate(orderId);
-        PickingTask task = pickingRepository.findByOutboundOrderId(orderId).orElseThrow();
+        PickingTask task = pickingTask(orderId);
         mockMvc.perform(post(TASK + "/start", task.getId())).andExpect(status().isOk());
+        return task;
+    }
+
+    // 라인 순서대로 quantities만큼 완료 요청
+    private ResultActions complete(PickingTask task, int... quantities) throws Exception {
         List<PickingLine> lines = new ArrayList<>(task.getLines());
         String body = IntStream.range(0, quantities.length)
                 .mapToObj(i -> "{\"pickingLineId\":" + lines.get(i).getId() + ",\"quantity\":" + quantities[i]
                         + ",\"shortReason\":\"위치에 없음\"}")
                 .collect(Collectors.joining(",", "{\"lines\":[", "]}"));
-        mockMvc.perform(post(TASK + "/complete", task.getId())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk());
-        mockMvc.perform(post(ORDER + "/inspection", orderId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"result\":\"PASSED\"}"))
-                .andExpect(status().isCreated());
+        return mockMvc.perform(post(TASK + "/complete", task.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     private ResultActions confirm(Long orderId) throws Exception {
@@ -471,5 +687,30 @@ class LotRecallApiTest {
 
     private ResultActions release(Long recallId) throws Exception {
         return mockMvc.perform(post(RECALLS + "/{id}/release", recallId));
+    }
+
+    @Test
+    void 등록_응답은_아직_나가지_않은_출고_요청과_수량을_출고일_순으로_알려준다() throws Exception {
+        stock(1, lotA, 30, 10);
+        ship(newOrder(), 10);
+        stock(2, lotA, 30, 6);
+        stock(3, lotA, 30, 14);
+        OutboundOrder later = OutboundOrder.create(organization, customer, REQUESTED_AT.plusDays(1));
+        later.addLine(product, 10);
+        Long laterId = outboundOrderRepository.save(later).getId();
+        Long soonerId = newOrder();
+        allocate(laterId);
+        allocate(soonerId);
+
+        register(lotA)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.shipments.length()").value(1))
+                .andExpect(jsonPath("$.data.pendingOrders.length()").value(2))
+                .andExpect(jsonPath("$.data.pendingOrders[0].outboundOrderId").value(soonerId))
+                .andExpect(jsonPath("$.data.pendingOrders[0].customerName").value("가나마트"))
+                .andExpect(jsonPath("$.data.pendingOrders[0].status").value("ALLOCATED"))
+                .andExpect(jsonPath("$.data.pendingOrders[0].quantity").value(10))
+                .andExpect(jsonPath("$.data.pendingOrders[1].outboundOrderId").value(laterId))
+                .andExpect(jsonPath("$.data.pendingOrders[1].quantity").value(10));
     }
 }

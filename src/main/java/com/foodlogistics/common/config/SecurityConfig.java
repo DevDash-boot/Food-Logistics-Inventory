@@ -3,6 +3,7 @@ package com.foodlogistics.common.config;
 import com.foodlogistics.account.auth.JwtAuthenticationFilter;
 import com.foodlogistics.account.auth.JwtUtil;
 import com.foodlogistics.account.auth.LoginUserService;
+import com.foodlogistics.account.auth.AuthService;
 import com.foodlogistics.common.security.CorsErrorProcessor;
 import com.foodlogistics.common.security.SecurityErrorHandler;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,9 +59,9 @@ public class SecurityConfig {
     private CorsFilter corsFilter(List<String> allowedOrigins, ObjectMapper objectMapper) {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(allowedOrigins);
-        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
+        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "PUT"));
         config.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "Idempotency-Key"));
-        config.setExposedHeaders(List.of(HttpHeaders.AUTHORIZATION, "Refresh-Token"));
+        config.setExposedHeaders(List.of(HttpHeaders.AUTHORIZATION, AuthService.HEADER));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
@@ -98,7 +99,8 @@ public class SecurityConfig {
                         e.authenticationEntryPoint(securityErrorHandler)
                                 .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers("/api/health", "/api/auth/login", "/api/organizations", "/api/auth/refresh")
+                        auth.requestMatchers("/api/health", "/api/auth/login", "/api/organizations",
+                                        "/api/auth/refresh" , "/api/auth/logout")
                                 .permitAll()
 
                                 .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
@@ -136,6 +138,10 @@ public class SecurityConfig {
 
                                 .requestMatchers(HttpMethod.POST , "/api/users")
                                 .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/users")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/users/*/status" , "/api/users/*/roles")
+                                .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/outbound-orders/**")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/outbound-orders/**")
@@ -150,9 +156,23 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/picking-tasks/short-reasons")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PUT, "/api/outbound-settings/cutoff")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/picking-waves/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.DELETE, "/api/picking-waves/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/shipping-inspections/fail-reasons")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/picking-tasks/assignees")
+                                .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/picking-tasks/*/assignee")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/picking-tasks/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/customers/{id}")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/customers/{id}/deactivate", "/api/customers/{id}/activate")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/customers")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")

@@ -1,15 +1,11 @@
 // [C 담당] 게시판 목록 화면(#124). kind가 'notices'면 공지사항, 'handovers'면 인수인계다.
-// 공지사항과 인수인계는 시안을 따로 골라 비교한다.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { fetchHandovers, fetchNotices, fetchPinnedNotices } from '../../api/board.js'
-import DesignSwitcher from '../../components/DesignSwitcher.jsx'
-import { useDesign } from '../../components/useDesign.js'
 import { useAuth } from '../../auth/useAuth.js'
 import BoardTabs from './BoardTabs.jsx'
-import HandoverViews from './HandoverViews.jsx'
-import NoticeViews from './NoticeViews.jsx'
-import { BOARD_DESIGNS } from './designs.js'
+import HandoverTable from './HandoverTable.jsx'
+import NoticeTable from './NoticeTable.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS } from './labels.js'
 import './board.css'
 
@@ -22,7 +18,6 @@ function BoardPage({ kind }) {
   const { user } = useAuth()
   const isNotice = kind === 'notices'
   const isAdmin = (user.roleCodes ?? []).includes('ORG_ADMIN')
-  const [design, setDesign] = useDesign(`board-${kind}`, BOARD_DESIGNS)
   const [input, setInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [category, setCategory] = useState('')
@@ -74,7 +69,7 @@ function BoardPage({ kind }) {
   const canWrite = !isNotice || isAdmin
 
   return (
-    <div className="bd" data-design={design}>
+    <div className="bd">
       <div className="bd-top">
         <div>
           <h1>{isNotice ? '공지사항' : '인수인계'}</h1>
@@ -88,6 +83,7 @@ function BoardPage({ kind }) {
           <div className="bd-pinned" aria-label="고정 공지">
             {pinned.map((post) => (
               <Link key={post.id} to={`/board/notices/${post.id}`}>
+                <span className="badge" data-tone="error">고정 공지</span>
                 {post.title}
               </Link>
             ))}
@@ -149,9 +145,9 @@ function BoardPage({ kind }) {
                 : '아직 인수인계가 없습니다. 첫 글을 남겨 보세요.'}
           </p>
         ) : isNotice ? (
-          <NoticeViews design={design} items={items} />
+          <NoticeTable items={items} />
         ) : (
-          <HandoverViews design={design} items={items} category={category} userId={user.id} />
+          <HandoverTable items={items} userId={user.id} />
         )}
 
         {result && result.totalPages > 1 && (
@@ -173,8 +169,6 @@ function BoardPage({ kind }) {
           </div>
         )}
       </div>
-
-      <DesignSwitcher options={BOARD_DESIGNS} value={design} onChange={setDesign} />
     </div>
   )
 }

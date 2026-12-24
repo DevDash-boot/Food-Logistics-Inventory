@@ -176,6 +176,17 @@ class InboundPutawayTest {
         }
     }
 
+    // 적치 작업 ID와 감사 행위별 저장 건수를 조회한다.
+    private int auditCount(String action, Long taskId) {
+        return db.queryForObject("""
+            SELECT COUNT(*)
+            FROM audit_log_tb
+            WHERE action = ?
+              AND target_type = 'PutawayTask'
+              AND target_id = ?
+            """, Integer.class, action, taskId);
+    }
+
     @Test
     void 확정한_합격분만_생성하고_마지막_작업에서_주문이_완료된다() throws Exception {
         Long order = inspect(50, 0, 30);
@@ -339,5 +350,26 @@ class InboundPutawayTest {
                 .andExpect(jsonPath("$.data.remainingQuantity").value(completed ? 0 : 50))
                 .andExpect(jsonPath("$.data.lines.length()").value(completed ? 1 : 0));
         assertStock(task, cold, completed ? 50 : 0);
+    }
+
+    @Test
+    void 적치_시작_보류_재개와_부분적치마다_감사로그를_남긴다() throws Exception {
+        Long task = startTask();
+
+        mvc.perform(complete(task, cold, 20, 50))
+                .andExpect(status().isOk());
+
+        mvc.perform(hold(task))
+                .andExpect(status().isOk());
+
+        start(task);
+
+        mvc.perform(complete(task, second, 30, 30))
+                .andExpect(status().isOk());
+
+        // 시작·재개 두 번, 보류 한 번, 적치 처리 두 번이 기록된다.
+        assertThat(auditCount("PUTAWAY_STARTED", task)).isEqualTo(2);
+        assertThat(auditCount("PUTAWAY_HELD", task)).isEqualTo(1);
+        assertThat(auditCount("PUTAWAY_PROCESSED", task)).isEqualTo(2);
     }
 }

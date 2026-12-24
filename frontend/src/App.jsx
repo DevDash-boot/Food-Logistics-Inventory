@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth.jsx'
+import RequireRole from './auth/RequireRole.jsx'
+import { ADMIN, OUTBOUND_WORKERS } from './auth/roles.js'
 import Layout from './layouts/Layout.jsx'
 import AssistantDemoPage from './components/assistant/AssistantDemoPage.jsx'
 import ForbiddenPage from './pages/ForbiddenPage.jsx'
@@ -10,9 +12,12 @@ import DashboardPage from './pages/dashboard/DashboardPage.jsx'
 import HubPage from './pages/hub/HubPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+import CustomerPage from './pages/outbound/CustomerPage.jsx'
 import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
 import OutboundDetailPage from './pages/outbound/OutboundDetailPage.jsx'
 import OutboundPage from './pages/outbound/OutboundPage.jsx'
+import OutboundStatementPage from './pages/outbound/OutboundStatementPage.jsx'
+import PickingManagePage from './pages/outbound/PickingManagePage.jsx'
 
 function App() {
   return (
@@ -38,17 +43,24 @@ function App() {
             <Route path="picking" element={<OutboundPage key="picking" stage="picking" />} />
             <Route path="inspection" element={<OutboundPage key="inspection" stage="inspection" />} />
             <Route path="confirmation" element={<OutboundPage key="confirmation" stage="confirmation" />} />
-            <Route path="new" element={<OutboundCreatePage />} />
+            <Route path="customers" element={<CustomerPage />} />
             <Route path="orders/:id" element={<OutboundDetailPage />} />
+            <Route path="orders/:id/statement" element={<OutboundStatementPage />} />
+            <Route element={<RequireRole roles={OUTBOUND_WORKERS} />}>
+              <Route path="new" element={<OutboundCreatePage />} />
+              <Route path="picking/manage" element={<PickingManagePage />} />
+            </Route>
           </Route>
 
           {/* 게시판(C) */}
           <Route path="board">
             <Route index element={<Navigate to="notices" replace />} />
             <Route path="notices" element={<BoardPage kind="notices" />} />
-            <Route path="notices/new" element={<BoardFormPage kind="notices" />} />
             <Route path="notices/:id" element={<BoardDetailPage kind="notices" />} />
-            <Route path="notices/:id/edit" element={<BoardFormPage kind="notices" />} />
+            <Route element={<RequireRole roles={ADMIN} />}>
+              <Route path="notices/new" element={<BoardFormPage kind="notices" />} />
+              <Route path="notices/:id/edit" element={<BoardFormPage kind="notices" />} />
+            </Route>
             <Route path="handovers" element={<BoardPage kind="handovers" />} />
             <Route path="handovers/new" element={<BoardFormPage kind="handovers" />} />
             <Route path="handovers/:id" element={<BoardDetailPage kind="handovers" />} />

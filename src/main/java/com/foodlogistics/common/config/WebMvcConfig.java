@@ -23,7 +23,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     }
 
     // 구독이 유효하지 않으면 업무 데이터 변경 요청을 차단
-    // 인터셉터 내부에서 POST·PATCH만 검사하고 GET 조회는 통과
+    // 인터셉터 내부에서 GET·HEAD·OPTIONS 조회는 통과
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(subscriptionAccessInterceptor)
@@ -42,6 +42,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         // 출고
                         "/api/outbound-orders/**",
                         "/api/picking-tasks/**",
+                        "/api/picking-waves/**",
+                        "/api/lot-recalls/**",
+                        "/api/outbound-settings/**",
                         "/api/customers/**",
 
                         // 반품·품질

@@ -22,8 +22,36 @@ public class CustomerController {
     public ResponseEntity<ApiResponse<CustomerRes.CustomerDto>> create(
             @AuthenticationPrincipal JwtPrincipal principal,
             @Valid @RequestBody CustomerReq.CreateDto createDto) {
-        CustomerRes.CustomerDto res = customerService.create(principal.organizationId(), createDto);
+        CustomerRes.CustomerDto res = customerService.create(principal.organizationId(), principal.userId(), createDto);
         return ApiResponse.created(res);
+    }
+
+    // 출고처 수정
+    @PatchMapping("/api/customers/{id}")
+    public ResponseEntity<ApiResponse<CustomerRes.CustomerDto>> update(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody CustomerReq.UpdateDto updateDto) {
+        CustomerRes.CustomerDto res = customerService.update(principal.organizationId(), principal.userId(), id, updateDto);
+        return ApiResponse.ok(res);
+    }
+
+    // 출고처 사용 중지
+    @PostMapping("/api/customers/{id}/deactivate")
+    public ResponseEntity<ApiResponse<CustomerRes.CustomerDto>> deactivate(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        CustomerRes.CustomerDto res = customerService.deactivate(principal.organizationId(), principal.userId(), id);
+        return ApiResponse.ok(res);
+    }
+
+    // 출고처 다시 사용
+    @PostMapping("/api/customers/{id}/activate")
+    public ResponseEntity<ApiResponse<CustomerRes.CustomerDto>> activate(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        CustomerRes.CustomerDto res = customerService.activate(principal.organizationId(), principal.userId(), id);
+        return ApiResponse.ok(res);
     }
 
     // 출고처 검색·목록

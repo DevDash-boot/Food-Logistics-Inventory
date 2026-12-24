@@ -1,5 +1,8 @@
 package com.foodlogistics.assistant;
 
+import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes;
+import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import org.junit.jupiter.params.provider.CsvSource;
 import java.util.List;
 import java.time.LocalDate;
 import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
@@ -46,6 +49,16 @@ class AssistantLookupFallbackTest {
             "12번 출고 요청 수량 어떻게 고쳐?", "수량 고쳐줘"})
     void 값이_있거나_출고_번호가_없으면_모델에_맡긴다(String message) {
         assertThat(AssistantLookupFallback.isEditWithoutValue(message)).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REQUESTED,요청됨", "WAITING_STOCK,재고 대기", "ALLOCATED,할당 완료", "PICKING,피킹 중",
+            "INSPECTING,검수 중", "SHIPPED,출고 완료", "CANCELLED,취소"})
+    void 상태는_화면과_같은_이름으로_보여_준다(OutboundStatus status, String label) {
+        OutboundOrderRes.OrderDto order = new OutboundOrderRes.OrderDto(1L, status, null, 1L, "행복마트",
+                List.of(), null, null, null, false, null);
+
+        assertThat(AssistantLookupFallback.describe(order)).contains("상태: " + label + "\n");
     }
 
     @Test

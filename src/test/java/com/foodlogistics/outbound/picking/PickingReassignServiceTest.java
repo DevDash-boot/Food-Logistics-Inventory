@@ -4,6 +4,10 @@ import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.RoleCode;
+import com.foodlogistics.account.user.RoleRepository;
+import com.foodlogistics.account.user.UserRole;
+import com.foodlogistics.account.user.UserRoleRepository;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
@@ -54,6 +58,10 @@ class PickingReassignServiceTest {
     @Autowired
     UserRepository userRepository;
     @Autowired
+    RoleRepository roleRepository;
+    @Autowired
+    UserRoleRepository userRoleRepository;
+    @Autowired
     ApplicationEvents events;
 
     private Organization organization;
@@ -86,8 +94,9 @@ class PickingReassignServiceTest {
         assertThat(res.id()).isEqualTo(task.getId());
         AuditLogEvent event = events.stream(AuditLogEvent.class).findFirst().orElseThrow();
         assertThat(event.action()).isEqualTo("PICKING_REASSIGNED");
-        assertThat(event.targetId()).isEqualTo(task.getId());
-        assertThat(event.changeSummary()).isEqualTo("담당자: " + worker.getId() + " -> " + colleague.getId());
+        assertThat(event.targetType()).isEqualTo("OutboundOrder");
+        assertThat(event.targetId()).isEqualTo(task.getOutboundOrder().getId());
+        assertThat(event.changeSummary()).isEqualTo("작업 " + task.getId() + " 담당자: " + worker.getId() + " -> " + colleague.getId());
     }
 
     @Test
@@ -143,7 +152,9 @@ class PickingReassignServiceTest {
     }
 
     private User user(Organization org, String loginId) {
-        return userRepository.save(User.builder()
+        User saved = userRepository.save(User.builder()
                 .loginId(loginId + "-" + org.getId()).encodedPassword("test-hash").name(loginId).organization(org).build());
+        userRoleRepository.save(new UserRole(saved, roleRepository.findByRoleCode(RoleCode.OUTBOUND_STAFF)));
+        return saved;
     }
 }

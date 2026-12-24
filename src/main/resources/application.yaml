@@ -32,6 +32,11 @@ spring:
   web:
     locale: ko_KR
     locale-resolver: fixed
+  # 지연 로딩 연관의 묶음 조회
+  jpa:
+    properties:
+      hibernate:
+        default_batch_fetch_size: 100
 
 springdoc:
   api-docs:
@@ -42,6 +47,7 @@ jwt:
   secret: ${JWT_SECRET}
   issuer: food-logistics # Jwt를 발급한 주체.
   access-token-expiration: 30m
+  refresh-token-expiration: 14d
 
 portone:
   api-secret: ${PORTONE_API_SECRET:}

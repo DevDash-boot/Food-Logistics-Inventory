@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,19 @@ import java.util.Map;
 public class FakeShippableStockPort implements ShippableStockPort {
 
     private final Map<Long, Integer> shippableByProduct = new HashMap<>();
+    private Integer defaultQuantity;
+    private LocalDate lastBaseDate;
+
+    // 마지막으로 받은 판정 기준일
+    public LocalDate lastBaseDate() {
+        return lastBaseDate;
+    }
+
+    // put하지 않은 상품에 돌려줄 수량. 지정하지 않으면 put한 상품만 돌려준다.
+    public FakeShippableStockPort defaultQuantity(int quantity) {
+        this.defaultQuantity = quantity;
+        return this;
+    }
 
     public FakeShippableStockPort put(Long productId, int shippableQuantity) {
         shippableByProduct.put(productId, shippableQuantity);
@@ -16,11 +30,14 @@ public class FakeShippableStockPort implements ShippableStockPort {
     }
 
     @Override
-    public Map<Long, Integer> getShippableQuantities(Long organizationId, List<Long> productIds) {
+    public Map<Long, Integer> getShippableQuantities(Long organizationId, List<Long> productIds, LocalDate baseDate) {
+        lastBaseDate = baseDate;
         Map<Long, Integer> result = new HashMap<>();
         for (Long productId : productIds) {
             if (shippableByProduct.containsKey(productId)) {
                 result.put(productId, shippableByProduct.get(productId));
+            } else if (defaultQuantity != null) {
+                result.put(productId, defaultQuantity);
             }
         }
         return result;

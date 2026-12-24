@@ -97,7 +97,7 @@ class OutboundOrderPrioritySortRepositoryTest {
 
     private Page<OutboundOrder> search(OutboundPriority priority, int sign, int page, int size) {
         return outboundOrderRepository.searchOrderedByPriority(organization.getId(), null, null, null,
-                priority, sign, PageRequest.of(page, size));
+                priority, sign, false, PageRequest.of(page, size));
     }
 
     private Long order(OutboundPriority priority, int daysLater) {

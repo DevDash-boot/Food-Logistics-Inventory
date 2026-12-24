@@ -68,7 +68,7 @@ class BoardCommentEditTest {
     void 수정하면_내용이_바뀌고_수정_시각이_채워진다() {
         LocalDateTime before = LocalDateTime.now();
 
-        comment.edit("고친 내용");
+        comment.edit("고친 내용", LocalDateTime.now());
 
         assertThat(comment.getContent()).isEqualTo("고친 내용");
         assertThat(comment.getUpdatedAt()).isAfterOrEqualTo(before);
@@ -77,7 +77,7 @@ class BoardCommentEditTest {
     @Test
     void 수정한_내용과_수정_시각은_저장되고_작성_시각은_그대로다() {
         LocalDateTime createdAt = comment.getCreatedAt();
-        comment.edit("고친 내용");
+        comment.edit("고친 내용", LocalDateTime.now());
         boardCommentRepository.flush();
         entityManager.clear();
 
@@ -91,7 +91,7 @@ class BoardCommentEditTest {
     @Test
     void 빈_내용이나_공백이나_null로는_수정할_수_없고_기존_값이_남는다() {
         for (String invalid : new String[]{null, "", "   "}) {
-            assertThatThrownBy(() -> comment.edit(invalid))
+            assertThatThrownBy(() -> comment.edit(invalid, LocalDateTime.now()))
                     .isInstanceOf(ApiException.class)
                     .extracting(e -> ((ApiException) e).getErrorCode())
                     .isEqualTo(ErrorCode.VALIDATION_FAILED);
@@ -102,10 +102,10 @@ class BoardCommentEditTest {
 
     @Test
     void 내용은_1000자까지_수정할_수_있고_1001자는_거부한다() {
-        comment.edit("가".repeat(1000));
+        comment.edit("가".repeat(1000), LocalDateTime.now());
         assertThat(comment.getContent()).hasSize(1000);
 
-        assertThatThrownBy(() -> comment.edit("가".repeat(1001)))
+        assertThatThrownBy(() -> comment.edit("가".repeat(1001), LocalDateTime.now()))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getErrorCode())
                 .isEqualTo(ErrorCode.VALIDATION_FAILED);
@@ -114,11 +114,11 @@ class BoardCommentEditTest {
 
     @Test
     void 두_번_수정하면_수정_시각이_뒤로_갱신된다() throws InterruptedException {
-        comment.edit("첫 수정");
+        comment.edit("첫 수정", LocalDateTime.now());
         LocalDateTime first = comment.getUpdatedAt();
         Thread.sleep(5);
 
-        comment.edit("두 번째 수정");
+        comment.edit("두 번째 수정", LocalDateTime.now());
 
         assertThat(comment.getUpdatedAt()).isAfter(first);
         assertThat(comment.getContent()).isEqualTo("두 번째 수정");

@@ -60,4 +60,29 @@ public class Customer {
         customer.active = true;
         return customer;
     }
+
+    // 출고처 이름·배송지 수정
+    public void update(String name, String address) {
+        if (name == null || name.isBlank()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고처 이름은 필수입니다.");
+        }
+        this.name = name;
+        this.address = address;
+    }
+
+    // 신규 출고 요청에 쓸 수 없게 중지
+    public void deactivate() {
+        if (!active) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "이미 사용 중지된 출고처입니다.");
+        }
+        this.active = false;
+    }
+
+    // 다시 사용
+    public void activate() {
+        if (active) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "이미 사용 중인 출고처입니다.");
+        }
+        this.active = true;
+    }
 }

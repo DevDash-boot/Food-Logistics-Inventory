@@ -37,7 +37,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "wms.assistant.enabled=true")
+// 대화 기록 삭제가 외래키 연쇄 삭제를 쓰므로 검사 유지
+@SpringBootTest(properties = {"wms.assistant.enabled=true",
+        "spring.datasource.hikari.connection-init-sql=SET REFERENTIAL_INTEGRITY TRUE"})
 @AutoConfigureMockMvc
 class AssistantRetryTest {
 
@@ -79,6 +81,19 @@ class AssistantRetryTest {
                   "fields": [{"fieldId":"quantity","label":"수량","type":"NUMBER","value":"10"}]
                 }
                 """));
+    }
+
+    @Test
+    void 입력란이_없는_화면의_되묻기는_내부_용어를_보여_주지_않는다() throws Exception {
+        doReturn(reply("""
+                {"type":"CLARIFY","changes":[],"answer":"어떤 입력란 (fieldId) 을 바꿀까요?"}"""))
+                .when(chatModel).call(any(Prompt.class));
+
+        mockMvc.perform(post("/api/assistant/messages").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"message":"수량 20으로 바꿔줘","screenId":"/","fields":[]}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.type").value("CLARIFY"))
+                .andExpect(jsonPath("$.data.answer").value("이 화면에는 바꿀 입력란이 없습니다."));
     }
 
     @Test

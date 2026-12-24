@@ -100,6 +100,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
+@DisableForeignKeys
 class SwaggerResponseSchemaTest {
 
     private static final String SCHEMA_PREFIX = "#/components/schemas/";
@@ -111,6 +112,8 @@ class SwaggerResponseSchemaTest {
             "POST /api/outbound-orders.data.lines[] availableQuantity",
             "PATCH /api/outbound-orders/{id}/lines/{lineId}.data.lines[] availableQuantity",
             "PATCH /api/outbound-orders/{id}/priority.data.lines[] availableQuantity",
+            "PATCH /api/outbound-orders/{id}.data.lines[] availableQuantity",
+            "POST /api/outbound-orders/{id}/copy.data.lines[] availableQuantity",
             "POST /api/outbound-orders/{id}/cancel.data.lines[] availableQuantity",
             // 반품 검수 전에는 검수 결과가 없다
             "POST /api/returns.data inspection",
@@ -236,6 +239,7 @@ class SwaggerResponseSchemaTest {
     void 전체_API_응답의_필드가_Swagger_스키마와_같다() throws Exception {
         outboundFlow();
         outboundExceptionFlow();
+        outboundManagementFlow();
         returnFlow();
         inboundFlow();
         masterDataFlow();
@@ -319,6 +323,9 @@ class SwaggerResponseSchemaTest {
         post("/api/outbound-orders/{id}/confirm", 200, null, orderId);
 
         getAt("/api/outbound-orders/lot-trace?lotId={lotId}", "/api/outbound-orders/lot-trace", lotId);
+        // 리콜 응답의 pendingOrders에 담길 할당 상태 출고 요청
+        allocationStock.addLot(5, lotId, product.getId(), lot.getExpirationDate(), 1);
+        post("/api/outbound-orders/{id}/allocate", 200, null, newOrder(1).path("id").asLong());
         long recallId = post("/api/lot-recalls", 201, "{\"lotId\":" + lotId + ",\"reason\":\"세균 검출\"}")
                 .path("data").path("recall").path("id").asLong();
         get("/api/lot-recalls");
@@ -344,12 +351,14 @@ class SwaggerResponseSchemaTest {
         ReflectionTestUtils.setField(stalled, "startedAt", LocalDateTime.now().minusHours(5));
         pickingRepository.saveAndFlush(stalled);
         getAt("/api/picking-tasks/stalled?minutes=30", "/api/picking-tasks/stalled");
-        Long otherId = userRepository.save(User.builder()
+        User other = userRepository.save(User.builder()
                 .loginId("schema-other-" + organization.getId())
                 .encodedPassword("test-hash")
                 .name("다른 작업자")
                 .organization(organizationRepository.findById(organization.getId()).orElseThrow())
-                .build()).getId();
+                .build());
+        userRoleRepository.save(new UserRole(other, roleRepository.findByRoleCode(RoleCode.OUTBOUND_STAFF)));
+        Long otherId = other.getId();
         patch("/api/picking-tasks/{id}/assignee", "{\"assigneeId\":" + otherId + "}", stalled.getId());
 
         // 부족 사유가 있는 완료, 평균보다 훨씬 오래 걸린 작업
@@ -366,6 +375,78 @@ class SwaggerResponseSchemaTest {
         getAt("/api/picking-tasks/productivity/daily" + range, "/api/picking-tasks/productivity/daily");
         getAt("/api/picking-tasks/slow" + range + "&factor=1.1", "/api/picking-tasks/slow");
         getAt("/api/picking-tasks/short-reasons" + range, "/api/picking-tasks/short-reasons");
+        getAt("/api/picking-tasks/assignees", "/api/picking-tasks/assignees");
+    }
+
+    // 요청 변경·복사·일괄 할당, 보류 재개, 묶음 피킹, 확정 결과와 실적, 출고처 관리, 마감 설정
+    private void outboundManagementFlow() throws Exception {
+        // 확정 결과 재조회는 위치 재고 행이 필요해 실제 잔고 id를 가짜 재고에 쓴다
+        long warehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-OUT\",\"name\":\"출고 창고\"}"));
+        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"O-01\",\"storageType\":\"CHILLED\",\"capacity\":1000}", warehouseId));
+        InventoryLot lot = saveLot("LOT-SCHEMA-SHIP", LocalDate.now().plusDays(100));
+        InventoryBalance balance = InventoryBalance.builder()
+                .inventoryLot(lot)
+                .storageLocation(storageLocationRepository.findById(locationId).orElseThrow())
+                .build();
+        balance.increaseAvailable(100);
+        long balanceId = inventoryBalanceRepository.save(balance).getId();
+        allocationStock.reset();
+        allocationStock.addLot(balanceId, lot.getId(), product.getId(), lot.getExpirationDate(), 100);
+
+        JsonNode editable = newOrder(2);
+        long editableId = editable.path("id").asLong();
+        get("/api/outbound-orders/{id}/allocation-preview", editableId);
+        patch("/api/outbound-orders/{id}", "{\"requestedDate\":\"" + LocalDateTime.now().plusDays(9) + "\"}",
+                editableId);
+        post("/api/outbound-orders/{id}/copy", 201, null, editableId);
+        post("/api/outbound-orders/allocate-batch", 200, "{\"outboundOrderIds\":[" + editableId + "]}");
+        get("/api/outbound-orders/{id}/history", editableId);
+
+        // 검수 불합격 보류 → 재개 → 재피킹 → 합격 → 확정
+        PickingTask held = startedTask(2);
+        Long heldId = held.getId();
+        Long heldOrderId = held.getOutboundOrder().getId();
+        String picked = "{\"lines\":[" + lineJson(held.getLines().iterator().next(), 2, null) + "]}";
+        post("/api/picking-tasks/{id}/complete", 200, picked, heldId);
+        post("/api/outbound-orders/{id}/inspection", 201,
+                "{\"result\":\"FAILED\",\"reason\":\"포장 파손\",\"hold\":true}", heldOrderId);
+        post("/api/picking-tasks/{id}/resume", 200, null, heldId);
+        post("/api/picking-tasks/{id}/start", 200, null, heldId);
+        post("/api/picking-tasks/{id}/complete", 200, picked, heldId);
+        post("/api/outbound-orders/{id}/inspection", 201, "{\"result\":\"PASSED\"}", heldOrderId);
+        post("/api/outbound-orders/{id}/confirm", 200, null, heldOrderId);
+        get("/api/outbound-orders/{id}/shipment", heldOrderId);
+        String range = "?from=" + LocalDate.now().minusDays(1) + "&to=" + LocalDate.now().plusDays(1);
+        getAt("/api/outbound-orders/performance" + range, "/api/outbound-orders/performance");
+        getAt("/api/shipping-inspections/fail-reasons" + range, "/api/shipping-inspections/fail-reasons");
+
+        // 묶음 피킹
+        List<Long> taskIds = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            long id = newOrder(1).path("id").asLong();
+            post("/api/outbound-orders/{id}/allocate", 200, null, id);
+            taskIds.add(pickingRepository.findByOutboundOrderId(id).orElseThrow().getId());
+        }
+        long waveId = dataId(post("/api/picking-waves", 201, "{\"taskIds\":" + taskIds + "}"));
+        get("/api/picking-waves/{id}", waveId);
+        call(HttpMethod.DELETE, "/api/picking-waves/{id}/tasks/{taskId}", "/api/picking-waves/{id}/tasks/{taskId}",
+                200, null, waveId, taskIds.get(2));
+        post("/api/picking-waves/{id}/start", 200, null, waveId);
+        String waveLines = taskIds.subList(0, 2).stream()
+                .map(id -> lineJson(pickingRepository.findById(id).orElseThrow().getLines().iterator().next(), 1, null))
+                .collect(Collectors.joining(","));
+        post("/api/picking-waves/{id}/complete", 200, "{\"lines\":[" + waveLines + "]}", waveId);
+
+        long customerId = customer.getId();
+        long spareId = dataId(post("/api/customers", 201, "{\"code\":\"C-SPARE\",\"name\":\"예비 출고처\"}"));
+        patch("/api/customers/{id}", "{\"name\":\"바꾼 출고처\",\"address\":\"부산\"}", customerId);
+        post("/api/customers/{id}/deactivate", 200, null, spareId);
+        post("/api/customers/{id}/activate", 200, null, spareId);
+
+        get("/api/outbound-settings");
+        call(HttpMethod.PUT, "/api/outbound-settings/cutoff", "/api/outbound-settings/cutoff", 200,
+                "{\"cutoffTime\":\"15:00\"}");
     }
 
     // 출고 완료 건의 반품 접수 → 검수 → 재입고, 격리, 폐기
@@ -546,14 +627,35 @@ class SwaggerResponseSchemaTest {
         delete200("/api/handovers/{id}", handoverId);
     }
 
-    // 조직 가입 → 로그인, 내 정보, 직원 생성
+    // 조직 가입 → 로그인·재발급·로그아웃, 테스트 조직의 직원 관리
     private void accountFlow() throws Exception {
         post("/api/organizations", 201, "{\"loginId\":\"schema-admin\",\"password\":\"test1234\","
                 + "\"name\":\"관리자\",\"organizationName\":\"새 조직\"}");
-        post("/api/auth/login", 200, "{\"loginId\":\"schema-admin\",\"password\":\"test1234\"}");
+        String token = postForRefreshToken("/api/auth/login",
+                "{\"loginId\":\"schema-admin\",\"password\":\"test1234\"}");
+        String rotated = postForRefreshToken("/api/auth/refresh", "{\"refreshToken\":\"" + token + "\"}");
+        assertThat(rotated).isNotEqualTo(token);
+        post("/api/auth/logout", 200, "{\"refreshToken\":\"" + rotated + "\"}");
+
         get("/api/users/me");
-        post("/api/users", 201, "{\"loginId\":\"schema-staff\",\"password\":\"test1234\","
-                + "\"name\":\"직원\",\"roleCodes\":[\"INBOUND_STAFF\"]}");
+        long staffId = dataId(post("/api/users", 201, "{\"loginId\":\"schema-staff\",\"password\":\"test1234\","
+                + "\"name\":\"직원\",\"roleCodes\":[\"INBOUND_STAFF\"]}"));
+        get("/api/users");
+        patch("/api/users/{id}/roles", "{\"roleCodes\":[\"QUALITY_STAFF\"]}", staffId);
+        patch("/api/users/{id}/status", "{\"status\":\"INACTIVE\"}", staffId);
+    }
+
+    // 인증 API는 응답 본문을 대조하고 다음 요청에 사용할 토큰은 헤더에서 읽는다.
+    private String postForRefreshToken(String path, String body) throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        var response = mockMvc.perform(request(HttpMethod.POST, path)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        calls.add(new Call(HttpMethod.POST, path, 200, objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8))));
+        String token = response.getHeader("Refresh-Token");
+        assertThat(token).isNotBlank();
+        return token;
     }
 
     // 요금제 조회 → 구독 → 해지 예약·철회 → 결제 내역 → 환불, 웹훅

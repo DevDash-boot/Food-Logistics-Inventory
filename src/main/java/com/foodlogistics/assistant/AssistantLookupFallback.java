@@ -3,6 +3,7 @@ package com.foodlogistics.assistant;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes;
+import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 import com.foodlogistics.outbound.picking.PickingRes;
 
 import java.time.format.DateTimeFormatter;
@@ -181,6 +182,19 @@ final class AssistantLookupFallback {
         return rest > 0 ? lines + "\n외 " + rest + "건" : lines;
     }
 
+    // 화면과 같은 상태 이름
+    private static String statusLabel(OutboundStatus status) {
+        return switch (status) {
+            case REQUESTED -> "요청됨";
+            case WAITING_STOCK -> "재고 대기";
+            case ALLOCATED -> "할당 완료";
+            case PICKING -> "피킹 중";
+            case INSPECTING -> "검수 중";
+            case SHIPPED -> "출고 완료";
+            case CANCELLED -> "취소";
+        };
+    }
+
     // 조회 도구의 결과를 사용자에게 보여 줄 문장으로 만든다. 조회하지 못했으면 도구의 안내 문구를 그대로 쓴다
     static String describe(Object result) {
         if (!(result instanceof OutboundOrderRes.OrderDto order)) {
@@ -194,7 +208,7 @@ final class AssistantLookupFallback {
                 - 상태: %s
                 - 출고처: %s
                 - 요청일: %s
-                - 요청 수량: %s""".formatted(order.id(), order.status(), order.customerName(),
+                - 요청 수량: %s""".formatted(order.id(), statusLabel(order.status()), order.customerName(),
                 order.requestedDate() == null ? "-" : order.requestedDate().format(DATE_FORMAT),
                 quantities.isEmpty() ? "-" : quantities);
     }

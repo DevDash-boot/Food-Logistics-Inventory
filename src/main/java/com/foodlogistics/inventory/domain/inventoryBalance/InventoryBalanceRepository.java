@@ -124,6 +124,33 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
             Pageable pageable
     );
 
+    // 할당 후보 조회 조건
+    String CANDIDATE_CONDITION = """
+            FROM InventoryBalance b
+            WHERE b.availableQuantity > 0
+            AND b.inventoryLot.id IN (
+                SELECT l.id
+                FROM InventoryLot l
+                WHERE l.product.id = :productId
+                AND l.product.organization.id = :organizationId
+            )
+            ORDER BY b.id ASC
+            """;
+
+    // 잠글 할당 후보 재고의 번호
+    @Query("SELECT b.id " + CANDIDATE_CONDITION)
+    List<Long> findCandidateIds(@Param("organizationId") Long organizationId,
+                                @Param("productId") Long productId);
+
+    // 할당 후보 재고를 잠그지 않고 조회
+    @Query("SELECT b " + CANDIDATE_CONDITION)
+    List<InventoryBalance> findCandidates(@Param("organizationId") Long organizationId,
+                                          @Param("productId") Long productId);
+
+    // balance id로 잠그며 조회
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<InventoryBalance> findForUpdateById(Long id);
+
     // 실사 대상 재고 일괄 조회
 // 선택한 재고가 로그인 조직과 실사 대상 창고에 소속되어 있는지 확인한다.
     @Query("""

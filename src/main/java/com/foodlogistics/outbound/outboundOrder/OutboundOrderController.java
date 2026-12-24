@@ -1,5 +1,7 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import java.time.LocalDate;
+import java.util.List;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
@@ -9,6 +11,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -73,12 +76,41 @@ public class OutboundOrderController {
         return ApiResponse.ok(res);
     }
 
+    // 출고 요청 진행 이력
+    @GetMapping("/api/outbound-orders/{id}/history")
+    public ResponseEntity<ApiResponse<List<OutboundOrderRes.HistoryDto>>> history(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        return ApiResponse.ok(outboundOrderService.history(principal.organizationId(), id));
+    }
+
     // 출고 요청 취소
     @PostMapping("/api/outbound-orders/{id}/cancel")
     public ResponseEntity<ApiResponse<OrderDto>> cancel(
             @AuthenticationPrincipal JwtPrincipal principal,
-            @PathVariable Long id) {
-        OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id);
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) OutboundOrderReq.CancelDto cancelDto) {
+        OrderDto res = outboundOrderService.cancel(principal.organizationId(), principal.userId(), id, cancelDto);
+        return ApiResponse.ok(res);
+    }
+
+    // 지난 출고 요청 복사
+    @PostMapping("/api/outbound-orders/{id}/copy")
+    public ResponseEntity<ApiResponse<OrderDto>> copy(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestBody(required = false) OutboundOrderReq.CopyDto copyDto) {
+        OrderDto res = outboundOrderService.copy(principal.organizationId(), principal.userId(), id, copyDto);
+        return ApiResponse.created(res);
+    }
+
+    // 출고 요청일·출고처 변경
+    @PatchMapping("/api/outbound-orders/{id}")
+    public ResponseEntity<ApiResponse<OrderDto>> update(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody OutboundOrderReq.UpdateDto updateDto) {
+        OrderDto res = outboundOrderService.update(principal.organizationId(), principal.userId(), id, updateDto);
         return ApiResponse.ok(res);
     }
 
@@ -90,6 +122,17 @@ public class OutboundOrderController {
             @Valid @RequestBody OutboundOrderReq.ChangePriorityDto changePriorityDto) {
         OrderDto res = outboundOrderService.changePriority(principal.organizationId(), principal.userId(), id,
                 changePriorityDto.priority());
+        return ApiResponse.ok(res);
+    }
+
+    // 기간별 출고 실적
+    @GetMapping("/api/outbound-orders/performance")
+    public ResponseEntity<ApiResponse<List<OutboundOrderRes.PerformanceDto>>> performance(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "DATE") OutboundPerformanceGroup groupBy) {
+        List<OutboundOrderRes.PerformanceDto> res = outboundOrderService.performance(principal.organizationId(), from, to, groupBy);
         return ApiResponse.ok(res);
     }
 }

@@ -293,7 +293,7 @@ authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOi...
 
 ### 4-3. 출고 (C) — `3-출고`
 
-4-1의 ⑤ 상품만 있으면 된다. **현재 할당은 임시 재고 구현을 사용해서 입고를 하지 않아도 상품마다 100개(50개 LOT 2개)가 있는 것으로 동작한다.**
+4-1의 ⑤ 상품이 있어야 하고, **할당은 실제 재고(입고 → 검수 → 적치로 만든 LOT 재고)로 동작한다.** 재고가 없는 상품의 출고 요청은 `WAITING_STOCK`이 되는 것이 정상이다. 출고 확정의 재고 차감만 아직 임시 구현이다. 할당 전에 `GET /api/outbound-orders/{id}/allocation-preview`로 어느 LOT에서 몇 개가 잡힐지 미리 볼 수 있고, `POST /api/outbound-orders/allocate-batch`로 여러 요청을 우선순위 순으로 한 번에 할당할 수 있다.
 
 상태는 이렇게 흐른다.
 
@@ -344,6 +344,9 @@ REQUESTED ─할당→ ALLOCATED ─피킹 시작→ PICKING ─피킹 완료→
 
 **⑥ 피킹 시작** `POST /api/picking-tasks/{id}/start` — `id`는 **피킹 작업 ID**, body 없음
 
+- 리콜 중인 LOT가 할당되어 있으면 `409`다. 할당을 해제하고 다시 할당한다.
+- 진행 중인 작업의 담당자는 관리자가 `GET /api/picking-tasks/assignees`에서 `id`를 골라 `PATCH /api/picking-tasks/{id}/assignee`에 `{"assigneeId": 7}`로 바꾼다.
+
 **⑦ 피킹 완료** `POST /api/picking-tasks/{id}/complete`
 
 ```json
@@ -357,7 +360,7 @@ REQUESTED ─할당→ ALLOCATED ─피킹 시작→ PICKING ─피킹 완료→
 }
 ```
 
-할당 수량보다 적게 피킹하면 그 라인에 `"shortReason": "파손"`처럼 사유를 넣는다.
+할당 수량보다 적게 피킹하면 그 라인에 `"shortReason": "파손"`처럼 사유를 넣는다. 피킹 중 리콜된 LOT는 `quantity`를 0으로 하고 사유를 넣는다.
 
 **⑧ 출고 검수** `POST /api/outbound-orders/{id}/inspection` — 여기부터 `id`는 다시 **출고 요청 ID**
 
@@ -378,10 +381,15 @@ REQUESTED ─할당→ ALLOCATED ─피킹 시작→ PICKING ─피킹 완료→
 | 하고 싶은 것 | API | 참고 |
 |---|---|---|
 | 출고처 목록 | `GET /api/customers` | `sort`는 `id`·`name`·`code` |
-| 출고 요청 목록 | `GET /api/outbound-orders` | `sort`는 `id`·`requestedDate`, `from`·`to`는 `2026-12-01` 형식 |
+| 출고 요청 목록 | `GET /api/outbound-orders` | `sort`는 `id`·`requestedDate`·`priority`, `from`·`to`는 `2026-12-01` 형식. `dueFilter`로 납기 초과(`OVERDUE`)·오늘(`TODAY`)·임박(`SOON`)만 볼 수 있다 |
 | 출고 요청 상세 | `GET /api/outbound-orders/{id}` | 라인 ID 확인 |
 | 요청 수량 수정 | `PATCH /api/outbound-orders/{id}/lines/{lineId}` | `{"requestedQuantity": 20}`. `REQUESTED`·`WAITING_STOCK`에서만 |
-| 출고 요청 취소 | `POST /api/outbound-orders/{id}/cancel` | `REQUESTED`·`WAITING_STOCK`에서만 |
+| 요청일·출고처 변경 | `PATCH /api/outbound-orders/{id}` | `{"requestedDate": "2026-12-28T09:00:00", "customerId": 2}`. 둘 다 선택이지만 하나는 보내야 한다. `REQUESTED`·`WAITING_STOCK`에서만 |
+| 출고 요청 복사 | `POST /api/outbound-orders/{id}/copy` | 본문은 선택(`{"requestedDate": "..."}`). 같은 출고처·상품·수량으로 새 요청을 만든다 |
+| 출고 요청 진행 이력 | `GET /api/outbound-orders/{id}/history` | 등록·할당·피킹·검수·확정·취소를 시각순으로 본다 |
+| 출고 요청 취소 | `POST /api/outbound-orders/{id}/cancel` | `REQUESTED`·`WAITING_STOCK`에서만. 본문은 선택이고 `{"reason": "CUSTOMER_REQUEST", "memo": "..."}`로 사유를 남긴다. `OTHER`는 메모 필수 |
+| 출고처 수정 | `PATCH /api/customers/{id}` | `{"name": "새 출고처", "address": "부산"}`. 코드는 바꿀 수 없다 |
+| 출고처 사용 중지·재사용 | `POST /api/customers/{id}/deactivate`, `POST /api/customers/{id}/activate` | 중지하면 새 출고 요청에만 쓸 수 없다 |
 | 할당 해제 | `POST /api/outbound-orders/{id}/release` | 피킹을 시작하기 전. 해제하면 `REQUESTED` |
 
 ### 4-4. 반품 (D) — `4-반품`

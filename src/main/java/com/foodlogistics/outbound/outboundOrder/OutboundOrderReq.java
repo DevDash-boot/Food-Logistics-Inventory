@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
@@ -31,14 +32,16 @@ public class OutboundOrderReq {
             @NotNull(message = "요청 수량은 필수입니다.")
             @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
 
-    // 검색 조건 (priority: 선택, 보내지 않으면 전체. 잘못된 값은 공통 예외 처리가 400으로 돌려준다)
+    // 검색 조건 
     @Schema(name = "OutboundOrderSearchDto")
     public record SearchDto(
             OutboundStatus status,
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @Schema(description = "출고 우선순위(HIGH 상, NORMAL 중, LOW 하). 생략하면 전체")
-            OutboundPriority priority) {}
+            OutboundPriority priority,
+            @Schema(description = "납기 조건(OVERDUE 오늘 이전, TODAY 오늘, SOON 내일부터 3일 안). 출고 완료·취소 요청은 제외. 생략하면 전체")
+            OutboundDueFilter dueFilter) {}
 
     // 출고 요청 상품 수량 수정
     @Schema(name = "OutboundOrderChangeQuantityDto")
@@ -46,8 +49,30 @@ public class OutboundOrderReq {
             @NotNull(message = "요청 수량은 필수입니다.")
             @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
 
+    // 출고 요청 취소 사유, 본문을 보내면 사유는 필수다.
+    @Schema(name = "OutboundOrderCancelDto")
+    public record CancelDto(
+            @NotNull(message = "취소 사유는 필수입니다.")
+            @Schema(description = "CUSTOMER_REQUEST 출고처 요청, DUPLICATE_ORDER 중복 요청, WRONG_ENTRY 입력 오류, OUT_OF_STOCK 재고 부족, OTHER 기타(메모 필수)")
+            OutboundCancelReason reason,
+            @Size(max = 500, message = "취소 메모는 500자 이하입니다.") String memo) {}
+
+    // 출고 요청 복사
+    @Schema(name = "OutboundOrderCopyDto")
+    public record CopyDto(
+            @Schema(description = "새 요청의 출고 요청일. 생략하면 지금 요청할 수 있는 가장 이른 출고일")
+            LocalDateTime requestedDate) {}
+
     // 출고 우선순위 변경
     @Schema(name = "OutboundOrderChangePriorityDto")
     public record ChangePriorityDto(
             @NotNull(message = "우선순위는 필수입니다.") OutboundPriority priority) {}
+
+    // 출고 요청일·출고처 변경
+    @Schema(name = "OutboundOrderUpdateDto")
+    public record UpdateDto(
+            @Schema(description = "바꿀 출고 요청일. 생략하면 유지")
+            LocalDateTime requestedDate,
+            @Schema(description = "바꿀 출고처 id. 생략하면 유지")
+            Long customerId) {}
 }

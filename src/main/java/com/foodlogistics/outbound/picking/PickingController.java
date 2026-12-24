@@ -79,6 +79,14 @@ public class PickingController {
         return ApiResponse.ok(res);
     }
 
+    // 담당자 선택
+    @GetMapping("/api/picking-tasks/assignees")
+    public ResponseEntity<ApiResponse<List<PickingRes.AssigneeDto>>> assignees(
+            @AuthenticationPrincipal JwtPrincipal principal){
+        List<PickingRes.AssigneeDto> res = pickingService.assignees(principal.organizationId());
+        return ApiResponse.ok(res);
+    }
+
     // 피킹 시작
     @PostMapping("/api/picking-tasks/{id}/start")
     public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> start(
@@ -107,6 +115,15 @@ public class PickingController {
             @Valid @RequestBody PickingReq.ReassignDto reassignDto) {
         PickingRes.PickingTaskDto res = pickingService.reassign(principal.organizationId(), principal.userId(),
                 id, reassignDto.assigneeId());
+        return ApiResponse.ok(res);
+    }
+
+    // 보류 해제
+    @PostMapping("/api/picking-tasks/{id}/resume")
+    public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> resume(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id) {
+        PickingRes.PickingTaskDto res = pickingService.resume(principal.organizationId(), principal.userId(), id);
         return ApiResponse.ok(res);
     }
 }

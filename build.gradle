@@ -80,7 +80,7 @@ tasks.named('test') {
     }
     systemProperty 'jwt.secret', 'local-gradle-test-placeholder'
     // 커버리지 수집 시 힙 부족 방지
-    maxHeapSize = '1g'
+    maxHeapSize = '1536m'
     finalizedBy 'jacocoTestReport'
 }
 
@@ -92,9 +92,9 @@ tasks.named('jacocoTestReport') {
     }
 }
 
-// MySQL에 Flyway 마이그레이션 전체를 적용해 보는 검증. 실행하려면 SPRING_DATASOURCE_URL·USERNAME·PASSWORD가 필요하다.
+// MySQL에 Flyway 마이그레이션 전체를 적용하고 동시성 시나리오를 돌려 보는 검증. 실행하려면 SPRING_DATASOURCE_URL·USERNAME·PASSWORD가 필요하다.
 tasks.register('mysqlMigrationTest', Test) {
-    description = 'MySQL에 마이그레이션 전체를 적용하고 엔티티와 스키마가 맞는지 확인한다.'
+    description = 'MySQL에 마이그레이션 전체를 적용해 스키마를 확인하고, 잠금과 격리 수준이 걸린 동시성 테스트를 돌린다.'
     group = 'verification'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
