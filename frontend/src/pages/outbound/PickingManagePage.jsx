@@ -10,12 +10,12 @@ import {
   fetchStalledTasks,
   reassignPicking,
 } from '../../api/outbound.js'
+import { ADMIN, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
-import { formatDateTime } from './status.js'
+import { Empty, ErrorText, Loading } from './PageState.jsx'
+import { formatDateTime, toDateInput } from './status.js'
 import './outbound.css'
 import './picking.css'
-
-const STAT_ROLES = ['OUTBOUND_STAFF', 'ORG_ADMIN']
 
 // 초를 "3분 20초"로 바꾼다.
 function formatSeconds(seconds) {
@@ -25,18 +25,10 @@ function formatSeconds(seconds) {
 
 const percent = (rate) => `${Math.round(rate * 1000) / 10}%`
 
-// 지역 시간 기준 날짜 문자열
-function toDateInput(date) {
-  const pad = (value) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
 // 피킹 통계와 이상 작업을 한 번에 본다. 담당자 재배정은 조직 관리자만 한다.
 function PickingManagePage() {
   const { user } = useAuth()
-  const roles = user?.roleCodes ?? []
-  const canView = roles.some((code) => STAT_ROLES.includes(code))
-  const isAdmin = roles.includes('ORG_ADMIN')
+  const isAdmin = hasRole(user, ADMIN)
 
   const today = new Date()
   const [from, setFrom] = useState(toDateInput(new Date(today.getTime() - 6 * 86400000)))
@@ -49,6 +41,8 @@ function PickingManagePage() {
   const [newAssignee, setNewAssignee] = useState({})
   const invalidRange = Boolean(from && to && from > to)
   const [assignees, setAssignees] = useState([])
+  // 담당자를 바꾸지 못한 작업과 오류
+  const [reassignError, setReassignError] = useState(null)
   const [assigneeError, setAssigneeError] = useState('')
 
   // 담당자 후보 조회
@@ -64,7 +58,7 @@ function PickingManagePage() {
   }, [isAdmin])
 
   useEffect(() => {
-    if (!canView || invalidRange) return
+    if (invalidRange) return
     // 조건을 빠르게 바꿨을 때 늦게 온 이전 응답은 버린다.
     let ignore = false
     Promise.all([
@@ -83,7 +77,7 @@ function PickingManagePage() {
     return () => {
       ignore = true
     }
-  }, [canView, from, to, minutes, invalidRange, reloadKey])
+  }, [from, to, minutes, invalidRange, reloadKey])
 
   async function showDaily(worker) {
     setError('')
@@ -97,21 +91,17 @@ function PickingManagePage() {
   async function reassign(task) {
     const assigneeId = Number(newAssignee[task.taskId])
     if (!assigneeId) {
-      setError('변경할 담당자를 선택해 주세요.')
+      setReassignError({ taskId: task.taskId, text: '변경할 담당자를 선택해 주세요.' })
       return
     }
-    setError('')
+    setReassignError(null)
     try {
       await reassignPicking(task.taskId, assigneeId)
       setNewAssignee({ ...newAssignee, [task.taskId]: '' })
       setReloadKey(reloadKey + 1)
     } catch (e) {
-      setError(errorMessage(e))
+      setReassignError({ taskId: task.taskId, text: errorMessage(e) })
     }
-  }
-
-  if (!canView) {
-    return <p className="ob-muted">피킹 관리는 출고관리 직원과 조직 관리자만 볼 수 있습니다.</p>
   }
 
   return (
@@ -146,30 +136,18 @@ function PickingManagePage() {
         </label>
       </div>
 
-      {invalidRange && (
-        <p className="form-error" role="alert">
-          시작일은 종료일보다 늦을 수 없습니다.
-        </p>
-      )}
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
-      {assigneeError && (
-        <p className="form-error" role="alert">
-          담당자 목록을 불러오지 못했습니다. {assigneeError}
-        </p>
-      )}
+      <ErrorText>{invalidRange && '시작일은 종료일보다 늦을 수 없습니다.'}</ErrorText>
+      <ErrorText>{error}</ErrorText>
+      <ErrorText>{assigneeError && `담당자 목록을 불러오지 못했습니다. ${assigneeError}`}</ErrorText>
 
       {!data ? (
-        !error && !invalidRange && <p className="ob-muted">불러오는 중...</p>
+        !error && !invalidRange && <Loading />
       ) : (
         <div className="pk-manage">
           <section>
             <h2>작업자별 생산성</h2>
             {data.productivity.length === 0 ? (
-              <p className="ob-empty">기간 안에 완료된 피킹이 없습니다.</p>
+              <Empty>기간 안에 완료된 피킹이 없습니다.</Empty>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -230,7 +208,7 @@ function PickingManagePage() {
           <section>
             <h2>방치된 진행 중 작업 ({minutes}분 이상)</h2>
             {data.stalled.length === 0 ? (
-              <p className="ob-empty">방치된 작업이 없습니다.</p>
+              <Empty>방치된 작업이 없습니다.</Empty>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -270,6 +248,7 @@ function PickingManagePage() {
                             <button type="button" className="ob-btn" onClick={() => reassign(task)}>
                               변경
                             </button>
+                            {reassignError?.taskId === task.taskId && <ErrorText>{reassignError.text}</ErrorText>}
                           </td>
                         )}
                       </tr>
@@ -283,7 +262,7 @@ function PickingManagePage() {
           <section>
             <h2>평균보다 오래 걸린 작업</h2>
             {data.slow.length === 0 ? (
-              <p className="ob-empty">기간 안에 지연된 작업이 없습니다.</p>
+              <Empty>기간 안에 지연된 작업이 없습니다.</Empty>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -317,7 +296,7 @@ function PickingManagePage() {
           <section>
             <h2>부족 사유 통계</h2>
             {data.shortReasons.length === 0 ? (
-              <p className="ob-empty">기간 안에 부족 피킹이 없습니다.</p>
+              <Empty>기간 안에 부족 피킹이 없습니다.</Empty>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">

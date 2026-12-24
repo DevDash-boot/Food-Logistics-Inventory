@@ -1,13 +1,11 @@
 package com.foodlogistics.inventory.domain.inventoryBalance;
 
 import jakarta.persistence.LockModeType;
-import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
@@ -124,8 +122,7 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
     );
 
     // 할당 후보 조회 조건
-    String CANDIDATE_QUERY = """
-            SELECT b
+    String CANDIDATE_CONDITION = """
             FROM InventoryBalance b
             WHERE b.availableQuantity > 0
             AND b.inventoryLot.id IN (
@@ -137,15 +134,13 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
             ORDER BY b.id ASC
             """;
 
-    // 할당 후보 재고를 잠그며 조회
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000"))
-    @Query(CANDIDATE_QUERY)
-    List<InventoryBalance> findCandidatesForUpdate(@Param("organizationId") Long organizationId,
-                                                   @Param("productId") Long productId);
+    // 잠글 할당 후보 재고의 번호
+    @Query("SELECT b.id " + CANDIDATE_CONDITION)
+    List<Long> findCandidateIds(@Param("organizationId") Long organizationId,
+                                @Param("productId") Long productId);
 
     // 할당 후보 재고를 잠그지 않고 조회
-    @Query(CANDIDATE_QUERY)
+    @Query("SELECT b " + CANDIDATE_CONDITION)
     List<InventoryBalance> findCandidates(@Param("organizationId") Long organizationId,
                                           @Param("productId") Long productId);
 

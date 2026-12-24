@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import * as api from '../../api/outbound.js'
-import DesignSwitcher from '../../components/DesignSwitcher.jsx'
-import { useDesign } from '../../components/useDesign.js'
-import { OUTBOUND_DESIGNS } from './designs.js'
-import { CANCEL_REASON_LABELS, STATUS_LABELS, formatDateTime } from './status.js'
+import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
+import { useAuth } from '../../auth/useAuth.js'
+import OutboundEditForm from './OutboundEditForm.jsx'
+import OutboundHistory from './OutboundHistory.jsx'
+import { ErrorText, Loading } from './PageState.jsx'
+import { CANCEL_REASON_LABELS, PRIORITY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './status.js'
 import './outbound.css'
-import './outbound-views.css'
-import './outbound-detail-views.css'
 
 const STEPS = ['요청', '할당', '피킹', '검수', '출고']
 // 상태별 현재 단계 번호
@@ -23,26 +23,32 @@ const STEP_OF = {
 }
 
 async function load(id) {
-  const [order, allocations, task, products] = await Promise.all([
+  const [order, allocations, task, products, history] = await Promise.all([
     api.fetchOrder(id),
     api.fetchAllocations(id),
     api.fetchPickingTask(id),
     api.fetchProducts(),
+    // 이력을 못 읽어도 나머지는 보여 준다
+    api.fetchHistory(id).catch(() => null),
   ])
-  return { order, allocations, task, products }
+  const shipment = order.status === 'SHIPPED' ? await api.fetchShipment(id).catch(() => null) : null
+  return { order, allocations, task, products, history, shipment }
 }
 
 function OutboundDetailPage() {
   const { id } = useParams()
-  const [design, setDesign] = useDesign('outbound', OUTBOUND_DESIGNS)
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const canWork = hasRole(user, OUTBOUND_WORKERS)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reason, setReason] = useState('')
   const [cancelReason, setCancelReason] = useState('CUSTOMER_REQUEST')
   const [cancelMemo, setCancelMemo] = useState('')
-  // 방금 확정한 결과. 확정 응답에만 LOT별 실출고 수량과 출고 시각이 있다.
-  const [confirmed, setConfirmed] = useState(null)
+  const [editing, setEditing] = useState(false)
+  // 변경 양식 옆에 보여 줄 오류
+  const [editError, setEditError] = useState('')
   // 피킹 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
   const [picks, setPicks] = useState({})
 
@@ -59,17 +65,20 @@ function OutboundDetailPage() {
   }, [id])
 
   // 상태를 바꾸는 요청은 모두 여기를 거치고, 끝나면 서버 상태를 다시 읽는다.
-  async function run(action, confirmMessage) {
+  async function run(action, confirmMessage, showError = setError) {
     if (confirmMessage && !window.confirm(confirmMessage)) {
       return
     }
     setBusy(true)
     setError('')
+    setEditError('')
+    let done = true
     try {
       await action()
       setReason('')
     } catch (e) {
-      setError(errorMessage(e))
+      done = false
+      showError(errorMessage(e))
     }
     try {
       await reload()
@@ -77,19 +86,34 @@ function OutboundDetailPage() {
       setError(e.message)
     }
     setBusy(false)
+    return done
+  }
+
+  async function saveEdit(action) {
+    if (await run(action, null, setEditError)) {
+      setEditing(false)
+    }
+  }
+
+  async function copy() {
+    if (!window.confirm('출고처와 상품이 같은 새 출고 요청을 만들까요? 출고일은 가능한 가장 이른 날로 정해집니다.')) {
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      navigate(`/outbound/orders/${(await api.copyOrder(id)).id}`)
+    } catch (e) {
+      setError(errorMessage(e))
+      setBusy(false)
+    }
   }
 
   if (!data) {
-    return error ? (
-      <p className="form-error" role="alert">
-        {error}
-      </p>
-    ) : (
-      <p className="ob-muted">불러오는 중...</p>
-    )
+    return error ? <ErrorText>{error}</ErrorText> : <Loading />
   }
 
-  const { order, allocations, task, products } = data
+  const { order, allocations, task, products, history, shipment } = data
   const { status } = order
   const step = STEP_OF[status]
   const productName = (productId) =>
@@ -97,6 +121,7 @@ function OutboundDetailPage() {
   const activeAllocations = allocations.filter((a) => a.status !== 'RELEASED')
   const hasAllocated = allocations.some((a) => a.status === 'ALLOCATED')
   const beforeAllocation = status === 'REQUESTED' || status === 'WAITING_STOCK'
+  const editable = canWork && status !== 'SHIPPED' && status !== 'CANCELLED'
   const allocatedTotal = task ? task.lines.reduce((sum, line) => sum + line.allocatedQuantity, 0) : 0
   const pickedTotal = task ? task.lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : 0
   const shortTotal = allocatedTotal - pickedTotal
@@ -135,13 +160,15 @@ function OutboundDetailPage() {
   )
 
   return (
-    <div className="ol" data-design={design}>
+    <div className="ol">
       <div className="ob-head">
         <div>
           <h1>
-            #{order.id} {order.customerName} <span className="ob-badge">{STATUS_LABELS[status]}</span>
+            #{order.id} {order.customerName} <span className="badge" data-tone={STATUS_TONES[status]}>{STATUS_LABELS[status]}</span>
           </h1>
-          <p className="ob-muted">출고일 {formatDateTime(order.requestedDate)}</p>
+          <p className="ob-muted">
+            출고일 {formatDateTime(order.requestedDate)} · 우선순위 {PRIORITY_LABELS[order.priority] ?? order.priority}
+          </p>
           {status === 'CANCELLED' && order.cancelReason && (
             <p className="ob-muted">
               취소 사유 {CANCEL_REASON_LABELS[order.cancelReason] ?? order.cancelReason}
@@ -153,6 +180,13 @@ function OutboundDetailPage() {
           <Link to="/outbound" className="ob-btn">
             목록
           </Link>
+          {status === 'SHIPPED' && (
+            <Link to={`/outbound/orders/${id}/statement`} className="ob-btn">
+              명세서 인쇄
+            </Link>
+          )}
+          {canWork && button('복사', copy)}
+          {editable && !editing && button('변경', () => setEditing(true))}
         </div>
       </div>
 
@@ -168,6 +202,21 @@ function OutboundDetailPage() {
             </li>
           ))}
         </ol>
+      )}
+
+      {editing && editable && (
+        <OutboundEditForm
+          order={order}
+          priorityOnly={!beforeAllocation || hasAllocated}
+          productName={productName}
+          busy={busy}
+          serverError={editError}
+          onSave={saveEdit}
+          onClose={() => {
+            setEditing(false)
+            setEditError('')
+          }}
+        />
       )}
 
       <section className="ob-section">
@@ -246,7 +295,7 @@ function OutboundDetailPage() {
                     <td data-label="LOT">{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
                     <td data-label="유통기한">{line.expirationDate ?? '-'}</td>
                     <td className="ob-num" data-label="할당 수량">{line.allocatedQuantity}</td>
-                    {status === 'PICKING' && task.pickingStatus === 'IN_PROGRESS' ? (
+                    {canWork && status === 'PICKING' && task.pickingStatus === 'IN_PROGRESS' ? (
                       <>
                         <td data-label="피킹 수량">
                           <input
@@ -283,13 +332,9 @@ function OutboundDetailPage() {
         </section>
       )}
 
-      {error && (
-        <p className="form-error ob-section" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText className="ob-section">{error}</ErrorText>
 
-      {beforeAllocation && (
+      {canWork && beforeAllocation && (
         <div className="ob-actions">
           <select
             className="ob-input"
@@ -326,14 +371,14 @@ function OutboundDetailPage() {
         </div>
       )}
 
-      {status === 'ALLOCATED' && task && (
+      {canWork && status === 'ALLOCATED' && task && (
         <div className="ob-actions">
           {button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))}
           {button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
         </div>
       )}
 
-      {status === 'PICKING' && task && (
+      {canWork && status === 'PICKING' && task && (
         <div className="ob-actions">
           {task.pickingStatus !== 'IN_PROGRESS' &&
             button('리콜 LOT 할당 해제', () =>
@@ -351,7 +396,7 @@ function OutboundDetailPage() {
         </div>
       )}
 
-      {status === 'INSPECTING' && (
+      {canWork && status === 'INSPECTING' && (
         <>
           <section className="ob-section">
             <h2>출고 검수</h2>
@@ -397,7 +442,7 @@ function OutboundDetailPage() {
                     '출고 확정',
                     () =>
                       run(
-                        async () => setConfirmed(await api.confirmOrder(id)),
+                        () => api.confirmOrder(id),
                         `실출고 ${pickedTotal}개를 확정할까요? 확정하면 되돌릴 수 없습니다.`,
                       ),
                     'ob-btn-primary',
@@ -409,25 +454,28 @@ function OutboundDetailPage() {
         </>
       )}
 
-      {status === 'SHIPPED' && confirmed && (
+      {status === 'SHIPPED' && !shipment && <ErrorText className="ob-section">출고 확정 결과를 불러오지 못했습니다.</ErrorText>}
+      {shipment && (
         <section className="ob-section">
           <h2>출고 확정 결과</h2>
           <p>
-            {formatDateTime(confirmed.shippedAt)}에 출고를 확정했습니다. 실출고{' '}
-            <b>{confirmed.lines.reduce((sum, line) => sum + line.quantity, 0)}</b>개
+            {formatDateTime(shipment.shippedAt)}에 {shipment.confirmedByName ? `${shipment.confirmedByName}님이 ` : ''}출고를 확정했습니다. 실출고{' '}
+            <b>{shipment.lines.reduce((sum, line) => sum + line.quantity, 0)}</b>개
           </p>
           <div className="ob-table-wrap">
             <table className="ob-table">
               <thead>
                 <tr>
                   <th>LOT</th>
+                  <th>위치</th>
                   <th className="ob-num">실출고 수량</th>
                 </tr>
               </thead>
               <tbody>
-                {confirmed.lines.map((line) => (
-                  <tr key={`${line.inventoryLotId}-${line.inventoryBalanceId}`}>
-                    <td>{lotLabel((l) => l.inventoryBalanceId === line.inventoryBalanceId, line.inventoryLotId)}</td>
+                {shipment.lines.map((line, index) => (
+                  <tr key={index}>
+                    <td>{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
+                    <td>{line.locationCode ?? '-'}</td>
                     <td className="ob-num">{line.quantity}</td>
                   </tr>
                 ))}
@@ -436,7 +484,8 @@ function OutboundDetailPage() {
           </div>
         </section>
       )}
-      <DesignSwitcher options={OUTBOUND_DESIGNS} value={design} onChange={setDesign} />
+
+      <OutboundHistory history={history} />
     </div>
   )
 }

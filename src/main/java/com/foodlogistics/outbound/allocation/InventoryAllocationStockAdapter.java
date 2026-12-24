@@ -37,9 +37,12 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
 
     @Override
     public StockCandidates getCandidatesForUpdate(Long organizationId, Long productId) {
-        // 후보 재고를 잠그며 조회
-        return toStockCandidates(organizationId, productId,
-                inventoryBalanceRepository.findCandidatesForUpdate(organizationId, productId));
+        // 번호로 한 행씩 잠금, 조건으로 잠그면 다른 상품 재고까지 잠길 수 있음
+        List<InventoryBalance> locked = inventoryBalanceRepository.findCandidateIds(organizationId, productId).stream()
+                .map(id -> lockBalance(organizationId, id))
+                .filter(balance -> balance.getAvailableQuantity() > 0)
+                .toList();
+        return toStockCandidates(organizationId, productId, locked);
     }
 
     @Override

@@ -13,12 +13,18 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 
 @Entity
 @Getter
 @Table(name = "allocation_tb")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Allocation {
+
+    // 재고 잠금 순서, 할당·해제·확정 공통
+    public static final Comparator<Allocation> STOCK_LOCK_ORDER = Comparator
+            .comparing((Allocation allocation) -> allocation.getOutboundLine().getProductId())
+            .thenComparing(Allocation::getInventoryBalanceId);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

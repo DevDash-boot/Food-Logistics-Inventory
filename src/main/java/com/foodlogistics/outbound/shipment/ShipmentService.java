@@ -55,11 +55,11 @@ public class ShipmentService {
         if (!passed) {
             throw new ApiException(ErrorCode.INVALID_STATE, "검수에 합격한 출고 요청만 확정할 수 있습니다.");
         }
-        // 4. 피킹 라인을 inventoryBalanceId 오름차순으로 가져온다 (데드락 방지)
+        // 4. 피킹 라인을 할당과 같은 재고 잠금 순서로 가져온다 (데드락 방지)
         PickingTask pickingTask = pickingRepository.findByOutboundOrderId(outboundOrderId)
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "피킹 작업이 없는 출고 요청입니다."));
         List<PickingLine> pickingLines = pickingTask.getLines().stream()
-                .sorted(Comparator.comparing(line -> line.getAllocation().getInventoryBalanceId()))
+                .sorted(Comparator.comparing(PickingLine::getAllocation, Allocation.STOCK_LOCK_ORDER))
                 .toList();
         // 실출고 없는 확정 차단
         int shippedQuantity = pickingLines.stream().mapToInt(PickingLine::getQuantity).sum();

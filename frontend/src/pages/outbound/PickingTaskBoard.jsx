@@ -13,22 +13,25 @@ import {
   startPickingWave,
 } from '../../api/outbound.js'
 import { useAuth } from '../../auth/useAuth.js'
+import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
+import { Empty, ErrorText, Loading } from './PageState.jsx'
 import PickingWaveCard from './PickingWaveCard.jsx'
+import { PRIORITY_LABELS } from './status.js'
 import './picking.css'
 
-const PRIORITY_LABELS = { HIGH: '긴급', NORMAL: '보통', LOW: '낮음' }
 const PICKING_STATUS_LABELS = { PENDING: '대기', IN_PROGRESS: '진행 중', COMPLETED: '완료', ON_HOLD: '보류' }
-const WORKER_ROLES = ['OUTBOUND_STAFF', 'ORG_ADMIN']
 
 // 피킹 작업 목록. 대기·진행 중인 작업을 위치 순서대로 보여 주고 시작·완료까지 처리한다.
 function PickingTaskBoard({ onChanged }) {
   const { user } = useAuth()
-  const canWork = (user?.roleCodes ?? []).some((code) => WORKER_ROLES.includes(code))
+  const canWork = hasRole(user, OUTBOUND_WORKERS)
   const [status, setStatus] = useState('PENDING')
   const [tasks, setTasks] = useState(null)
   const [page, setPage] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [error, setError] = useState('')
+  // 처리하다 실패한 작업의 key와 오류. 그 작업 버튼 옆에 보여 준다
+  const [failure, setFailure] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [waves, setWaves] = useState([])
   // 묶으려고 고른 작업 번호
@@ -61,6 +64,7 @@ function PickingTaskBoard({ onChanged }) {
     setTasks(null)
     setWaves([])
     setSelected([])
+    setFailure(null)
     setStatus(nextStatus)
     setPage(nextPage)
   }
@@ -93,10 +97,11 @@ function PickingTaskBoard({ onChanged }) {
   async function run(key, action) {
     setBusyId(key)
     setError('')
+    setFailure(null)
     try {
       await action()
     } catch (e) {
-      setError(errorMessage(e))
+      setFailure({ key, text: errorMessage(e) })
     }
     try {
       show(await load())
@@ -136,6 +141,10 @@ function PickingTaskBoard({ onChanged }) {
     setSelected(selected.includes(taskId) ? selected.filter((id) => id !== taskId) : [...selected, taskId])
 
   const singles = tasks?.filter((task) => !task.waveId)
+  // 다른 사람이 먼저 처리해 카드가 사라졌으면 위에 보여 준다
+  const failedCardShown =
+    waves.some((wave) => failure?.key === `wave-${wave.id}`) || singles?.some((task) => failure?.key === task.id)
+  const failureOf = (key) => failure?.key === key && <ErrorText className="pk-failure">{failure.text}</ErrorText>
 
   return (
     <section className="pk-board" aria-label="피킹 작업">
@@ -153,16 +162,13 @@ function PickingTaskBoard({ onChanged }) {
         ))}
       </div>
 
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
+      {!failedCardShown && <ErrorText>{failure?.text}</ErrorText>}
 
       {!tasks ? (
-        !error && <p className="ob-muted">불러오는 중...</p>
+        !error && <Loading />
       ) : tasks.length === 0 ? (
-        <p className="ob-empty">{PICKING_STATUS_LABELS[status]} 상태의 피킹 작업이 없습니다.</p>
+        <Empty>{PICKING_STATUS_LABELS[status]} 상태의 피킹 작업이 없습니다.</Empty>
       ) : (
         <>
           {canWork && selected.length >= 2 && (
@@ -183,6 +189,7 @@ function PickingTaskBoard({ onChanged }) {
               wave={wave}
               canWork={canWork}
               busy={busyId === `wave-${wave.id}`}
+              failure={failureOf(`wave-${wave.id}`)}
               pickOf={pickOf}
               setPick={setPick}
               onStart={() => run(`wave-${wave.id}`, () => startPickingWave(wave.id))}
@@ -205,7 +212,7 @@ function PickingTaskBoard({ onChanged }) {
                 )}
                 작업 #{task.id} · <Link to={`/outbound/orders/${task.outboundOrderId}`}>출고 #{task.outboundOrderId}</Link>
               </h2>
-              <span className={`ob-badge pk-priority pk-priority-${task.priority}`}>
+              <span className="badge" data-tone={task.priority === 'HIGH' ? 'error' : undefined}>
                 {PRIORITY_LABELS[task.priority] ?? task.priority}
               </span>
             </header>
@@ -268,6 +275,7 @@ function PickingTaskBoard({ onChanged }) {
             </div>
             {canWork && (
               <div className="ob-actions">
+                {failureOf(task.id)}
                 {task.pickingStatus === 'ON_HOLD' ? (
                   <button
                     type="button"

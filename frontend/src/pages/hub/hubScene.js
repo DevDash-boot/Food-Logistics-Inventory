@@ -1,591 +1,550 @@
 // 메인 화면의 3D 물류센터 장면
-// 랙, 컨베이어, 지게차, AGV, 작업자가 정해진 경로를 따라 움직이는 시연용 장면이다
-
+// 움직임은 hubMotion, 건물은 hubBuild, 장비 모델은 hubModels가 맡는다
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { createBackdrop, drawsOnCpu, markStill, setStill } from './hubBackdrop.js'
+import { buildClutter, buildColdRooms, buildConveyor, buildHall, buildRacks, buildScanners, buildYard, buildYardStack, mergeStatic, paintFloor } from './hubBuild.js'
+import { BAY, BAYS_PER_ROW, BELT, CELL, COLD_ROOMS, DOCK_BAYS, INSPECT_DESK, RACK_RECTS, SCALE, SCANNER } from './hubLayout.js'
+import { createKit, disposeTag, makeAgv, makeBadge, makeForklift, makeLoad, makePin, makeRoute, makeTag, makeTruck, makeWorker } from './hubModels.js'
+import { createMotion } from './hubMotion.js'
+import { buildCell, buildOffice, buildPillars, buildScale, makeAmr, makeArm, makeCart, makePod } from './hubProps.js'
 
-export const HALL = { x0: -32, x1: 32, z0: -22, z1: 20 }
+const MAX_DISTANCE = 160
+// 초당 그리는 횟수. 카메라를 움직이는 동안에는 더 자주 그린다
+const FPS = { idle: 30, moving: 60, lite: 24 }
+// 색 보정을 거치면 #e6f3fc로 보이는 하늘색
+const SKY = [2, 2.34, 2.6]
+const HAZE = 0xdcecf8
+const VIEW = { camera: [-19, 45.5, 88.5], target: [7.5, 0, 8] }
+// 위에서 볼 때 화면에 담을 영역
+const TOP_VIEW = { x: 9, z: -4, width: 92, depth: 92 }
+const ROUTE_COLOR = { in: 0xffa85c, out: 0x37e0d0 }
 
-const BAY = { w: 2.8, d: 1.1, levels: [0.35, 2.0, 3.65, 5.3], h: 6.4 }
-const BAYS_PER_ROW = 12
-const RACK_GROUPS = [
-  { code: 'A', zc: -17 },
-  { code: 'B', zc: -9 },
-  { code: 'C', zc: -1 },
-]
+// 소개 화면에서 트럭이 머무는 시간
+const DEMO = { working: 70, waiting: 6 }
 
-// 미니맵이 그릴 랙 영역
-export const RACK_RECTS = RACK_GROUPS.map((group) => ({
-  code: group.code,
-  x0: (-BAYS_PER_ROW * BAY.w) / 2,
-  x1: (BAYS_PER_ROW * BAY.w) / 2,
-  z0: group.zc - BAY.d - 0.1,
-  z1: group.zc + BAY.d + 0.1,
-}))
+const MODELS = { forklift: makeForklift, agv: makeAgv, worker: makeWorker, amr: makeAmr, cart: makeCart }
+const NAMES = { forklift: '지게차', agv: 'AGV', amr: '이동 로봇', worker: '작업자' }
+const TAG_COLOR = { forklift: '#fbbf24', agv: '#38bdf8', amr: '#38bdf8', worker: '#34d17c' }
+const TAG_HEIGHT = { forklift: 3, agv: 1.9, amr: 1.9, worker: 2.2 }
 
-// 냉동·냉장 창고. 랙 구역 오른쪽에 둔다
-export const COLD_ROOMS = [
-  { key: 'frozen', label: '냉동 창고', temp: '-18℃', x0: 19.5, x1: 31.5, z0: -21, z1: -10.5, floor: 0x9fdcff, wall: 0xcfeeff, color: '#38bdf8' },
-  { key: 'chilled', label: '냉장 창고', temp: '3℃', x0: 19.5, x1: 31.5, z0: -9.5, z1: 1, floor: 0xa8e8da, wall: 0xd2f4ec, color: '#2dd4bf' },
-]
-
-// 입고장은 앞쪽 왼편, 출고장은 앞쪽 오른편 바깥에 둔다
-export const DOCK_BAYS = [
-  { id: 'T-101', kind: 'in', label: 'DOCK-IN 1', x: -22, stripe: 0x3b82f6, start: 10 },
-  { id: 'T-102', kind: 'in', label: 'DOCK-IN 2', x: -10, stripe: 0x0ea5e9, start: 36 },
-  { id: 'T-201', kind: 'out', label: 'DOCK-OUT 1', x: 10, stripe: 0xf97316, start: 14 },
-  { id: 'T-202', kind: 'out', label: 'DOCK-OUT 2', x: 22, stripe: 0xef4444, start: 1 },
-]
-
-// 도착, 작업, 출발, 대기 순서로 도는 트럭 한 바퀴
-const TRUCK_PHASES = [
-  ['arriving', 7],
-  ['working', 18],
-  ['leaving', 6],
-  ['waiting', 7],
-]
-const TRUCK_PARK_Z = 26.4
-const TRUCK_FAR_Z = 70
-
-// 판지 색 몇 가지를 섞어 단조롭지 않게 한다
-const CARTON_COLORS = [0xc9a06a, 0xb98a55, 0xd4ad78, 0xbf9560, 0xa97f4e]
-
-function seededRandom(seed) {
-  let state = seed
-  return () => {
-    state = (state * 1664525 + 1013904223) % 4294967296
-    return state / 4294967296
-  }
-}
-
-function makeTag(text, dotColor, width = 320) {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = 80
-  const context = canvas.getContext('2d')
-  context.fillStyle = 'rgba(15, 23, 42, 0.88)'
-  context.beginPath()
-  context.roundRect(2, 2, width - 4, 76, 14)
-  context.fill()
-  context.fillStyle = dotColor
-  context.beginPath()
-  context.arc(34, 40, 11, 0, Math.PI * 2)
-  context.fill()
-  context.fillStyle = '#ffffff'
-  context.font = 'bold 34px system-ui, sans-serif'
-  context.textAlign = 'left'
-  context.textBaseline = 'middle'
-  context.fillText(text, 58, 42)
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }),
-  )
-  sprite.scale.set((width / 320) * 3.6, 0.9, 1)
-  sprite.renderOrder = 10
-  return sprite
-}
-
-function makeSign(text) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 112
-  const context = canvas.getContext('2d')
-  context.fillStyle = '#f8fafc'
-  context.fillRect(0, 0, 256, 112)
-  context.strokeStyle = '#334155'
-  context.lineWidth = 6
-  context.strokeRect(3, 3, 250, 106)
-  context.fillStyle = '#0f172a'
-  context.font = 'bold 68px system-ui, sans-serif'
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.fillText(text, 128, 60)
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) }))
-  sprite.scale.set(2.3, 1, 1)
-  return sprite
-}
-
-function box(width, height, depth, color, x = 0, y = 0, z = 0) {
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(width, height, depth),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.8 }),
-  )
-  mesh.position.set(x, y, z)
-  mesh.castShadow = true
-  mesh.receiveShadow = true
-  return mesh
-}
-
-function cylinder(radius, length, color, x, y, z) {
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius, length, 14),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
-  )
-  mesh.rotation.z = Math.PI / 2
-  mesh.position.set(x, y, z)
-  mesh.castShadow = true
-  return mesh
-}
-
-function carton(width = 0.9, height = 0.7, depth = 0.9) {
-  return box(width, height, depth, CARTON_COLORS[Math.floor(Math.random() * CARTON_COLORS.length)])
-}
-
-// 모델의 앞쪽은 +z
-function makeForklift(withLoad) {
-  const group = new THREE.Group()
-  group.add(box(1.2, 0.8, 1.9, 0xf2b705, 0, 0.75, -0.1))
-  group.add(box(1.2, 0.7, 0.6, 0x3b3f46, 0, 0.7, -1.0))
-  group.add(box(0.9, 0.12, 0.8, 0x24282e, 0, 1.2, 0.15))
-  ;[-0.55, 0.55].forEach((x) => {
-    group.add(box(0.07, 1.3, 0.07, 0x2f343b, x, 1.75, -0.6))
-    group.add(box(0.07, 1.3, 0.07, 0x2f343b, x, 1.75, 0.55))
-  })
-  group.add(box(1.25, 0.07, 1.3, 0x2f343b, 0, 2.4, -0.02))
-  ;[-0.35, 0.35].forEach((x) => group.add(box(0.1, 2.6, 0.12, 0x555c66, x, 1.5, 1.15)))
-  ;[-0.35, 0.35].forEach((x) => group.add(box(0.12, 0.08, 1.3, 0x3b3f46, x, 0.25, 1.75)))
-  ;[-0.6, 0.6].forEach((x) => {
-    group.add(cylinder(0.32, 0.25, 0x1f2328, x, 0.32, 0.5))
-    group.add(cylinder(0.3, 0.25, 0x1f2328, x, 0.3, -0.85))
-  })
-  const driver = box(0.4, 0.6, 0.3, 0x1d4ed8, 0, 1.55, -0.3)
-  group.add(driver)
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf5f5f5 }))
-  head.position.set(0, 2.0, -0.3)
-  group.add(head)
-  if (withLoad) {
-    const load = carton(1.0, 0.8, 1.0)
-    load.position.set(0, 0.7, 1.8)
-    group.add(load)
-  }
-  return group
-}
-
-function makeAgv() {
-  const group = new THREE.Group()
-  group.add(box(1.25, 0.28, 1.7, 0xf1f5f9, 0, 0.3, 0))
-  group.add(box(1.27, 0.06, 1.72, 0x2563eb, 0, 0.2, 0))
-  group.add(box(1.0, 0.05, 0.1, 0x38bdf8, 0, 0.46, 0.8))
-  const pallet = box(1.1, 0.12, 1.1, 0x8a6a45, 0, 0.5, 0)
-  group.add(pallet)
-  const load = carton(0.95, 0.75, 0.95)
-  load.position.set(0, 0.95, 0)
-  group.add(load)
-  return group
-}
-
-function makeWorker() {
-  const group = new THREE.Group()
-  const legs = [-0.12, 0.12].map((x) => {
-    const leg = box(0.16, 0.8, 0.2, 0x2d3748, x, 0.4, 0)
-    leg.geometry.translate(0, -0.4, 0)
-    leg.position.y = 0.8
-    group.add(leg)
-    return leg
-  })
-  group.add(box(0.5, 0.65, 0.3, 0xc6f135, 0, 1.12, 0))
-  group.add(box(0.52, 0.08, 0.32, 0xf5f5f5, 0, 1.0, 0))
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), new THREE.MeshStandardMaterial({ color: 0xe0b48f }))
-  head.position.y = 1.62
-  group.add(head)
-  const helmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0xffd23f }),
-  )
-  helmet.position.y = 1.65
-  group.add(helmet)
-  group.userData.legs = legs
-  group.traverse((object) => {
-    object.castShadow = true
-  })
-  return group
-}
-
-// 모델의 앞쪽(운전석)은 +z, 짐칸 뒤쪽은 -z
-function makeTruck(stripe) {
-  const group = new THREE.Group()
-  group.add(box(2.7, 3.0, 8.4, 0xeceff3, 0, 2.5, -1.4))
-  group.add(box(2.74, 0.45, 8.0, stripe, 0, 2.2, -1.4))
-  group.add(box(2.4, 0.5, 11, 0x363b42, 0, 0.75, 0))
-  group.add(box(2.5, 2.2, 2.0, 0xf8fafc, 0, 1.9, 4.0))
-  group.add(box(2.52, 0.9, 0.05, 0x1e293b, 0, 2.5, 5.03))
-  group.add(box(2.6, 0.2, 0.3, 0x363b42, 0, 0.9, 5.1))
-  // 열린 뒷문 안쪽
-  group.add(box(2.5, 2.8, 0.1, 0x1f2937, 0, 2.5, -5.58))
-  ;[-1.3, 1.3].forEach((x) => {
-    ;[-4.6, -3.3, 4.0].forEach((z) => group.add(cylinder(0.5, 0.35, 0x1f2328, x, 0.5, z)))
-  })
-  return group
-}
-
-// 냉동·냉장 창고 안에 놓는 작은 랙
-function makeMiniRack(bays, palette) {
-  const group = new THREE.Group()
-  const bayWidth = 2.4
-  const depth = 0.9
-  const levels = [0.25, 1.55, 2.85]
-  const total = bays * bayWidth
-  for (let index = 0; index <= bays; index += 1) {
-    const x = -total / 2 + index * bayWidth
-    ;[-1, 1].forEach((side) => group.add(box(0.1, 3.8, 0.1, 0x2a5db0, x, 1.9, (side * depth) / 2)))
-  }
-  levels.forEach((level) => {
-    ;[-1, 1].forEach((side) => group.add(box(total, 0.12, 0.08, 0xe8791f, 0, level, (side * depth) / 2)))
-    for (let index = 0; index < bays; index += 1) {
-      const x = -total / 2 + (index + 0.5) * bayWidth
-      const item = box(
-        1.6,
-        0.8 + Math.random() * 0.3,
-        0.7,
-        palette[(index + Math.round(level * 3)) % palette.length],
-        x,
-        level + 0.5,
-        0,
-      )
-      group.add(item)
-    }
-  })
-  return group
-}
-
-// 문이 한쪽에 난 반투명 냉동·냉장 창고. 안쪽 랙과 상자가 벽 너머로 보인다
-function buildColdRoom(scene, room) {
-  const wallHeight = 4.6
-  const thick = 0.25
-  const doorWidth = 3.6
-  const width = room.x1 - room.x0
-  const depth = room.z1 - room.z0
-  const cx = (room.x0 + room.x1) / 2
-  const cz = (room.z0 + room.z1) / 2
-
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, depth),
-    new THREE.MeshStandardMaterial({ color: room.floor, roughness: 0.4 }),
-  )
-  floor.rotation.x = -Math.PI / 2
-  floor.position.set(cx, 0.035, cz)
-  floor.receiveShadow = true
-  scene.add(floor)
-
-  const wallMaterial = new THREE.MeshStandardMaterial({
-    color: room.wall,
-    transparent: true,
-    opacity: 0.5,
-    roughness: 0.3,
-    depthWrite: false,
-  })
-  const wall = (w, h, d, x, y, z) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMaterial)
-    mesh.position.set(x, y, z)
-    scene.add(mesh)
-  }
-  wall(width, wallHeight, thick, cx, wallHeight / 2, room.z0)
-  wall(width, wallHeight, thick, cx, wallHeight / 2, room.z1)
-  wall(thick, wallHeight, depth, room.x1, wallHeight / 2, cz)
-  const segment = (depth - doorWidth) / 2
-  wall(thick, wallHeight, segment, room.x0, wallHeight / 2, room.z0 + segment / 2)
-  wall(thick, wallHeight, segment, room.x0, wallHeight / 2, room.z1 - segment / 2)
-  wall(thick, wallHeight - 3.2, doorWidth, room.x0, 3.2 + (wallHeight - 3.2) / 2, cz)
-
-  // 출입문 비닐 커튼
-  const curtain = new THREE.MeshStandardMaterial({ color: 0x6f9fc4, transparent: true, opacity: 0.55 })
-  for (let index = 0; index < 3; index += 1) {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 3.2, doorWidth / 3 - 0.06), curtain)
-    strip.position.set(room.x0, 1.6, cz + (index - 1) * (doorWidth / 3))
-    scene.add(strip)
-  }
-
-  const glow = new THREE.PointLight(room.color, 14, 16)
-  glow.position.set(cx, 4, cz)
-  scene.add(glow)
-
-  const palette = room.key === 'frozen' ? [0xe6f4ff, 0xcfe8fb, 0xf4fbff] : [0xe3f6ee, 0xcdeee2, 0xf1fbf7]
-  const back = makeMiniRack(4, palette)
-  back.position.set(cx, 0, room.z0 + 1.0)
-  scene.add(back)
-  const side = makeMiniRack(3, palette)
-  side.rotation.y = Math.PI / 2
-  side.position.set(room.x1 - 1.0, 0, cz + 0.8)
-  scene.add(side)
-
-  const tag = makeTag(`${room.label} ${room.temp}`, room.color, 420)
-  tag.scale.set(4.7, 0.9, 1)
-  tag.position.set(room.x0 - 0.3, 5.9, cz)
-  scene.add(tag)
-  return { tag, room }
-}
-
-// 입고장·출고장 바깥 주차장과 구획
-function buildYard(scene) {
-  const asphalt = new THREE.MeshStandardMaterial({ color: 0x4b525a, roughness: 0.95 })
-  const patch = (x0, x1, z0, z1, material) => {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), material)
-    mesh.rotation.x = -Math.PI / 2
-    mesh.position.set((x0 + x1) / 2, 0.015, (z0 + z1) / 2)
-    mesh.receiveShadow = true
-    scene.add(mesh)
-  }
-  patch(-40, 40, HALL.z1 + 0.2, 80, asphalt)
-
-  const paint = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 })
-  DOCK_BAYS.forEach((bay) => {
-    ;[-2.3, 2.3].forEach((offset) => patch(bay.x + offset - 0.07, bay.x + offset + 0.07, HALL.z1 + 1.5, 62, paint))
-    // 하역장 범퍼
-    scene.add(box(2.4, 1.0, 0.7, 0x20242a, bay.x, 0.5, HALL.z1 + 0.5))
-  })
-
-  const inbound = makeTag('입고장 DOCK-IN', '#22c55e', 380)
-  inbound.scale.set(4.3, 0.9, 1)
-  inbound.position.set(-16, 6.5, HALL.z1 + 1)
-  scene.add(inbound)
-  const outbound = makeTag('출고장 DOCK-OUT', '#f97316', 400)
-  outbound.scale.set(4.5, 0.9, 1)
-  outbound.position.set(16, 6.5, HALL.z1 + 1)
-  scene.add(outbound)
-}
-
-// 하역장 안쪽 입고 검수 구역과 출고 구역
-function buildStaging(scene) {
-  const zone = (x0, x1, z0, z1, color) => {
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(x1 - x0, z1 - z0),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false }),
-    )
-    mesh.rotation.x = -Math.PI / 2
-    mesh.position.set((x0 + x1) / 2, 0.03, (z0 + z1) / 2)
-    scene.add(mesh)
-  }
-  zone(-28, -4, 15, 19.8, 0x3b82f6)
-  zone(4, 28, 15, 19.8, 0xf97316)
-  const inboundTag = makeTag('입고 검수 구역', '#3b82f6', 380)
-  inboundTag.scale.set(4.3, 0.9, 1)
-  inboundTag.position.set(-26, 3.2, 14.6)
-  scene.add(inboundTag)
-  const outboundTag = makeTag('출고 구역', '#f97316', 320)
-  outboundTag.position.set(26, 3.2, 14.6)
-  scene.add(outboundTag)
-}
-
-export function createHubScene(container, { onFrame, onDock, onEvent }) {
+// quiet면 이름표와 조작 없이 뒤에 깔리는 배경으로만 쓴다
+export function createHubScene(container, { quiet = false, onFrame, onSelect }) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(0xc9d3dd)
-  scene.fog = new THREE.Fog(0xc9d3dd, 70, 150)
+  scene.background = new THREE.Color(...SKY)
+  scene.fog = new THREE.Fog(HAZE, 110, 200)
 
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300)
-  camera.position.set(-22, 33, 68)
+  const camera = new THREE.PerspectiveCamera(40, 1, 2, 420)
+  camera.position.set(...VIEW.camera)
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
-  renderer.domElement.setAttribute('aria-label', '3D 물류센터 시연 화면')
+  // CPU로 그리는 브라우저에서는 움직이는 장비를 가볍게 그린다. 배경 화질은 같다
+  const lite = drawsOnCpu()
+  const renderer = new THREE.WebGLRenderer({ antialias: !lite })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, lite ? 1.5 : 2))
+  renderer.autoClear = false
+  renderer.toneMapping = THREE.NeutralToneMapping
+  renderer.toneMappingExposure = 1.05
+  renderer.domElement.setAttribute('aria-label', '3D 물류센터 화면')
   container.appendChild(renderer.domElement)
 
   const controls = new OrbitControls(camera, renderer.domElement)
-  controls.target.set(2, 0, 11)
-  controls.enableDamping = true
+  controls.target.set(...VIEW.target)
+  // 느린 브라우저는 손을 떼면 바로 멈춰 선명한 그림으로 돌아간다
+  controls.enableDamping = !lite
+  controls.dampingFactor = 0.12
   controls.maxPolarAngle = Math.PI / 2.1
   controls.minDistance = 12
-  controls.maxDistance = 95
-  controls.update()
+  controls.maxDistance = MAX_DISTANCE
+  controls.enabled = !quiet
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa7b4, 1.5))
-  const sun = new THREE.DirectionalLight(0xffffff, 1.7)
-  sun.position.set(22, 42, 26)
-  sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
-  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 40, bottom: -40, near: 1, far: 120 })
-  sun.shadow.bias = -0.0004
+  const studio = new RoomEnvironment()
+  const filter = new THREE.PMREMGenerator(renderer)
+  const reflections = filter.fromScene(studio, 0.04)
+  scene.environment = reflections.texture
+  scene.environmentIntensity = 0.42
+  filter.dispose()
+  studio.dispose()
+
+  const ambient = new THREE.HemisphereLight(0xffffff, 0x7f8ea3, 0.95)
+  scene.add(ambient)
+  const sun = new THREE.DirectionalLight(0xfff6e8, 2.1)
+  sun.position.set(24, 44, 28)
   scene.add(sun)
 
-  buildHall(scene)
-  buildRacks(scene)
-  const conveyorBoxes = buildConveyor(scene)
-  buildClutter(scene)
-  const coldTags = COLD_ROOMS.map((room) => buildColdRoom(scene, room))
-  buildYard(scene)
-  buildStaging(scene)
+  const kit = createKit()
+  buildHall(scene, kit)
+  buildRacks(scene, kit)
+  const rollBelt = buildConveyor(scene, kit)
+  buildScanners(scene, kit)
+  buildColdRooms(scene, kit)
+  const moveDoors = buildYard(scene, kit)
+  buildClutter(scene, kit, makeLoad)
+  buildPillars(scene, kit)
+  buildYardStack(scene, kit)
+  buildOffice(scene, kit)
+  buildScale(scene, kit, makeLoad)
+  const rollOut = buildCell(scene, kit, paintFloor)
+  mergeStatic(scene)
+  markStill(scene)
+  const backdrop = createBackdrop(renderer, scene, camera, { lite, ambient })
 
-  // 움직이는 것들
-  const movers = []
-  function addMover(object, points, speed, kind, y = 0) {
-    const curve = new THREE.CatmullRomCurve3(
-      points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
-      true,
-      'centripetal',
-    )
-    scene.add(object)
-    movers.push({ object, curve, length: curve.getLength(), speed, kind, y, u: Math.random() })
-    return object
-  }
-
-  const forklift1 = addMover(
-    makeForklift(true),
-    [[-20, -13], [20, -13], [20, -5], [-20, -5]],
-    3.2,
-    'forklift',
-  )
-  const forkliftTag = makeTag('지게차 #F-01', '#f59e0b')
-  forkliftTag.position.set(0, 3.6, 0)
-  forklift1.add(forkliftTag)
-  addMover(makeForklift(false), [[-6, 3], [18, 3], [18, 10], [-6, 10]], 2.8, 'forklift')
-  const agv1 = addMover(makeAgv(), [[-22, 5], [22, 5], [22, 8], [-22, 8]], 2.4, 'agv')
-  const agvTag = makeTag('AGV #A-01', '#3b82f6')
-  agvTag.position.set(0, 2.4, 0)
-  agv1.add(agvTag)
-  // 출고 구역과 출고장 사이를 오가는 AGV
-  addMover(makeAgv(), [[10.5, 15.8], [10.5, 19.4], [11.9, 19.4], [11.9, 15.8]], 1.5, 'agv')
-  addMover(makeAgv(), [[22.5, 15.8], [22.5, 19.4], [23.9, 19.4], [23.9, 15.8]], 1.5, 'agv')
-  // 입고장에서 검수 구역으로 짐을 옮기는 지게차
-  const inboundForklift = addMover(
-    makeForklift(true),
-    [[-22.8, 19.6], [-22.8, 15.6], [-21.2, 15.6], [-21.2, 19.6]],
-    2.4,
-    'forklift',
-  )
-  const inboundTag = makeTag('입고 하차 #F-02', '#22c55e', 340)
-  inboundTag.position.set(0, 3.6, 0)
-  inboundForklift.add(inboundTag)
-  addMover(makeForklift(true), [[-10.8, 19.6], [-10.8, 15.6], [-9.2, 15.6], [-9.2, 19.6]], 2.2, 'forklift')
-  // 냉동 창고 안 지게차와 냉장 창고 작업자
-  const coldForklift = addMover(makeForklift(true), [[22, -17], [27, -17], [27, -13.5], [22, -13.5]], 1.8, 'forklift')
-  const coldTag = makeTag('지게차 #F-03', '#38bdf8', 320)
-  coldTag.position.set(0, 3.6, 0)
-  coldForklift.add(coldTag)
-  addMover(makeWorker(), [[22, -6], [27, -6], [27, -4.5], [22, -4.5]], 1.0, 'worker')
-  addMover(makeWorker(), [[-12, -13], [-3, -13], [-3, -12], [-12, -12]], 1.2, 'worker')
-  addMover(makeWorker(), [[8, -5], [15, -5], [15, -4], [8, -4]], 1.1, 'worker')
-  addMover(makeWorker(), [[-10, 10.5], [10, 10.5], [10, 9.5], [-10, 9.5]], 1.0, 'worker')
-
-  // 이름표는 글자가 바뀔 때마다 새로 만든다
-  function replaceTag(parent, oldTag, next) {
-    if (oldTag) {
-      parent.remove(oldTag)
-      oldTag.material.map?.dispose()
-      oldTag.material.dispose()
-    }
-    parent.add(next)
-    return next
-  }
-  function setTruckTag(truck, name) {
-    const tag = makeTag(`${truck.kind === 'in' ? '입고' : '출고'} ${name}`, truck.kind === 'in' ? '#22c55e' : '#f97316', 340)
-    tag.position.set(0, 5.4, 0)
-    truck.tag = replaceTag(truck.object, truck.tag, tag)
-  }
-
-  // 입고·출고 트럭. 후진으로 들어와 작업하고 앞으로 나간다
-  const trucks = DOCK_BAYS.map((bay) => {
-    const object = makeTruck(bay.stripe)
-    const truck = { ...bay, object, t: reducedMotion ? 10 : bay.start, phase: '', z: TRUCK_PARK_Z, tag: null }
-    setTruckTag(truck, bay.id)
-    scene.add(object)
-    return truck
+  // 검수대에 서 있는 작업자
+  const inspectors = [
+    { x: INSPECT_DESK.x, z: INSPECT_DESK.z + 1, turn: Math.PI },
+    ...DOCK_BAYS.filter((bay) => bay.kind === 'in').map((bay) => ({ x: bay.x + 1.9, z: BELT.gate, turn: -Math.PI / 2 })),
+    { x: SCALE.x, z: SCALE.z + 1.3, turn: Math.PI },
+    ...DOCK_BAYS.filter((bay) => bay.kind === 'out').map((bay) => ({ x: bay.x + 1.9, z: SCANNER.gate, turn: -Math.PI / 2 })),
+  ].map((spot) => {
+    const worker = makeWorker(kit)
+    worker.position.set(spot.x, 0, spot.z)
+    worker.rotation.y = spot.turn
+    scene.add(worker)
+    return worker
   })
-  const cycle = TRUCK_PHASES.reduce((sum, [, length]) => sum + length, 0)
-  const dockSnapshot = () => trucks.map((truck) => ({ id: truck.id, kind: truck.kind, label: truck.label, phase: truck.phase }))
 
-  const phaseEvent = {
-    arriving: (truck) => ({
-      tone: 'blue',
-      title: `${truck.kind === 'in' ? '입고' : '출고'} 차량 ${truck.id} 도착`,
-      detail: `(${truck.label})`,
-    }),
-    working: (truck) => ({
-      tone: 'green',
-      title: truck.kind === 'in' ? `${truck.id} 하차 시작` : `${truck.id} 상차 시작`,
-      detail: `(${truck.label})`,
-    }),
-    leaving: (truck) => ({ tone: 'purple', title: `${truck.id} 출발`, detail: `(${truck.label})` }),
+  // ---- 이름표 ----
+  // 장면과 따로 화면 픽셀 좌표로 그려 글자가 흐려지지 않는다
+  const labels = new THREE.Scene()
+  const labelCamera = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1)
+  const tags = new Set()
+  const labelRatio = () => renderer.getPixelRatio() * (container.clientWidth < 700 ? 0.9 : 1)
+  function addTag(tag) {
+    tag.userData.tag.redraw(labelRatio())
+    labels.add(tag)
+    tags.add(tag)
+    return tag
+  }
+  function dropTag(tag) {
+    tags.delete(tag)
+    disposeTag(tag)
+  }
+  function putTag(parent, old, options, [x, y, z]) {
+    if (old) {
+      dropTag(old)
+    }
+    return addTag(makeTag({ parent, spot: new THREE.Vector3(x, y, z) }, options))
+  }
+  putTag(scene, null, { title: '입고장', color: '#4b9bff', large: true, priority: 5 }, [INSPECT_DESK.x, 4.2, 20.4])
+  putTag(scene, null, { title: '출고장', color: '#fb923c', large: true, priority: 5 }, [16, 4.2, 20.4])
+  putTag(scene, null, { title: '입고 검수 구역', color: '#4b9bff', large: true, priority: 4 }, [INSPECT_DESK.x, 3.2, BELT.gate])
+  putTag(scene, null, { title: '출고 검수 구역', color: '#fb923c', large: true, priority: 4 }, [16, 3.4, SCANNER.gate])
+  putTag(scene, null, { title: CELL.label, color: '#a3e635', large: true, priority: 4 }, [CELL.aisle, 3.2, -10])
+  const coldTags = COLD_ROOMS.map((room) => ({ room, tag: null }))
+  function labelCold(values) {
+    coldTags.forEach((item) => {
+      const { room } = item
+      const percent = values?.[room.key]
+      const sub = !values ? '' : percent === null ? '등록된 위치 없음' : `사용률 ${percent}%`
+      // 두 창고 이름표가 겹치지 않게 앞뒤로 떼어 놓는다
+      const spot = room.key === 'frozen' ? [room.x0 + 1.5, 5, room.z0 + 1] : [room.x1 - 3.5, 5, room.z1 - 1]
+      item.tag = putTag(scene, item.tag, { title: room.label, sub, color: room.color, large: true, priority: 6 }, spot)
+    })
   }
 
-  let live = false
+  // ---- 움직이는 것들 ----
+  const motion = createMotion({ onTruck: handleTruck })
 
-  function updateTrucks(delta, announce) {
-    if (live) {
-      return
-    }
-    let changed = false
-    trucks.forEach((truck) => {
-      if (!reducedMotion) {
-        truck.t = (truck.t + delta) % cycle
+  const movers = motion.vehicles.map((vehicle) => {
+    const object = MODELS[vehicle.kind](kit)
+    scene.add(object)
+    return { vehicle, object, tag: null, text: '', plan: null, route: null, badges: [], marked: '' }
+  })
+  const trucks = motion.bays.map((bay) => {
+    const object = makeTruck(kit, bay.stripe)
+    object.position.x = bay.x
+    scene.add(object)
+    return { bay, object, tag: null, parked: false }
+  })
+  function labelTruck(id, title, sub) {
+    const truck = trucks.find((item) => item.bay.id === id)
+    truck.tag = putTag(truck.object, truck.tag, { title, sub, color: truck.bay.kind === 'in' ? '#4b9bff' : '#fb923c', priority: 7 }, [0, 4.6, 0.5])
+  }
+
+  const cargo = new Map()
+  function syncLoads() {
+    motion.loads.forEach((load) => {
+      let object = cargo.get(load.id)
+      if (!object) {
+        object = makeLoad(kit, load.id)
+        cargo.set(load.id, object)
+        scene.add(object)
       }
-      let rest = truck.t
-      let phase = 'waiting'
-      let progress = 0
-      for (const [name, length] of TRUCK_PHASES) {
-        if (rest < length) {
-          phase = name
-          progress = rest / length
-          break
-        }
-        rest -= length
+      object.position.set(load.x, load.y, load.z)
+      object.rotation.y = load.heading
+      object.scale.setScalar(load.scale)
+      object.userData.alive = true
+    })
+    cargo.forEach((object, id) => {
+      if (!object.userData.alive) {
+        object.removeFromParent()
+        object.children.forEach((part) => part.geometry.dispose())
+        cargo.delete(id)
       }
-      let z = TRUCK_PARK_Z
-      if (phase === 'arriving') {
-        z = TRUCK_FAR_Z + (TRUCK_PARK_Z - TRUCK_FAR_Z) * (1 - (1 - progress) ** 3)
-      } else if (phase === 'leaving') {
-        z = TRUCK_PARK_Z + (TRUCK_FAR_Z - TRUCK_PARK_Z) * progress ** 3
-      }
-      truck.z = z
-      truck.object.position.set(truck.x, 0, z)
-      truck.object.visible = phase !== 'waiting'
-      if (phase !== truck.phase) {
-        truck.phase = phase
-        changed = true
-        if (announce && phaseEvent[phase]) {
-          onEvent?.(phaseEvent[phase](truck))
-        }
+      object.userData.alive = false
+    })
+  }
+
+  // 적재 구역의 선반과 로봇 팔
+  const pods = motion.cell.pods.map((pod) => {
+    const object = makePod(kit)
+    scene.add(object)
+    return { pod, object }
+  })
+  const arms = motion.cell.arms.map((arm) => {
+    const object = makeArm(kit)
+    object.position.set(arm.x, 0, arm.z)
+    scene.add(object)
+    return { arm, object }
+  })
+  // 상자는 수가 많아 한 번에 묶어 그린다
+  const { w, h } = CELL.carton
+  const cartons = new THREE.InstancedMesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshStandardMaterial({ map: kit.texture('carton'), roughness: 0.8 }), 160)
+  cartons.frustumCulled = false
+  scene.add(cartons)
+  const spotOf = new THREE.Object3D()
+  const tint = new THREE.Color()
+  function syncCell() {
+    pods.forEach(({ pod, object }) => object.position.set(pod.x, pod.y, pod.z))
+    arms.forEach(({ arm, object }) => object.userData.pose(arm))
+    cartons.count = 0
+    motion.cell.cartons.forEach((carton) => {
+      if (cartons.count < 160) {
+        spotOf.position.set(carton.x, carton.y + h / 2, carton.z)
+        spotOf.rotation.y = carton.heading
+        spotOf.updateMatrix()
+        cartons.setMatrixAt(cartons.count, spotOf.matrix)
+        cartons.setColorAt(cartons.count, tint.setHex(CELL.colors[carton.id % CELL.colors.length]))
+        cartons.count += 1
       }
     })
-    if (changed) {
-      onDock?.(dockSnapshot())
+    cartons.instanceMatrix.needsUpdate = true
+    cartons.instanceColor.needsUpdate = true
+  }
+
+  // ---- 눌러서 고르기 ----
+  // 화면에 그리지 않는 상자로 대상을 찾는다. key는 정보창이 읽는 이름
+  const pickers = []
+  function addPicker(parent, key, [sx, sy, sz], [x, y, z], pin = sy) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial())
+    mesh.visible = false
+    mesh.position.set(x, y + sy / 2, z)
+    mesh.userData = { key, pin, base: y }
+    parent.add(mesh)
+    pickers.push(mesh)
+  }
+  movers.forEach(({ vehicle, object }) => {
+    const forklift = vehicle.kind === 'forklift'
+    addPicker(object, `vehicle:${vehicle.name}`, forklift ? [1.5, 2.6, 3.6] : [1.2, vehicle.kind === 'amr' ? 1.4 : 1.9, 1.4], [0, 0, forklift ? 0.4 : 0])
+  })
+  trucks.forEach(({ bay, object }) => addPicker(object, `dock:${bay.id}`, [2.7, 4.2, 11], [0, 0, 0]))
+  arms.forEach(({ arm, object }) => addPicker(object, `arm:${arm.name}`, [1.3, 2.4, 1.3], [0, 0, 0]))
+  COLD_ROOMS.forEach((room) => addPicker(scene, `cold:${room.key}`, [room.x1 - room.x0, 4.6, room.z1 - room.z0], [(room.x0 + room.x1) / 2, 0, (room.z0 + room.z1) / 2]))
+  RACK_RECTS.forEach((rack) => {
+    for (let bay = 0; bay < BAYS_PER_ROW; bay += 1) {
+      addPicker(scene, `rack:${rack.code}:${bay}`, [BAY.w, BAY.h, rack.z1 - rack.z0], [rack.x0 + (bay + 0.5) * BAY.w, 0, (rack.z0 + rack.z1) / 2])
+    }
+  })
+  DOCK_BAYS.filter((bay) => bay.kind === 'in').forEach((bay) => addPicker(scene, `zone:inspect-in:${bay.id}`, [2, 2.6, 2.4], [bay.x, 0, BELT.gate]))
+  DOCK_BAYS.filter((bay) => bay.kind === 'out').forEach((bay) => addPicker(scene, `zone:inspect-out:${bay.id}`, [1.9, 2.3, 2.3], [bay.x, 0, SCANNER.gate]))
+
+  const pin = makePin()
+  pin.visible = false
+  pin.userData.tag.redraw(labelRatio())
+  labels.add(pin)
+  const outline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x60a5fa, depthTest: false, transparent: true }))
+  outline.renderOrder = 17
+  outline.visible = false
+  scene.add(outline)
+  let selected = null
+
+  // 정보창이 덮는 왼쪽 너비와 그만큼 비켜 놓은 화면 거리
+  let covered = 0
+  let nudge = 0
+
+  function select(key, panel = 0) {
+    covered = panel
+    selected = pickers.find((mesh) => mesh.userData.key === key) ?? null
+    pin.visible = Boolean(selected)
+    outline.visible = Boolean(selected)
+    if (selected) {
+      outline.geometry.dispose()
+      outline.geometry = new THREE.EdgesGeometry(selected.geometry)
     }
   }
-  updateTrucks(0, false)
 
-  // 서버 데이터가 있으면 트럭과 냉동·냉장 표시를 그 값으로 바꾼다. null이면 시연으로 돌아간다
+  const ray = new THREE.Raycaster()
+  ray.layers.enableAll()
+  const pointer = new THREE.Vector2()
+  function findTarget(event) {
+    const area = renderer.domElement.getBoundingClientRect()
+    pointer.set(((event.clientX - area.left) / area.width) * 2 - 1, 1 - ((event.clientY - area.top) / area.height) * 2)
+    ray.setFromCamera(pointer, camera)
+    const hits = ray.intersectObjects(pickers.filter((mesh) => mesh.parent === scene || mesh.parent.visible), false)
+    // 유리 안쪽의 작업자는 창고보다 먼저 고른다
+    const first = hits[0]?.object.userData.key
+    const inside = first?.startsWith('cold') && hits.find((item) => item.object.userData.key.startsWith('vehicle'))
+    return inside ? inside.object.userData.key : (first ?? null)
+  }
+  let pressed = null
+  let hovered = 0
+  function onPress(event) {
+    pressed = [event.clientX, event.clientY]
+  }
+  function onRelease(event) {
+    if (pressed && Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) < 5) {
+      onSelect?.(findTarget(event))
+    }
+    pressed = null
+  }
+  function onHover(event) {
+    if (event.buttons || event.timeStamp - hovered < 80) {
+      return
+    }
+    hovered = event.timeStamp
+    renderer.domElement.style.cursor = findTarget(event) ? 'pointer' : 'grab'
+  }
+  renderer.domElement.addEventListener('pointerdown', onPress)
+  renderer.domElement.addEventListener('pointerup', onRelease)
+  renderer.domElement.addEventListener('pointermove', onHover)
+
+  let showRoutes = !quiet
+
+  // 동선의 번호표. 지나온 지점은 체크로 바꾼다
+  function syncBadges(mover) {
+    const { vehicle } = mover
+    const focus = selected?.userData.key === `vehicle:${vehicle.name}`
+    const stops = showRoutes || focus ? vehicle.stops : null
+    const mark = stops ? `${vehicle.done}:${vehicle.step}:${focus}` : ''
+    if (mark === mover.marked) {
+      return
+    }
+    mover.marked = mark
+    mover.badges.forEach(dropTag)
+    mover.badges = (stops ?? []).map((stop, index) => {
+      const passed = index < vehicle.step
+      const color = passed ? '#16a34a' : vehicle.tone === 'in' ? '#e07b16' : '#0891b2'
+      const anchor = { parent: scene, spot: new THREE.Vector3(stop.x, 0.15, stop.z) }
+      return addTag(makeBadge(anchor, passed ? '✓' : String(index + 1), color, passed || index === vehicle.step, focus ? 8 : 1))
+    })
+  }
+
+  function syncMovers(delta, time) {
+    movers.forEach((mover) => {
+      const { vehicle, object } = mover
+      object.position.set(vehicle.x, 0, vehicle.z)
+      object.rotation.y = vehicle.heading
+      object.userData.pose(vehicle, time)
+      if (vehicle.job) {
+        const text = vehicle.plan ? `${vehicle.job} 중` : vehicle.moving ? '이동 중' : '대기'
+        if (text !== mover.text) {
+          mover.text = text
+          mover.tag = putTag(object, mover.tag, { title: `${NAMES[vehicle.kind]} ${vehicle.name} · ${text}`, color: TAG_COLOR[vehicle.kind], priority: vehicle.plan ? 3 : 2 }, [0, TAG_HEIGHT[vehicle.kind], 0])
+        }
+      }
+      syncBadges(mover)
+      const plan = showRoutes || selected?.userData.key === `vehicle:${vehicle.name}` ? vehicle.plan : null
+      if (plan !== mover.plan) {
+        mover.plan = plan
+        mover.route?.userData.dispose()
+        mover.route = plan && makeRoute(plan, ROUTE_COLOR[vehicle.tone])
+        if (mover.route) {
+          scene.add(mover.route)
+        }
+      }
+      mover.route?.userData.flow(delta)
+    })
+    trucks.forEach((truck) => {
+      const { bay, object } = truck
+      const parked = object.position.z === bay.truckZ
+      object.position.z = bay.truckZ
+      object.visible = bay.truckZ < 73
+      // 서 있는 트럭은 고화질 배경에 함께 그려 둔다
+      if (parked !== truck.parked) {
+        truck.parked = parked
+        setStill(object, parked)
+        backdrop.refresh()
+      }
+    })
+    inspectors.forEach((worker) => worker.userData.pose(null, time))
+  }
+
+  // ---- 소개 화면의 시연 ----
+  let started = false
+  const demo = DOCK_BAYS.map((bay, index) => ({ bay, phase: index % 2 ? 'waiting' : 'working', left: index % 2 ? 4 + index * 5 : DEMO.working - index * 12 }))
+
+  function applyDemo() {
+    const docks = Object.fromEntries(
+      demo.map(({ bay, phase }) => {
+        const here = phase === 'arriving' || phase === 'working'
+        const working = phase === 'working'
+        return [bay.id, { truck: here ? 'docked' : 'away', unload: working && bay.kind === 'in', load: working && bay.kind === 'out' }]
+      }),
+    )
+    motion.setWork({ docks, putaway: true, picking: true })
+  }
+
+  function setDemoPhase(item, phase) {
+    item.phase = phase
+    item.left = DEMO[phase] ?? Infinity
+    applyDemo()
+  }
+
+  // 트럭이 도착하거나 떠난 뒤 시연 단계를 넘긴다
+  function handleTruck(bay, event) {
+    if (!quiet || !started) {
+      return
+    }
+    const item = demo.find((entry) => entry.bay.id === bay.id)
+    if (event === 'docked') {
+      setDemoPhase(item, 'working')
+    } else if (event === 'away') {
+      setDemoPhase(item, 'waiting')
+    }
+  }
+
+  function stepDemo(delta) {
+    demo.forEach((item) => {
+      item.left -= delta
+      if (item.left <= 0) {
+        setDemoPhase(item, item.phase === 'waiting' ? 'arriving' : 'leaving')
+      }
+    })
+  }
+
+  // ---- 입고·출고 상태 연결 ----
+  let settled = false
   function setLive(data) {
-    live = Boolean(data)
-    if (!data) {
-      trucks.forEach((truck) => setTruckTag(truck, truck.id))
-      coldTags.forEach((cold) => {
-        const tag = makeTag(`${cold.room.label} ${cold.room.temp}`, cold.room.color, 420)
-        tag.scale.set(4.7, 0.9, 1)
-        tag.position.copy(cold.tag.position)
-        cold.tag.parent.add(tag)
-        cold.tag.parent.remove(cold.tag)
-        cold.tag = tag
-      })
-      onDock?.(dockSnapshot())
+    labelCold(data.cold)
+    const docks = {}
+    data.docks.forEach((dock) => {
+      docks[dock.bay] = dock.work
+      labelTruck(dock.bay, `${dock.kind === 'in' ? '입고' : '출고'} ${dock.id}`, `${dock.label} · ${dock.text}`)
+    })
+    motion.setWork({ docks, putaway: data.putaway, picking: data.picking })
+    if (!settled || reducedMotion) {
+      settled = true
+      motion.settle()
+    }
+  }
+
+  if (quiet) {
+    applyDemo()
+  } else {
+    labelCold(null)
+    motion.setWork({ docks: {}, putaway: false, picking: false })
+  }
+  motion.settle()
+  started = true
+
+  // ---- 시점 ----
+  let view = '3d'
+  function setView(name) {
+    view = name
+    renderer.domElement.style.visibility = name === '2d' ? 'hidden' : ''
+    if (name === '2d') {
       return
     }
-    const used = new Set()
-    data.docks.forEach((dock) => {
-      const truck = trucks.find((item) => item.id === dock.bay)
-      used.add(truck.id)
-      setTruckTag(truck, dock.id)
-      truck.z = dock.phase === 'arriving' ? 44 : TRUCK_PARK_Z
-      truck.object.position.set(truck.x, 0, truck.z)
-      truck.object.visible = dock.phase !== 'waiting'
-    })
-    trucks.forEach((truck) => {
-      if (!used.has(truck.id)) {
-        truck.object.visible = false
+    const top = name === 'top'
+    controls.enableRotate = !top
+    controls.mouseButtons.LEFT = top ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
+    controls.touches.ONE = top ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE
+    // 세로로 긴 화면은 창고가 잘리지 않게 뒤로 물러난다
+    const back = Math.min(1.6, Math.max(1, 1.35 / camera.aspect))
+    scene.fog.near = top ? 400 : 110 * back
+    scene.fog.far = top ? 500 : 200 * back
+    if (top) {
+      const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      const height = Math.max(TOP_VIEW.depth, TOP_VIEW.width / camera.aspect) / 2 / half
+      controls.maxDistance = Math.max(MAX_DISTANCE, height)
+      controls.target.set(TOP_VIEW.x, 0, TOP_VIEW.z)
+      camera.position.set(TOP_VIEW.x, height, TOP_VIEW.z + 0.01)
+    } else {
+      controls.maxDistance = MAX_DISTANCE
+      controls.target.set(...VIEW.target)
+      camera.position.set(...VIEW.camera).sub(controls.target).multiplyScalar(back).add(controls.target)
+    }
+    controls.update()
+  }
+
+  // 1보다 작으면 가까이, 크면 멀리
+  function zoom(ratio) {
+    const offset = camera.position.clone().sub(controls.target)
+    offset.setLength(THREE.MathUtils.clamp(offset.length() * ratio, controls.minDistance, controls.maxDistance))
+    camera.position.copy(controls.target).add(offset)
+  }
+
+  function setRoutes(visible) {
+    showRoutes = visible
+  }
+
+  // 이름표를 화면 픽셀에 맞춰 놓고, 겹치면 중요한 것만 남긴다
+  const spot = new THREE.Vector3()
+  function toScreen(point) {
+    point.project(camera)
+    return { x: ((point.x + 1) / 2) * container.clientWidth, y: ((point.y + 1) / 2) * container.clientHeight, ahead: point.z < 1 }
+  }
+  function setLabel(sprite, centerX, bottom) {
+    const ratio = renderer.getPixelRatio()
+    const [width, height] = sprite.userData.tag.pixels
+    sprite.scale.set(width / ratio, height / ratio, 1)
+    sprite.position.set(Math.round(centerX * ratio - width / 2) / ratio, Math.round(bottom * ratio) / ratio, 0)
+  }
+  function layoutTags() {
+    const compact = container.clientWidth < 700
+    const ratio = renderer.getPixelRatio()
+    const placed = []
+    ;[...tags]
+      .sort((a, b) => b.userData.tag.priority - a.userData.tag.priority)
+      .forEach((tag) => {
+        const { anchor, priority, pixels } = tag.userData.tag
+        const { x, y, ahead } = toScreen(spot.copy(anchor.spot).applyMatrix4(anchor.parent.matrixWorld))
+        const [width, height] = [pixels[0] / ratio, pixels[1] / ratio]
+        const rect = [x - width / 2, y, x + width / 2, y + height]
+        const hidden = placed.some((other) => rect[0] < other[2] && rect[2] > other[0] && rect[1] < other[3] && rect[3] > other[1])
+        tag.visible = !hidden && anchor.parent.visible && ahead && !(compact && priority < 5)
+        if (tag.visible) {
+          placed.push(rect)
+          setLabel(tag, x, y)
+        }
+      })
+    if (selected) {
+      outline.matrixAutoUpdate = false
+      outline.matrix.copy(selected.matrixWorld)
+      outline.matrixWorldNeedsUpdate = true
+      outline.updateMatrixWorld()
+      // 같은 대상의 이름표가 있으면 그 위에 핀을 세운다
+      const label = [...tags].find((tag) => tag.visible && tag.userData.tag.anchor.parent === selected.parent && selected.parent !== scene)
+      if (label) {
+        setLabel(pin, label.position.x + label.scale.x / 2, label.position.y + label.scale.y)
+      } else {
+        selected.getWorldPosition(spot)
+        spot.y = selected.userData.base + selected.userData.pin + 0.2
+        const { x, y } = toScreen(spot)
+        setLabel(pin, x, y)
       }
-    })
-    coldTags.forEach((cold) => {
-      const percent = data.cold[cold.room.key]
-      const text = percent === null ? `${cold.room.label} 위치 없음` : `${cold.room.label} 사용 ${percent}%`
-      const tag = makeTag(text, cold.room.color, 420)
-      tag.scale.set(4.7, 0.9, 1)
-      tag.position.copy(cold.tag.position)
-      cold.tag.parent.add(tag)
-      cold.tag.parent.remove(cold.tag)
-      cold.tag.material.map?.dispose()
-      cold.tag.material.dispose()
-      cold.tag = tag
-    })
+    }
+  }
+
+  // 고른 대상이 정보창 뒤에 있으면 화면을 오른쪽으로 민다
+  function uncover(delta) {
+    const { clientWidth, clientHeight } = container
+    let goal = 0
+    if (selected && covered) {
+      selected.getWorldPosition(spot).project(camera)
+      goal = Math.max(0, covered - (((spot.x + 1) / 2) * clientWidth - nudge))
+    }
+    if (Math.abs(goal - nudge) < 0.5 && goal === 0) {
+      if (camera.view?.enabled) {
+        nudge = 0
+        camera.clearViewOffset()
+      }
+      return
+    }
+    nudge += (goal - nudge) * Math.min(1, delta * 6)
+    camera.setViewOffset(clientWidth, clientHeight, -nudge, 0, clientWidth, clientHeight)
   }
 
   function resize() {
@@ -596,54 +555,78 @@ export function createHubScene(container, { onFrame, onDock, onEvent }) {
     renderer.setSize(clientWidth, clientHeight)
     camera.aspect = clientWidth / clientHeight
     camera.updateProjectionMatrix()
+    if (quiet) {
+      // 글이 놓이는 왼쪽이나 위쪽을 비운다
+      const wide = clientWidth >= 900
+      camera.setViewOffset(clientWidth, clientHeight, wide ? -clientWidth * 0.2 : 0, wide ? 0 : -clientHeight * 0.24, clientWidth, clientHeight)
+    }
+    backdrop.resize()
+    Object.assign(labelCamera, { right: clientWidth, top: clientHeight })
+    labelCamera.updateProjectionMatrix()
+    ;[...tags, pin].forEach((tag) => tag.userData.tag.redraw(labelRatio()))
   }
   const observer = new ResizeObserver(resize)
   observer.observe(container)
   resize()
+  setView('3d')
 
-  const clock = new THREE.Clock()
-  const point = new THREE.Vector3()
-  const tangent = new THREE.Vector3()
-  renderer.setAnimationLoop(() => {
-    const delta = Math.min(clock.getDelta(), 0.05)
-    const time = clock.elapsedTime
-    if (!reducedMotion) {
-      movers.forEach((mover) => {
-        mover.u = (mover.u + (mover.speed * delta) / mover.length) % 1
-      })
-      conveyorBoxes.forEach((item) => {
-        item.position.x += 1.1 * delta
-        if (item.position.x > -6) {
-          item.position.x = -27
-        }
-      })
+  // 최근 화면 간격으로 느린 기기인지 본다
+  let average = 0
+  let drawnAt = 0
+
+  const timer = new THREE.Timer()
+  renderer.setAnimationLoop((now) => {
+    // 카메라를 돌릴 때 배경을 거칠게 그릴지 정한다
+    const slow = lite || average > 45
+    const pace = 1000 / (lite ? FPS.lite : backdrop.isMoving(now) ? FPS.moving : FPS.idle)
+    if (now - drawnAt < pace - 4) {
+      return
     }
-    movers.forEach((mover) => {
-      mover.curve.getPointAt(mover.u, point)
-      mover.curve.getTangentAt(mover.u, tangent)
-      mover.object.position.set(point.x, mover.y, point.z)
-      mover.object.rotation.y = Math.atan2(tangent.x, tangent.z)
-      if (mover.kind === 'worker' && !reducedMotion) {
-        const swing = Math.sin(time * 6 + mover.length) * 0.5
-        mover.object.userData.legs[0].rotation.x = swing
-        mover.object.userData.legs[1].rotation.x = -swing
+    average += (Math.min(now - drawnAt, 200) - average) * 0.1
+    drawnAt = now
+    timer.update(now)
+    // 화면이 느려도 장비는 실제 시간만큼 움직인다
+    const delta = Math.min(timer.getDelta(), 0.25)
+    if (!reducedMotion) {
+      if (quiet) {
+        stepDemo(delta)
       }
-    })
-    updateTrucks(delta, true)
-    controls.update()
-    renderer.render(scene, camera)
-    onFrame?.([
-      ...movers.map((mover) => ({ kind: mover.kind, x: mover.object.position.x, z: mover.object.position.z })),
-      ...trucks
-        .filter((truck) => truck.object.visible)
-        .map((truck) => ({ kind: 'truck', x: truck.x, z: truck.z })),
-    ])
+      const steps = Math.ceil(delta / 0.04)
+      for (let index = 0; index < steps; index += 1) {
+        motion.step(delta / steps)
+      }
+      motion.bays.slice(0, 2).forEach((bay, index) => bay.line.moving && rollBelt(index, 0.9 * delta))
+      if (motion.cell.work.drain) {
+        rollOut(0.8 * delta)
+      }
+    }
+    if (view !== '2d') {
+      syncMovers(delta, reducedMotion ? 0 : timer.getElapsed())
+      syncLoads()
+      syncCell()
+      moveDoors(motion.bays, reducedMotion ? 9 : delta)
+      controls.update()
+      camera.updateMatrixWorld()
+      scene.updateMatrixWorld()
+      if (!quiet) {
+        uncover(delta)
+        layoutTags()
+      }
+      backdrop.render(now, slow)
+      if (!quiet) {
+        renderer.render(labels, labelCamera)
+      }
+    }
+    onFrame?.(motion)
   })
 
   function dispose() {
     renderer.setAnimationLoop(null)
     observer.disconnect()
     controls.dispose()
+    renderer.domElement.removeEventListener('pointerdown', onPress)
+    renderer.domElement.removeEventListener('pointerup', onRelease)
+    renderer.domElement.removeEventListener('pointermove', onHover)
     scene.traverse((object) => {
       object.geometry?.dispose()
       const materials = Array.isArray(object.material) ? object.material : [object.material]
@@ -651,222 +634,17 @@ export function createHubScene(container, { onFrame, onDock, onEvent }) {
         material?.map?.dispose()
         material?.dispose()
       })
+      if (object.isInstancedMesh) {
+        object.dispose()
+      }
     })
+    ;[...tags, pin].forEach(disposeTag)
+    backdrop.dispose()
+    kit.dispose()
+    reflections.dispose()
     renderer.dispose()
     renderer.domElement.remove()
   }
 
-  return { dispose, setLive }
-}
-
-function buildHall(scene) {
-  const width = HALL.x1 - HALL.x0
-  const depth = HALL.z1 - HALL.z0
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(width + 40, depth + 40),
-    new THREE.MeshStandardMaterial({ color: 0x8c949d, roughness: 0.55 }),
-  )
-  floor.rotation.x = -Math.PI / 2
-  floor.position.set(0, 0, (HALL.z0 + HALL.z1) / 2)
-  floor.receiveShadow = true
-  scene.add(floor)
-
-  // 바닥 안전 구획선
-  const lineColor = 0xe9b822
-  const addLine = (x, z, w, d) => {
-    const line = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, d),
-      new THREE.MeshBasicMaterial({ color: lineColor }),
-    )
-    line.rotation.x = -Math.PI / 2
-    line.position.set(x, 0.02, z)
-    scene.add(line)
-  }
-  ;[-13, -5, 3].forEach((z) => {
-    addLine(0, z + 2.3, width - 8, 0.16)
-    addLine(0, z - 2.3, width - 8, 0.16)
-  })
-  addLine(0, 14, width - 8, 0.16)
-  addLine(0, HALL.z1 - 1, width - 8, 0.16)
-
-  // 뒤쪽과 오른쪽 벽
-  const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xaab4bf, roughness: 0.9 })
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(width + 40, 16), wallMaterial)
-  back.position.set(0, 8, HALL.z0 - 1)
-  back.receiveShadow = true
-  scene.add(back)
-  const right = new THREE.Mesh(new THREE.PlaneGeometry(depth + 40, 16), wallMaterial)
-  right.rotation.y = -Math.PI / 2
-  right.position.set(HALL.x1 + 1, 8, (HALL.z0 + HALL.z1) / 2)
-  scene.add(right)
-
-  // 뒷벽 창과 하역 도어
-  const windowMaterial = new THREE.MeshBasicMaterial({ color: 0xeaf4ff })
-  for (let x = -26; x <= 26; x += 6.5) {
-    const window = new THREE.Mesh(new THREE.PlaneGeometry(4, 1.6), windowMaterial)
-    window.position.set(x, 11.5, HALL.z0 - 0.95)
-    scene.add(window)
-  }
-  const doorMaterial = new THREE.MeshStandardMaterial({ color: 0x59636e })
-  ;[-22, 22].forEach((x) => {
-    const door = new THREE.Mesh(new THREE.PlaneGeometry(5, 6), doorMaterial)
-    door.position.set(x, 3, HALL.z0 - 0.9)
-    scene.add(door)
-  })
-}
-
-function buildRacks(scene) {
-  const random = seededRandom(7)
-  const rows = RACK_GROUPS.flatMap((group) => [
-    { ...group, z: group.zc - BAY.d / 2 - 0.1, face: -1 },
-    { ...group, z: group.zc + BAY.d / 2 + 0.1, face: 1 },
-  ])
-  const bayCount = rows.length * BAYS_PER_ROW
-  const posts = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.12, BAY.h, 0.12),
-    new THREE.MeshStandardMaterial({ color: 0x2a5db0, roughness: 0.6 }),
-    bayCount * 4,
-  )
-  const beams = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(BAY.w, 0.14, 0.1),
-    new THREE.MeshStandardMaterial({ color: 0xe8791f, roughness: 0.6 }),
-    bayCount * BAY.levels.length * 2,
-  )
-  const loads = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
-    bayCount * BAY.levels.length * 2,
-  )
-  const pallets = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.1, 0.1, BAY.d * 0.9),
-    new THREE.MeshStandardMaterial({ color: 0x8a6a45 }),
-    bayCount * BAY.levels.length * 2,
-  )
-  ;[posts, beams, loads, pallets].forEach((mesh) => {
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    scene.add(mesh)
-  })
-
-  const dummy = new THREE.Object3D()
-  const color = new THREE.Color()
-  let postIndex = 0
-  let beamIndex = 0
-  let loadIndex = 0
-  const place = (mesh, index) => {
-    dummy.updateMatrix()
-    mesh.setMatrixAt(index, dummy.matrix)
-  }
-
-  rows.forEach((row) => {
-    for (let bay = 0; bay < BAYS_PER_ROW; bay += 1) {
-      const x = (bay - (BAYS_PER_ROW - 1) / 2) * BAY.w
-      dummy.rotation.set(0, 0, 0)
-      dummy.scale.set(1, 1, 1)
-      ;[-1, 1].forEach((sx) =>
-        [-1, 1].forEach((sz) => {
-          dummy.position.set(x + (sx * BAY.w) / 2, BAY.h / 2, row.z + (sz * BAY.d) / 2)
-          place(posts, postIndex)
-          postIndex += 1
-        }),
-      )
-      BAY.levels.forEach((level) => {
-        ;[-1, 1].forEach((sz) => {
-          dummy.position.set(x, level, row.z + (sz * BAY.d) / 2)
-          place(beams, beamIndex)
-          beamIndex += 1
-        })
-        ;[-0.65, 0.65].forEach((offset) => {
-          if (random() < 0.12) {
-            dummy.scale.set(0, 0, 0)
-            dummy.position.set(x, -10, row.z)
-          } else {
-            const w = 0.9 + random() * 0.3
-            const h = 0.7 + random() * 0.7
-            dummy.scale.set(w, h, BAY.d * 0.8)
-            dummy.position.set(x + offset, level + 0.17 + h / 2, row.z)
-          }
-          place(loads, loadIndex)
-          color.setHex(CARTON_COLORS[Math.floor(random() * CARTON_COLORS.length)])
-          loads.setColorAt(loadIndex, color)
-          dummy.scale.set(1, 1, 1)
-          dummy.position.set(x + offset, level + 0.12, row.z)
-          place(pallets, loadIndex)
-          loadIndex += 1
-        })
-      })
-    }
-  })
-  ;[posts, beams, loads, pallets].forEach((mesh) => {
-    mesh.instanceMatrix.needsUpdate = true
-  })
-  if (loads.instanceColor) {
-    loads.instanceColor.needsUpdate = true
-  }
-
-  // 랙 번호 표지
-  RACK_GROUPS.forEach((group) => {
-    for (let index = 0; index < 4; index += 1) {
-      const sign = makeSign(`${group.code}-0${index + 1}`)
-      sign.position.set((index - 1.5) * 8.4, BAY.levels[2] + 0.4, group.zc + BAY.d + 0.6)
-      scene.add(sign)
-    }
-  })
-}
-
-function buildConveyor(scene) {
-  const group = new THREE.Group()
-  group.position.set(0, 0, 13)
-  group.add(box(20, 0.25, 1.4, 0x2f353d, -17, 0.85, 0))
-  group.add(box(20, 0.35, 0.12, 0x2563eb, -17, 1.0, 0.72))
-  group.add(box(20, 0.35, 0.12, 0x2563eb, -17, 1.0, -0.72))
-  for (let x = -26; x <= -8; x += 3) {
-    group.add(box(0.12, 0.85, 1.3, 0x59636e, x, 0.42, 0))
-  }
-  scene.add(group)
-
-  const items = []
-  for (let index = 0; index < 6; index += 1) {
-    const item = carton(0.8, 0.6, 0.8)
-    item.position.set(-27 + index * 3.4, 1.3, 13)
-    scene.add(item)
-    items.push(item)
-  }
-
-  // 작업대와 서 있는 작업자
-  const desk = new THREE.Group()
-  desk.position.set(-4, 0, 13)
-  desk.add(box(2.4, 0.1, 1.1, 0xdfe4ea, 0, 1.0, 0))
-  desk.add(box(0.1, 1.0, 1.0, 0x59636e, -1.1, 0.5, 0))
-  desk.add(box(0.1, 1.0, 1.0, 0x59636e, 1.1, 0.5, 0))
-  desk.add(box(0.7, 0.45, 0.06, 0x111827, -0.4, 1.4, -0.2))
-  desk.add(box(0.7, 0.45, 0.06, 0x111827, 0.5, 1.4, -0.2))
-  const worker = makeWorker()
-  worker.position.set(0, 0, 1.2)
-  worker.rotation.y = Math.PI
-  desk.add(worker)
-  scene.add(desk)
-  return items
-}
-
-// 바닥에 쌓인 상자 더미
-function buildClutter(scene) {
-  const random = seededRandom(21)
-  const spots = [
-    [-27, -2], [-27, 4], [26, 12], [27, 16], [22, 17], [-26, 18], [14, 19],
-  ]
-  spots.forEach(([x, z]) => {
-    const columns = 2 + Math.floor(random() * 2)
-    for (let column = 0; column < columns; column += 1) {
-      const stack = 1 + Math.floor(random() * 3)
-      for (let level = 0; level < stack; level += 1) {
-        const item = carton(1 + random() * 0.4, 0.8, 1 + random() * 0.3)
-        item.position.set(x + column * 1.2, 0.4 + level * 0.8, z + random() * 0.3)
-        item.rotation.y = (random() - 0.5) * 0.3
-        scene.add(item)
-      }
-    }
-    const pallet = box(2.6, 0.12, 1.3, 0x8a6a45, x + 0.6, 0.06, z)
-    scene.add(pallet)
-  })
+  return { dispose, setLive, setView, setRoutes, select, zoom, motion }
 }

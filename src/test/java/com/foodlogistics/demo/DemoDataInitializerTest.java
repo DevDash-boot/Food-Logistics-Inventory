@@ -14,6 +14,8 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -105,7 +107,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 오늘_출고_예정과_게시판_데이터를_만든다() {
-        assertThat(jdbc.queryForObject("select count(*) from outbound_order_tb where cast(requested_date as date) = ?",
+        assertThat(jdbc.queryForObject("select count(*) from outbound_order_tb where status <> 'SHIPPED' and cast(requested_date as date) = ?",
                 Integer.class, TODAY))
                 .isEqualTo(6);
         assertThat(count("select count(*) from board_post_tb where post_type = 'NOTICE'")).isEqualTo(10);
@@ -125,6 +127,52 @@ class DemoDataInitializerTest {
         assertThat(count("select count(*) from inventory_adjustment_tb")).isEqualTo(1);
         assertThat(jdbc.queryForList("select cutoff_time from outbound_setting_tb", LocalTime.class))
                 .containsExactly(LocalTime.of(15, 0));
+    }
+
+    @Test
+    void 지난_날짜에도_입고와_출고_실적이_있다() {
+        // 출고 14일, 입고 28일
+        assertThat(days("select cast(shipped_at as date) from outbound_order_tb where status = 'SHIPPED'"))
+                .containsExactlyElementsOf(lastDays(14));
+        assertThat(days("select cast(completed_at as date) from picking_task_tb where status = 'COMPLETED'"))
+                .containsAll(lastDays(14));
+        assertThat(days("select cast(created_at as date) from inventory_transaction_tb where type = 'PUTAWAY'"))
+                .containsExactlyElementsOf(lastDays(28));
+        // 이력도 같은 날짜
+        assertThat(days("select cast(created_at as date) from audit_log_tb where action = 'OUTBOUND_SHIPPED'"))
+                .containsExactlyElementsOf(lastDays(14));
+    }
+
+    @Test
+    void 입고보다_먼저_출고하거나_순서가_뒤바뀐_기록이_없다() {
+        assertThat(count("select count(*) from outbound_order_tb o join allocation_tb a on a.outbound_order_id = o.id "
+                + "join inventory_transaction_tb t on t.inventory_balance_id = a.inventory_balance_id "
+                + "where t.type = 'PUTAWAY' and o.shipped_at is not null and t.created_at >= a.created_at")).isZero();
+        assertThat(count("select count(*) from outbound_order_tb o join picking_task_tb p on p.outbound_order_id = o.id "
+                + "join shipping_inspection_tb s on s.outbound_order_id = o.id where o.status = 'SHIPPED' "
+                + "and not (p.started_at < p.completed_at and p.completed_at < s.inspected_at "
+                + "and s.inspected_at < o.shipped_at)")).isZero();
+        assertThat(count("select count(*) from inventory_lot_tb where expiration_date <= manufactured_date")).isZero();
+    }
+
+    @Test
+    void 오늘_출고량이_오늘_입고량과_비슷한_규모다() {
+        int received = jdbc.queryForObject("select sum(available_delta) from inventory_transaction_tb "
+                + "where type = 'PUTAWAY' and cast(created_at as date) = ?", Integer.class, TODAY);
+        int shipped = jdbc.queryForObject("select sum(l.quantity) from picking_line_tb l "
+                + "join picking_task_tb p on p.id = l.picking_task_id join outbound_order_tb o on o.id = p.outbound_order_id "
+                + "where cast(o.shipped_at as date) = ?", Integer.class, TODAY);
+
+        assertThat(received).isBetween(300, 700);
+        assertThat(shipped).isBetween(150, 700);
+    }
+
+    private List<LocalDate> days(String sql) {
+        return jdbc.queryForList(sql, LocalDate.class).stream().distinct().sorted().toList();
+    }
+
+    private List<LocalDate> lastDays(int count) {
+        return IntStream.range(0, count).mapToObj(i -> TODAY.minusDays(count - 1L - i)).toList();
     }
 
     private int orders(String status) {

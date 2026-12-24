@@ -1,6 +1,7 @@
 /* 피킹 작업 목록·관리 화면 */
 .pk-board {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
@@ -17,17 +18,13 @@
   font-size: 1rem;
 }
 
-.pk-priority-HIGH {
-  border-color: var(--color-error);
-  color: var(--color-error);
-}
-
 .pk-qty {
   width: 5rem;
 }
 
 .pk-manage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
@@ -55,4 +52,10 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* 버튼 줄에 함께 나오는 실패 이유 */
+.pk-failure {
+  flex: 1 1 200px;
+  align-self: center;
 }

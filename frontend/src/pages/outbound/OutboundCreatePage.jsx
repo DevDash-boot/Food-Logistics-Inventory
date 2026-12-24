@@ -2,18 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import { createCustomer, createOrder, fetchCustomers, fetchProducts } from '../../api/outbound.js'
-import DesignSwitcher from '../../components/DesignSwitcher.jsx'
-import { useDesign } from '../../components/useDesign.js'
-import { OUTBOUND_DESIGNS } from './designs.js'
 import './outbound.css'
-import './outbound-views.css'
-import './outbound-detail-views.css'
 
 const newLine = () => ({ key: crypto.randomUUID(), productId: '', quantity: '' })
 
 function OutboundCreatePage() {
   const navigate = useNavigate()
-  const [design, setDesign] = useDesign('outbound', OUTBOUND_DESIGNS)
   const [customers, setCustomers] = useState([])
   const [products, setProducts] = useState([])
   const [customerId, setCustomerId] = useState('')
@@ -73,7 +67,7 @@ function OutboundCreatePage() {
   }
 
   return (
-    <div className="ol" data-design={design}>
+    <div className="ol">
     <div className="ob-create">
       <div className="ob-head">
         <div>
@@ -220,7 +214,6 @@ function OutboundCreatePage() {
         </div>
       </form>
     </div>
-      <DesignSwitcher options={OUTBOUND_DESIGNS} value={design} onChange={setDesign} />
     </div>
   )
 }

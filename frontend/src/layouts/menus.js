@@ -1,0 +1,46 @@
+import { ADMIN, OUTBOUND_WORKERS, hasRole } from '../auth/roles.js'
+
+// 주 메뉴. 화면을 만든 파트가 자기 항목에 to(주소)와 items(하위 메뉴)를 채운다. to가 없으면 준비 중으로 보인다.
+// roles를 적은 항목은 그 권한이 있는 사람에게만 보인다.
+export const MENUS = [
+  { label: '대시보드', icon: 'dashboard', to: '/dashboard' },
+  { label: '입고관리', icon: 'inbound' },
+  { label: '재고·창고', icon: 'inventory' },
+  {
+    label: '출고관리',
+    icon: 'outbound',
+    to: '/outbound',
+    items: [
+      { to: '/outbound', label: '출고 요청', end: true },
+      { to: '/outbound/allocation', label: 'FEFO 할당', roles: OUTBOUND_WORKERS },
+      { to: '/outbound/picking', label: '피킹', roles: OUTBOUND_WORKERS, end: true },
+      { to: '/outbound/picking/manage', label: '피킹 관리', roles: OUTBOUND_WORKERS },
+      { to: '/outbound/inspection', label: '출고 검수', roles: OUTBOUND_WORKERS },
+      { to: '/outbound/confirmation', label: '출고 확정', roles: OUTBOUND_WORKERS },
+      { to: '/outbound/customers', label: '출고처' },
+    ],
+  },
+  { label: '반품·품질', icon: 'returns' },
+  {
+    label: '게시판',
+    icon: 'board',
+    to: '/board',
+    items: [
+      { to: '/board/notices', label: '공지사항' },
+      { to: '/board/handovers', label: '인수인계' },
+    ],
+  },
+  { label: '구독·결제', icon: 'billing' },
+  { label: '사용자 관리', icon: 'users', roles: ADMIN },
+]
+
+// 이 사용자에게 보여 줄 메뉴
+export const menusFor = (user) =>
+  MENUS.filter((menu) => hasRole(user, menu.roles)).map((menu) => ({
+    ...menu,
+    items: menu.items?.filter((item) => hasRole(user, item.roles)),
+  }))
+
+// 지금 주소가 속한 메뉴
+export const findMenu = (pathname) =>
+  MENUS.find((menu) => menu.to && (pathname === menu.to || pathname.startsWith(`${menu.to}/`)))
