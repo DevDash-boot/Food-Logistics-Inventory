@@ -603,14 +603,35 @@ class SwaggerResponseSchemaTest {
         delete200("/api/handovers/{id}", handoverId);
     }
 
-    // 조직 가입 → 로그인, 내 정보, 직원 생성
+    // 조직 가입 → 로그인·재발급·로그아웃, 테스트 조직의 직원 관리
     private void accountFlow() throws Exception {
         post("/api/organizations", 201, "{\"loginId\":\"schema-admin\",\"password\":\"test1234\","
                 + "\"name\":\"관리자\",\"organizationName\":\"새 조직\"}");
-        post("/api/auth/login", 200, "{\"loginId\":\"schema-admin\",\"password\":\"test1234\"}");
+        String token = postForRefreshToken("/api/auth/login",
+                "{\"loginId\":\"schema-admin\",\"password\":\"test1234\"}");
+        String rotated = postForRefreshToken("/api/auth/refresh", "{\"refreshToken\":\"" + token + "\"}");
+        assertThat(rotated).isNotEqualTo(token);
+        post("/api/auth/logout", 200, "{\"refreshToken\":\"" + rotated + "\"}");
+
         get("/api/users/me");
-        post("/api/users", 201, "{\"loginId\":\"schema-staff\",\"password\":\"test1234\","
-                + "\"name\":\"직원\",\"roleCodes\":[\"INBOUND_STAFF\"]}");
+        long staffId = dataId(post("/api/users", 201, "{\"loginId\":\"schema-staff\",\"password\":\"test1234\","
+                + "\"name\":\"직원\",\"roleCodes\":[\"INBOUND_STAFF\"]}"));
+        get("/api/users");
+        patch("/api/users/{id}/roles", "{\"roleCodes\":[\"QUALITY_STAFF\"]}", staffId);
+        patch("/api/users/{id}/status", "{\"status\":\"INACTIVE\"}", staffId);
+    }
+
+    // 인증 API는 응답 본문을 대조하고 다음 요청에 사용할 토큰은 헤더에서 읽는다.
+    private String postForRefreshToken(String path, String body) throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        var response = mockMvc.perform(request(HttpMethod.POST, path)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        calls.add(new Call(HttpMethod.POST, path, 200, objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8))));
+        String token = response.getHeader("Refresh-Token");
+        assertThat(token).isNotBlank();
+        return token;
     }
 
     // 요금제 조회 → 구독 → 해지 예약·철회 → 결제 내역 → 환불, 웹훅
