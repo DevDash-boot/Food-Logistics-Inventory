@@ -1,22 +1,21 @@
 package com.foodlogistics.account.user;
 
 import com.foodlogistics.account.auth.JwtPrincipal;
-import com.foodlogistics.account.auth.JwtUtil;
-import com.foodlogistics.account.auth.LoginUser;
+import com.foodlogistics.account.auth.RefreshTokenRepository;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.data.domain.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -26,16 +25,17 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final OrganizationRepository organizationRepository;
     private final UserRoleRepository userRoleRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
-    private final AuthenticationManager authenticationManager;
-    private final JwtUtil jwtUtil;
 
     /// 조직 , 유저 가입.
     @Transactional
     public UserRes.SignupDto signup(UserReq.SignupDto signupDto) {
         // 중복 ID 검사.
         userRepository.findByLoginId(signupDto.loginId())
-                .ifPresent(u ->  {throw new ApiException(ErrorCode.CONFLICT , "이미 존재하는 ID입니다");});
+                .ifPresent(u -> {
+                    throw new ApiException(ErrorCode.CONFLICT, "이미 존재하는 ID입니다");
+                });
 
         // 조직 생성.
         Organization organization = new Organization(signupDto.organizationName());
@@ -57,48 +57,32 @@ public class UserService {
         userRoleRepository.save(new UserRole(user, role));
 
         return new UserRes.SignupDto(
-                user.getId() , user.getLoginId() , user.getName() , organization.getId() , organization.getName());
+                user.getId(), user.getLoginId(), user.getName(), organization.getId(), organization.getName());
     }
 
-    /// 로그인.
-    @Transactional
-    public UserRes.SigninResult signin(UserReq.SigninDto signinDto) {
-        // 인증객체 생성.
-        UsernamePasswordAuthenticationToken token =
-                new UsernamePasswordAuthenticationToken(signinDto.loginId() , signinDto.password());
-
-        // 인증객체로 검증실행.(provider가 Dao기반으로 검증 후 통과시 credential의 password는 제거 후 principal에 정보 저장)
-        Authentication authentication = authenticationManager.authenticate(token);
-
-        LoginUser loginUser = (LoginUser) authentication.getPrincipal();
-
-        String accessToken = jwtUtil.createAccessToken(loginUser); // 토큰 생성.
-
-        // API 명세서대로 userId , loginId , name
-        return new UserRes.SigninResult(
-                accessToken , new UserRes.SigninDto(loginUser.getUserId() , loginUser.getLoginId() , loginUser.getName()));
-    }
 
     /// 내 정보 조회.
-    public UserRes.MyInfoDto myInfo(Long userId){
+    public UserRes.MyInfoDto myInfo(Long userId) {
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND , "내 정보조회에 실패했습니다"));
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "내 정보조회에 실패했습니다"));
 
         List<RoleCode> roleCodes = userRoleRepository.findRoleCodesByUserId(user.getId());
 
-        return new UserRes.MyInfoDto(user.getId() , user.getLoginId() , user.getName() ,
-                user.getOrganization().getId() , user.getOrganization().getName() , roleCodes);
+        return new UserRes.MyInfoDto(user.getId(), user.getLoginId(), user.getName(),
+                user.getOrganization().getId(), user.getOrganization().getName(), roleCodes);
     }
 
 
     /// 조직관리자의 직원 생성.
     @Transactional
-    public UserRes.CreateUserDto createUser(Long orgId , UserReq.CreateUserDto reqDto) {
+    public UserRes.CreateUserDto createUser(Long orgId, UserReq.CreateUserDto reqDto) {
         // 유저의 Id중복체크.
-        userRepository.findByLoginId(reqDto.loginId()).ifPresent(u -> {throw new ApiException(ErrorCode.CONFLICT , "이미 존재하는 ID입니다");});
+        userRepository.findByLoginId(reqDto.loginId()).ifPresent(u -> {
+            throw new ApiException(ErrorCode.CONFLICT, "이미 존재하는 ID입니다");
+        });
 
         // 조직 찾기.
-        Organization org = organizationRepository.findById(orgId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND , "존재하지 않는 조직입니다"));
+        Organization org = organizationRepository.findById(orgId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "존재하지 않는 조직입니다"));
 
         // 유저 생성.
         User user = User.builder()
@@ -111,11 +95,100 @@ public class UserService {
         userRepository.save(user);
 
         // 관리자가 등록한 권한들을 조회후 UserRole 생성.
-        for(RoleCode rc : reqDto.roleCodes()) {
+        for (RoleCode rc : reqDto.roleCodes()) {
             Role role = roleRepository.findByRoleCode(rc);
             userRoleRepository.save(new UserRole(user, role));
         }
 
-        return new UserRes.CreateUserDto(user.getId() , user.getName() , user.getLoginId() , org.getId() , org.getName() , reqDto.roleCodes());
+        return new UserRes.CreateUserDto(user.getId(), user.getName(), user.getLoginId(), org.getId(), org.getName(), reqDto.roleCodes());
+    }
+
+
+    /// 사용자 계정 활성화 및 비활성화 (관리자 전용)
+    @Transactional
+    public void changeStatus(JwtPrincipal jwtPrincipal, Long userId, UserReq.ChangeStatus statusDto) {
+        Organization org = organizationRepository.findWithLockById(jwtPrincipal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 진행 중인 로그인·재발급이 끝난 뒤 해당 계정의 모든 토큰을 폐기한다.
+        User user = userRepository.findWithLockByIdAndOrganizationId(userId, org.getId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+
+        if (user.getStatus() == statusDto.status()) return; // 현재 상태와 변경하려는 상태가 같으면 그냥 종료.
+
+        if (statusDto.status() == UserStatus.INACTIVE) {
+            List<RoleCode> roleCodes = userRoleRepository.findRoleCodesByUserId(user.getId());
+            int admins = userRoleRepository.countActiveAdmins(org.getId());
+
+            // 현재 유저가 관리자권한을 포함하고있다면 마지막 남은 관리자인지 확인해야함.
+            if (roleCodes.contains(RoleCode.ORG_ADMIN)) {
+                if (admins <= 1) {
+                    throw new ApiException(ErrorCode.CONFLICT, "마지막 조직 관리자의 관리자 역할은 해제할 수 없습니다.");
+                }
+            }
+            refreshTokenRepository.deleteByUserId(user.getId()); // 마지막 관리자가 아니라면 토큰삭제 가능.
+        }
+        user.changeStatus(statusDto.status());
+    }
+
+
+    /// 사용자 역할 변경(관리자 전용)
+    @Transactional
+    public void changeRoles(JwtPrincipal jwtPrincipal, Long userId, UserReq.ChangeRolesDto roleCodesDto) {
+        Set<RoleCode> roleCodeSet = new HashSet<>(roleCodesDto.roleCodes());
+
+        if (roleCodeSet.size() != roleCodesDto.roleCodes().size()) {
+            throw new ApiException(ErrorCode.DUPLICATE_REQUEST, "요청 역할 중 중복역할이 있습니다");
+        }
+
+        Organization org = organizationRepository.findWithLockById(jwtPrincipal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        User user = userRepository.findWithLockByIdAndOrganizationId(userId, org.getId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+
+        Set<RoleCode> currentRoleCode = new HashSet<>(userRoleRepository.findRoleCodesByUserId(user.getId()));
+
+        if (currentRoleCode.equals(roleCodeSet)) return; // 변경하려는 역할들이 기존과 서로 같으면 그냥 종료.
+
+        // 변경될 사용자가 활성관리자이면서 마지막 남은 관리자이고 변경할 역할에 관리자역할이 없다면 방어.
+        if (user.getStatus() == UserStatus.ACTIVE && currentRoleCode.contains(RoleCode.ORG_ADMIN) &&
+                !roleCodeSet.contains(RoleCode.ORG_ADMIN) && userRoleRepository.countActiveAdmins(org.getId()) <= 1) {
+            throw new ApiException(ErrorCode.CONFLICT, "마지막 조직 관리자의 관리자 역할은 해제할 수 없습니다.");
+        }
+        userRoleRepository.deleteByUserId(user.getId());
+
+        for (RoleCode r : roleCodeSet) {
+            Role role = roleRepository.findByRoleCode(r);
+            if (role == null) throw new ApiException(ErrorCode.NOT_FOUND, "존재하지 않는 역할입니다");
+            userRoleRepository.save(new UserRole(user, role));
+        }
+    }
+
+
+    /// 사용자 조회.
+    public Page<UserRes.SearchUser> searchUser(JwtPrincipal jwtPrincipal , String keyword , UserStatus status ,
+                                               RoleCode roleCode , Pageable pageable) {
+        if(pageable.getSort().isUnsorted()) {
+            pageable = PageRequest.of(pageable.getPageNumber() , pageable.getPageSize() ,
+                    Sort.by(Sort.Direction.ASC , "id"));
+        }
+
+        Page<User> users = userRepository.findAllByKeyword(jwtPrincipal.organizationId() , keyword , status ,
+                roleCode , pageable);
+
+        if(users.isEmpty()) return new PageImpl<>(List.of() , pageable , users.getTotalElements());
+
+        List<Long> userIds = users.getContent().stream().map(User::getId).toList();
+        List<UserRole> userRoles = userRoleRepository.findAllByUserId(userIds);
+
+        var roleCodesByUserId = userRoles.stream()
+                .collect(Collectors.groupingBy(ur -> ur.getUser().getId() ,
+                        Collectors.mapping(ur -> ur.getRole().getRoleCode() ,
+                                Collectors.toList()
+                        )));
+
+        return users.map(u ->
+                UserRes.SearchUser.of(u , roleCodesByUserId.getOrDefault(u.getId() , List.of())));
     }
 }

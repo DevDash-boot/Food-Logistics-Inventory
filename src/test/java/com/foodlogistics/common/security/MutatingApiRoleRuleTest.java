@@ -39,6 +39,8 @@ class MutatingApiRoleRuleTest {
     // 역할 규칙이 없어도 되는 변경 API, 키는 "메서드 경로패턴"
     private static final Map<String, String> EXCEPTIONS = Map.of(
             "POST /api/auth/login", "로그인 전 공개",
+            "POST /api/auth/refresh", "access 토큰 만료 후에도 본문의 refresh 토큰을 검증해 재발급",
+            "POST /api/auth/logout", "역할과 관계없이 본문에 전달한 refresh 토큰을 폐기",
             "POST /api/organizations", "조직 가입 공개",
             "POST /api/payments/webhook", "포트원 웹훅 공개"
     );
