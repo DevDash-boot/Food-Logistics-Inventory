@@ -153,9 +153,15 @@ jobs:
           path: frontend/dist
 
   # A-3) main push 또는 main에서 수동 실행일 때: React 화면을 GitHub Pages에 배포
+  #   화면이 옛 API를 부르지 않게 검사가 모두 통과하고 서버 배포가 실패하지 않았을 때만 올린다
+  #   DEPLOY_ENABLED가 꺼져 서버 배포를 건너뛴 날에는 화면만 올라간다
   pages:
-    needs: frontend
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, migration-mysql, frontend, deploy]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.test.result == 'success' && needs.migration-mysql.result == 'success'
+      && needs.frontend.result == 'success'
+      && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -221,7 +227,7 @@ jobs:
           cache-to: type=gha,mode=max  # max: builder 단계(의존성) 레이어까지 저장
       # 6) EC2에 SSH로 들어가 태그를 바꾸고 다시 띄우기
       - name: EC2에 배포
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.EC2_HOST }}  # EC2 퍼블릭 IP (탄력적 IP가 없으면 재시작마다 바뀜)
           username: ubuntu
