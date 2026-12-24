@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -38,6 +39,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -56,6 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(AllocationTestConfig.class)
 @Transactional
+@DisableForeignKeys
 class PickingFlowApiTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";
@@ -100,6 +103,10 @@ class PickingFlowApiTest {
 
     @Autowired
     FakeAllocationStockPort stock;
+
+    // 운영 코드와 같은 업무 시계
+    @Autowired
+    Clock outboundClock;
 
     private Organization organization;
     private Long userId;
@@ -251,13 +258,13 @@ class PickingFlowApiTest {
     @Test
     void 검수하면_검수_시각이_기록된다() throws Exception {
         completedTask();
-        LocalDateTime before = LocalDateTime.now().minusMinutes(1);
+        LocalDateTime before = LocalDateTime.now(outboundClock).minusMinutes(1);
 
         inspect("FAILED", "수량 불일치").andExpect(status().isCreated());
 
         LocalDateTime inspectedAt = shippingInspectionRepository
                 .findTopByOutboundOrderIdOrderByIdDesc(orderId).orElseThrow().getInspectedAt();
-        assertThat(inspectedAt).isNotNull().isAfter(before).isBefore(LocalDateTime.now().plusMinutes(1));
+        assertThat(inspectedAt).isNotNull().isAfter(before).isBefore(LocalDateTime.now(outboundClock).plusMinutes(1));
     }
 
     @Test
@@ -287,18 +294,19 @@ class PickingFlowApiTest {
     void 검수_불합격_사유_통계는_기간_밖과_다른_조직을_제외한다() throws Exception {
         completedTask();
         inspect("FAILED", "수량 불일치").andExpect(status().isCreated());
-        String today = LocalDate.now().toString();
+        LocalDate date = LocalDate.now(outboundClock);
+        String today = date.toString();
+        String yesterday = date.minusDays(1).toString();
+        String tomorrow = date.plusDays(1).toString();
 
         mockMvc.perform(get("/api/shipping-inspections/fail-reasons").param("from", today).param("to", today))
                 .andExpect(jsonPath("$.data.length()").value(1));
-        mockMvc.perform(get("/api/shipping-inspections/fail-reasons")
-                        .param("to", LocalDate.now().minusDays(1).toString()))
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons").param("to", yesterday))
                 .andExpect(jsonPath("$.data.length()").value(0));
-        mockMvc.perform(get("/api/shipping-inspections/fail-reasons")
-                        .param("from", LocalDate.now().plusDays(1).toString()))
+        mockMvc.perform(get("/api/shipping-inspections/fail-reasons").param("from", tomorrow))
                 .andExpect(jsonPath("$.data.length()").value(0));
         expectValidationFailed(mockMvc.perform(get("/api/shipping-inspections/fail-reasons")
-                .param("from", LocalDate.now().plusDays(1).toString()).param("to", today)));
+                .param("from", tomorrow).param("to", today)));
 
         login(organization.getId() + 1000, "ROLE_OUTBOUND_STAFF");
         mockMvc.perform(get("/api/shipping-inspections/fail-reasons"))
@@ -748,15 +756,26 @@ class PickingFlowApiTest {
     // ---------- 우선순위 정렬 ----------
 
     @Test
-    void 피킹_목록은_출고일시_긴급_등록_순으로_정렬된다() throws Exception {
+    void 피킹_목록은_출고_날짜_긴급_등록_순으로_정렬된다() throws Exception {
         Long soonLow = allocatedOrder(OutboundPriority.LOW, 2, 10);
         Long laterHigh = allocatedOrder(OutboundPriority.HIGH, 9, 20);
         Long sameNormal = allocatedOrder(OutboundPriority.NORMAL, 5, 30);
         Long sameHigh = allocatedOrder(OutboundPriority.HIGH, 5, 40);
         Long sameNormalLater = allocatedOrder(OutboundPriority.NORMAL, 5, 50);
 
-        // 날짜가 긴급보다 먼저이고, 같은 시각 안에서만 긴급과 등록 순을 본다
+        // 날짜가 긴급보다 먼저
         expectPickingOrder(soonLow, sameHigh, sameNormal, sameNormalLater, laterHigh);
+    }
+
+    @Test
+    void 같은_날짜면_출고_시각이_늦어도_긴급이_먼저다() throws Exception {
+        Long earlyNormal = allocatedOrder(OutboundPriority.NORMAL, 3, 10);
+        Long lateHigh = allocatedOrder(OutboundPriority.HIGH, 3, 20);
+        OutboundOrder late = outboundOrderRepository.findById(lateHigh).orElseThrow();
+        ReflectionTestUtils.setField(late, "requestedDate",
+                late.getRequestedDate().toLocalDate().atTime(23, 59));
+
+        expectPickingOrder(lateHigh, earlyNormal);
     }
 
     @Test

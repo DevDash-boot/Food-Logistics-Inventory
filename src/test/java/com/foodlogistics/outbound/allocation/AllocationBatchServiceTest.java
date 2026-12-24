@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -42,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 // 요청마다 따로 커밋되는 것을 확인해야 해서 클래스에 @Transactional을 붙이지 않고 @AfterEach에서 직접 지운다.
 @SpringBootTest
 @Import(AllocationTestConfig.class)
+@DisableForeignKeys
 class AllocationBatchServiceTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);

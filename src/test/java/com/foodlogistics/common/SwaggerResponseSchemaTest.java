@@ -100,6 +100,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
+@DisableForeignKeys
 class SwaggerResponseSchemaTest {
 
     private static final String SCHEMA_PREFIX = "#/components/schemas/";
@@ -374,6 +375,7 @@ class SwaggerResponseSchemaTest {
         getAt("/api/picking-tasks/productivity/daily" + range, "/api/picking-tasks/productivity/daily");
         getAt("/api/picking-tasks/slow" + range + "&factor=1.1", "/api/picking-tasks/slow");
         getAt("/api/picking-tasks/short-reasons" + range, "/api/picking-tasks/short-reasons");
+        getAt("/api/picking-tasks/assignees", "/api/picking-tasks/assignees");
     }
 
     // 요청 변경·복사·일괄 할당, 보류 재개, 묶음 피킹, 확정 결과와 실적, 출고처 관리, 마감 설정

@@ -32,6 +32,9 @@ export const fetchShortReasons = (from, to) => get('/api/picking-tasks/short-rea
 export const reassignPicking = (taskId, assigneeId) =>
   patch(`/api/picking-tasks/${taskId}/assignee`, { assigneeId })
 
+// 담당자 후보 (조직 관리자만)
+export const fetchAssignees = () => get('/api/picking-tasks/assignees')
+
 // 피킹 (출고 요청 1건당 작업 1건, 할당 전에는 null)
 export const fetchPickingTask = async (orderId) => {
   const page = await get('/api/picking-tasks', { outboundOrderId: orderId })

@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -35,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @Import(AllocationTestConfig.class)
 @Transactional
+@DisableForeignKeys
 class OutboundOrderAllocationGuardTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);

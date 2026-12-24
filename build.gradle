@@ -81,8 +81,6 @@ tasks.named('test') {
     systemProperty 'jwt.secret', 'local-gradle-test-placeholder'
     // 커버리지 수집 시 힙 부족 방지
     maxHeapSize = '1536m'
-    // 가짜 재고 id로 Allocation을 만드는 테스트가 많아 H2 외래키 검사를 끈다. 외래키 동작은 AllocationInventoryForeignKeyTest가 켜서 확인한다.
-    systemProperty 'spring.datasource.hikari.connection-init-sql', 'SET REFERENTIAL_INTEGRITY FALSE'
     finalizedBy 'jacocoTestReport'
 }
 

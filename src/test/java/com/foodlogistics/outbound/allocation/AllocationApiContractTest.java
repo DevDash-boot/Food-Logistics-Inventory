@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.allocation;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -42,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(AllocationTestConfig.class)
 @Transactional
+@DisableForeignKeys
 class AllocationApiContractTest {
 
     private static final String BASE = "/api/outbound-orders/{id}";

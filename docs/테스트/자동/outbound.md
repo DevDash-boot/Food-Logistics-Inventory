@@ -21,7 +21,7 @@
 | `OutboundOrderControllerTest` | 출고 요청 API의 정상 흐름과 응답 형식, 요청일 변경·복사·사유 취소·진행 이력(시각순, 요청별 분리, 없는 요청·다른 조직 `404`)의 상태 코드, `ORG_ADMIN` 허용과 다른 담당 역할의 `403` |
 | `OutboundOrderApiContractTest` | 출고 요청 API의 `400`·`404`·`405`·`409`·`415` |
 | `OutboundOrderPagingTest` | 출고 요청 목록의 페이징·정렬 검증 |
-| `OutboundOrderAllocatableIdsRepositoryTest` | 일괄 할당 대상 조회의 정렬(우선순위·납기·번호), 요청하지 않은·취소·할당된 요청과 다른 조직 제외, 대기 요청 포함 |
+| `OutboundOrderAllocatableIdsRepositoryTest` | 일괄 할당 대상 조회의 정렬(출고 날짜·우선순위·출고일시·번호), 요청하지 않은·취소·할당된 요청과 다른 조직 제외, 대기 요청 포함 |
 | `OutboundOrderSummaryApiTest` | 상태별 건수와 0건 상태, 오늘 출고 예정의 날짜 경계, 출고 완료·취소 제외, 납기 초과 건수(목록 `OVERDUE`와 일치), 조직 범위, 다른 담당 역할 조회 허용, 미인증 `401` |
 | `OutboundOrderDueFilterApiTest` | 목록의 납기 조건 `OVERDUE`·`TODAY`·`SOON`의 경계 시각, 출고 완료·취소 제외, `from`·`to`와 겹치는 구간, 상태·우선순위 조건과의 조합, 우선순위 정렬·페이징의 총 건수, 조직 범위, 없는 값 `400` |
 
@@ -53,12 +53,12 @@
 | `AllocationRealStockConcurrencyTest` | 실제 재고(비관적 잠금)로 같은 재고의 동시 할당, 같은 요청의 동시 재호출, 상품별 잠금 순서의 데드락 없음 |
 | `InventoryAllocationStockAdapterIntegrationTest` | 실제 재고 어댑터의 LOT 번호·유통기한 조회(다른 조직 제외), 할당·해제 수량 이동, 거래 이력(`ALLOCATION`·`RELEASE`), 조직 격리, 트랜잭션 계약, 잠금 없는 후보 조회 |
 | `InventoryShippableStockAdapterIntegrationTest` | 실제 재고로 구한 출고 가능 수량(잔여 일수 경계, 기준 0, 요청일 기준, 할당분·리콜 LOT 제외)과 실제 할당 가능 수량의 일치 |
-| `AllocationBatchServiceTest` | 일괄 할당의 처리 순서(우선순위·납기), 부족 시 뒤 요청 대기, 건너뜀·실패 분류, 한 건 실패 시 앞 건 유지, 중복 id |
+| `AllocationBatchServiceTest` | 일괄 할당의 처리 순서(출고 날짜·우선순위), 부족 시 뒤 요청 대기, 건너뜀·실패 분류, 한 건 실패 시 앞 건 유지, 중복 id |
 | `AllocationInventoryForeignKeyTest` | 없는 재고를 가리키는 할당을 DB 외래키가 막음 |
 | `OutboundOrderAllocationGuardTest` | 할당이 남은 요청의 수정·취소 차단 |
 | `AllocationApiContractTest` | 할당·해제·조회·미리 보기·일괄 할당 API의 상태 코드와 응답, 입력 검증 `400`, 다른 담당 역할의 `403` |
 
-`FakeAllocationStockPort`, `AllocationTestConfig`, `AllocationFixture`는 테스트용 보조 코드다. 재고를 Fake로 바꾼 테스트는 H2 외래키 검사를 끈 상태(`build.gradle`)에서 가짜 재고 id를 쓴다. 재고 수량 이동(출고 확정의 `ship` 포함) 자체의 단위 테스트는 `inventory` 패키지의 `InventoryBalanceAllocationTest`, `InventoryTransactionAllocationTest`가 확인한다.
+`FakeAllocationStockPort`, `AllocationTestConfig`, `AllocationFixture`는 테스트용 보조 코드다. 재고를 Fake로 바꾼 테스트는 `@DisableForeignKeys`(`common` 테스트 패키지)를 붙여 H2 외래키 검사를 끄고 가짜 재고 id를 쓴다. 가짜 재고를 쓰는 테스트 클래스를 새로 만들면 이 애너테이션을 붙인다. 재고 수량 이동(출고 확정의 `ship` 포함) 자체의 단위 테스트는 `inventory` 패키지의 `InventoryBalanceAllocationTest`, `InventoryTransactionAllocationTest`가 확인한다.
 
 ## 출고 우선순위 (`outbound/outboundOrder`)
 
@@ -77,11 +77,11 @@
 
 | 클래스 | 확인하는 것 |
 |---|---|
-| `PickingFlowApiTest` | 응답의 위치 코드·LOT 번호, 요청 진행 이력에 할당·피킹·검수가 함께 나옴, 할당에서 작업 생성(같은 위치면 유통기한이 빠른 LOT 먼저), 시작·완료·검수와 재피킹, 부족 수량 사유, 순서 위반 `409`, 입력값 `400`, 다른 담당 역할 `403`, 다른 조직 `404`, 재고 수량 불변, 검수 시각 기록, 검수 불합격 사유 통계(공백 합산·건수순·기간 경계·다른 조직 제외·권한), 검수 불합격 보류와 해제(보류 중 시작·할당 해제 `409`, 합격에 보류 `400`, 역할 `403`) |
+| `PickingFlowApiTest` | 응답의 위치 코드·LOT 번호, 요청 진행 이력에 할당·피킹·검수가 함께 나옴, 할당에서 작업 생성(같은 위치면 유통기한이 빠른 LOT 먼저), 시작·완료·검수와 재피킹, 부족 수량 사유, 순서 위반 `409`, 입력값 `400`, 다른 담당 역할 `403`, 다른 조직 `404`, 재고 수량 불변, 검수 시각 기록, 검수 불합격 사유 통계(공백 합산·건수순·기간 경계·다른 조직 제외·권한), 검수 불합격 보류와 해제(보류 중 시작·할당 해제 `409`, 합격에 보류 `400`, 역할 `403`), 목록 정렬(출고 날짜가 우선순위보다 먼저, 같은 날짜면 시각이 늦어도 긴급 먼저) |
 | `PickingServiceConcurrencyTest` | 같은 작업을 동시에 시작해도 한 번만 성공 |
 | `PickingDailyProductivityApiTest`, `PickingDailyProductivityServiceTest` | 일자별 추이(빈 날 채우기), 작업자 지정·전체 집계, 역할 `403`, 기간 누락·역전·초과와 날짜 형식 `400` |
 | `PickingDelayApiTest`, `PickingDelayQueryTest`, `PickingDelayServiceTest` | 방치된 진행 중 작업(기본 60분)과 평균보다 오래 걸린 작업(기본 2배) 감지, 기준값 오류 `400`, 역할 `403` |
-| `PickingReassignApiTest`, `PickingReassignServiceTest`, `PickingTaskReassignTest` | 관리자의 담당자 재배정(시작 시각 유지), 직원 `403`, 없는 사용자·작업 `404`, 같은 담당자 `400`, 진행 중이 아니면 `409` |
+| `PickingReassignApiTest`, `PickingReassignServiceTest`, `PickingTaskReassignTest` | 관리자의 담당자 재배정(시작 시각 유지), 직원 `403`, 없는 사용자·작업 `404`, 같은 담당자 `400`, 진행 중이 아니면 `409`, 담당자 후보 조회(이름순, 역할이 둘이어도 한 번, 다른 담당 역할 제외, 직원 `403`) |
 | `PickingShortReasonApiTest`, `PickingShortReasonQueryTest`, `PickingShortReasonServiceTest` | 부족 사유별 통계와 기간 조건, 역할 `403`, 날짜 오류 `400` |
 | `PickingWaveApiTest` | 같은 재고 라인 합치기와 위치순 정렬, 묶기 규칙 위반(1건, 중복, 없는 작업, 시작한 작업, 이미 묶인 작업), 조직 분리, 역할 `403`, 묶음 완료의 작업별 수량 반영, 개별 시작·완료 `409`, 빼기·할당 해제·재피킹 때 묶음 정리, 담당자 일괄 변경 |
 | `PickingWaveConcurrencyTest` | 같은 작업을 동시에 묶어도 한 번만 성공, 묶음 완료가 중간에 실패하면 전부 되돌림 |
@@ -134,7 +134,7 @@
 
 | 클래스 | 확인하는 것 |
 |---|---|
-| `LotRecallApiTest` | 등록 시 이미 나간 출고처 응답, 중복 등록과 재해제 `409`, 해제 후 재등록, 사유 길이 경계, 할당 후보 제외와 재고 대기, 할당 후 리콜된 요청의 확정 차단·해제·재할당, 여러 LOT 중 일부 리콜, 0개 피킹 LOT 제외, 리콜 해제 후 확정, 관리자 외 등록·해제 `403`, 다른 조직 `404`, 미인증 `401`, 감사 로그 |
+| `LotRecallApiTest` | 등록 시 이미 나간 출고처 응답, 중복 등록과 재해제 `409`, 해제 후 재등록, 사유 길이 경계, 할당 후보 제외와 재고 대기, 할당 후 리콜된 요청의 확정 차단·해제·재할당, 여러 LOT 중 일부 리콜, 0개 피킹 LOT 제외, 리콜 해제 후 확정, 리콜 LOT가 할당된 작업의 피킹 시작 차단, 피킹 중 리콜된 LOT를 담은 완료 차단과 0개 입력 완료, 관리자 외 등록·해제 `403`, 다른 조직 `404`, 미인증 `401`, 감사 로그 |
 | `LotRecallConcurrencyTest` | 같은 LOT를 동시에 등록해도 리콜은 하나만 생김 |
 | `PickingWaveServiceTest` | 잠그는 사이 묶음에서 빠진 작업은 시작하지 않음 |
 | `OutboundInputLengthTest` (`outbound`) | 검수 사유·부족 사유 255자 경계 |
@@ -152,5 +152,6 @@
 - 할당·해제, 출고 가능 수량, 출고 확정의 재고 차감·잔량 복귀·`SHIPMENT` 거래 이력은 실제 재고로 확인한다. 다만 검수부터 확정까지 이어지는 서비스 흐름 전체를 실제 재고로 돌리는 자동 테스트는 없고, 수동 테스트(C-D8)로 확인했다. 가용 수량을 격리로 옮기는 처리는 아직 코드에 없어 격리 LOT 제외는 수량 컬럼이 분리돼 있다는 것까지만 확인한다.
 - H2를 사용하므로 MySQL의 잠금 동작(`FOR UPDATE`, 잠금 대기 시간 힌트)은 확인하지 못한다. MySQL에서 동시 할당을 다시 확인해야 한다.
 - 피킹 완료 요청은 라인 ID와 수량만 받아 다른 위치·LOT를 보낼 입력이 없으므로 위치·LOT 대조 테스트는 두지 않는다.
+- 리콜 LOT로 완료가 거부될 때 입력한 수량이 되돌려지는지는 테스트가 한 트랜잭션에서 돌아 확인하지 못한다.
 - React 화면에는 자동 테스트가 없다. lint와 빌드만 확인한다.
 - Flyway를 끄고 실행하므로 `shipped_at` 컬럼, `lot_recall_tb` 테이블, 출고 라인의 상품 외래키를 추가하는 마이그레이션은 검사하지 않는다.

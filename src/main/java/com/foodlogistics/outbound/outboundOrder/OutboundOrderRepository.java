@@ -152,17 +152,18 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                                     @Param("priority") OutboundPriority priority,
                                     @Param("statuses") Collection<OutboundStatus> statuses);
 
-    // 출고일·우선순위순 일괄 할당 대상 조회
+    // 출고 날짜·우선순위·출고일시순 일괄 할당 대상 조회
     @Query("""
             select o.id from OutboundOrder o
             where o.organization.id = :organizationId
             and o.status in :statuses
             and o.id in :ids
-            order by o.requestedDate asc,
+            order by cast(o.requestedDate as LocalDate) asc,
                      (case o.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
                          else 2 end) asc,
+                     o.requestedDate asc,
                      o.id asc
             """)
     List<Long> findAllocatableIdsOrdered(@Param("organizationId") Long organizationId,

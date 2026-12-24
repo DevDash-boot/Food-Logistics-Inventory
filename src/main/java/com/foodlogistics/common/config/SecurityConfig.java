@@ -98,7 +98,7 @@ public class SecurityConfig {
                         e.authenticationEntryPoint(securityErrorHandler)
                                 .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers("/api/health", "/api/auth/login", "/api/organizations", "/api/auth/refresh")
+                        auth.requestMatchers("/api/health", "/api/auth/login", "/api/organizations")
                                 .permitAll()
 
                                 .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
@@ -151,6 +151,8 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/shipping-inspections/fail-reasons")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/picking-tasks/assignees")
+                                .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/picking-tasks/*/assignee")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/picking-tasks/**")

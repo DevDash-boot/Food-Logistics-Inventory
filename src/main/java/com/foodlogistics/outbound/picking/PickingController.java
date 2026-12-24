@@ -79,6 +79,14 @@ public class PickingController {
         return ApiResponse.ok(res);
     }
 
+    // 담당자 선택
+    @GetMapping("/api/picking-tasks/assignees")
+    public ResponseEntity<ApiResponse<List<PickingRes.AssigneeDto>>> assignees(
+            @AuthenticationPrincipal JwtPrincipal principal){
+        List<PickingRes.AssigneeDto> res = pickingService.assignees(principal.organizationId());
+        return ApiResponse.ok(res);
+    }
+
     // 피킹 시작
     @PostMapping("/api/picking-tasks/{id}/start")
     public ResponseEntity<ApiResponse<PickingRes.PickingTaskDto>> start(

@@ -17,6 +17,18 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
     // 출고 요청의 피킹 작업 조회 (요청 1건당 작업 1건)
     Optional<PickingTask> findByOutboundOrderId(Long outboundOrderId);
 
+    // 담당자 후보 조회
+    @Query("""
+            select distinct new com.foodlogistics.outbound.picking.PickingRes$AssigneeDto(ur.user.id, ur.user.name)
+            from UserRole ur
+            where ur.user.organization.id = :organizationId
+              and ur.user.status = com.foodlogistics.account.user.UserStatus.ACTIVE
+              and ur.role.roleCode in (com.foodlogistics.account.user.RoleCode.OUTBOUND_STAFF,
+                                       com.foodlogistics.account.user.RoleCode.ORG_ADMIN)
+            order by ur.user.name, ur.user.id
+            """)
+    List<PickingRes.AssigneeDto> findAssignees(@Param("organizationId") Long organizationId);
+
     // 작업자 생산성 집계용 한 행
     record ProductivityRow(Long assigneeId, String assigneeName, LocalDateTime startedAt,
                            LocalDateTime completedAt, long lineCount, long shortLineCount) {}
@@ -41,17 +53,18 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                                                @Param("from") LocalDateTime from,
                                                @Param("toExclusive") LocalDateTime toExclusive);
 
-    // 출고일·우선순위·주문 등록순 고정 목록 검색
+    // 출고 날짜·우선순위·출고일시·등록순 고정 목록 검색
     @Query("""
             select pt from PickingTask pt
             where pt.outboundOrder.organization.id = :organizationId
             and (:status is null or pt.status = :status)
             and (:outboundOrderId is null or pt.outboundOrder.id = :outboundOrderId)
-            order by pt.outboundOrder.requestedDate asc,
+            order by cast(pt.outboundOrder.requestedDate as LocalDate) asc,
                      case pt.outboundOrder.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
                          else 2 end asc,
+                     pt.outboundOrder.requestedDate asc,
                      pt.outboundOrder.id asc,
                      pt.id asc
             """)

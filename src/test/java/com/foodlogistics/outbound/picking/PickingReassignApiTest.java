@@ -39,6 +39,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -160,6 +161,27 @@ class PickingReassignApiTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.message").value("출고 직원이나 조직 관리자만 담당자로 지정할 수 있습니다."));
         assertThat(task.getAssignee().getId()).isEqualTo(worker.getId());
+    }
+
+    // 담당자 후보 조회
+    @Test
+    void 관리자는_담당자_후보를_이름순으로_한_번씩_본다() throws Exception {
+        userRoleRepository.save(new UserRole(colleague, roleRepository.findByRoleCode(RoleCode.ORG_ADMIN)));
+        User stocker = userRepository.save(User.builder().loginId("api-stocker-" + organization.getId())
+                .encodedPassword("test-hash").name("재고 직원").organization(organization).build());
+        userRoleRepository.save(new UserRole(stocker, roleRepository.findByRoleCode(RoleCode.INVENTORY_STAFF)));
+
+        mockMvc.perform(get("/api/picking-tasks/assignees"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].id").value(colleague.getId()))
+                .andExpect(jsonPath("$.data[1].id").value(worker.getId()));
+    }
+
+    @Test
+    void 출고_담당_직원은_담당자_후보를_볼_수_없다() throws Exception {
+        login("ROLE_OUTBOUND_STAFF");
+        mockMvc.perform(get("/api/picking-tasks/assignees")).andExpect(status().isForbidden());
     }
 
     private ResultActions reassign(Long assigneeId) throws Exception {

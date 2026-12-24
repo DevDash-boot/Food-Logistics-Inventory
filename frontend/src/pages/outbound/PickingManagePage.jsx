@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import {
+  fetchAssignees,
   fetchDailyProductivity,
   fetchProductivity,
   fetchShortReasons,
@@ -46,6 +47,20 @@ function PickingManagePage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [newAssignee, setNewAssignee] = useState({})
   const invalidRange = Boolean(from && to && from > to)
+  const [assignees, setAssignees] = useState([])
+  const [assigneeError, setAssigneeError] = useState('')
+
+  // 담당자 후보 조회
+  useEffect(() => {
+    if (!isAdmin) return
+    let ignore = false
+    fetchAssignees()
+      .then((rows) => !ignore && setAssignees(rows))
+      .catch((e) => !ignore && setAssigneeError(e.message))
+    return () => {
+      ignore = true
+    }
+  }, [isAdmin])
 
   useEffect(() => {
     if (!canView || invalidRange) return
@@ -81,7 +96,7 @@ function PickingManagePage() {
   async function reassign(task) {
     const assigneeId = Number(newAssignee[task.taskId])
     if (!assigneeId) {
-      setError('변경할 담당자 번호를 입력해 주세요.')
+      setError('변경할 담당자를 선택해 주세요.')
       return
     }
     setError('')
@@ -138,6 +153,11 @@ function PickingManagePage() {
       {error && (
         <p className="form-error" role="alert">
           {error}
+        </p>
+      )}
+      {assigneeError && (
+        <p className="form-error" role="alert">
+          담당자 목록을 불러오지 못했습니다. {assigneeError}
         </p>
       )}
 
@@ -233,15 +253,19 @@ function PickingManagePage() {
                         <td>{task.elapsedMinutes}분</td>
                         {isAdmin && (
                           <td>
-                            <input
+                            <select
                               className="ob-input pk-assignee"
-                              type="number"
-                              min="1"
-                              aria-label={`작업 ${task.taskId} 새 담당자 번호`}
-                              placeholder="사용자 번호"
+                              aria-label={`작업 ${task.taskId} 새 담당자`}
                               value={newAssignee[task.taskId] ?? ''}
                               onChange={(e) => setNewAssignee({ ...newAssignee, [task.taskId]: e.target.value })}
-                            />{' '}
+                            >
+                              <option value="">담당자 선택</option>
+                              {assignees.map((assignee) => (
+                                <option key={assignee.id} value={assignee.id}>
+                                  {assignee.name}
+                                </option>
+                              ))}
+                            </select>{' '}
                             <button type="button" className="ob-btn" onClick={() => reassign(task)}>
                               변경
                             </button>

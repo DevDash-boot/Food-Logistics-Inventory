@@ -1,16 +1,13 @@
 package com.foodlogistics.outbound.picking;
 
-import com.foodlogistics.account.user.RoleCode;
-import com.foodlogistics.account.user.User;
-import com.foodlogistics.account.user.UserRepository;
-import com.foodlogistics.account.user.UserRoleRepository;
-import com.foodlogistics.account.user.UserStatus;
+import com.foodlogistics.account.user.*;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.outbound.allocation.Allocation;
 import com.foodlogistics.outbound.allocation.AllocationStockPort;
+import com.foodlogistics.outbound.lotRecall.LotRecallRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
@@ -44,6 +41,7 @@ public class PickingService {
     private final Clock outboundClock;
     private final UserRoleRepository userRoleRepository;
     private final PickingWaveRepository pickingWaveRepository;
+    private final LotRecallRepository lotRecallRepository;
 
     // 일자별 추이로 한 번에 조회할 수 있는 최대 일수
     private static final int MAX_DAILY_DAYS = 92;
@@ -165,6 +163,17 @@ public class PickingService {
         wave.changeAssignee(newAssignee);
     }
 
+    // 리콜 LOT 차단
+    private void rejectRecalled(Long organizationId, List<PickingLine> lines, String message) {
+        List<Long> lotIds = lines.stream()
+                .map(line -> line.getAllocation().getInventoryLotId())
+                .distinct()
+                .toList();
+        if (!lotIds.isEmpty() && lotRecallRepository.existsActiveIn(organizationId, lotIds)) {
+            throw new ApiException(ErrorCode.INVALID_STATE, message);
+        }
+    }
+
     // 출고 요청 → 작업 순서로 잠그고 조회
     PickingTask findTaskForUpdate(Long organizationId, Long taskId) {
         Long outboundOrderId = pickingRepository.findOutboundOrderId(taskId, organizationId)
@@ -187,6 +196,7 @@ public class PickingService {
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+        rejectRecalled(organizationId, pickingTask.getLines(), "리콜된 LOT가 있습니다. 할당을 해제하고 다시 할당해 주세요.");
         pickingTask.start(user, LocalDateTime.now(outboundClock));
         pickingTask.getOutboundOrder().startPicking();
 
@@ -227,6 +237,9 @@ public class PickingService {
             throw new ApiException(ErrorCode.FORBIDDEN, "담당자를 변경한 뒤 완료해 주세요.");
         }
         pickingTask.complete(inputs, LocalDateTime.now(outboundClock));
+        List<PickingLine> pickingLines = pickingTask.getLines().stream()
+                .filter(pickingLine -> pickingLine.getQuantity() > 0).toList();
+        rejectRecalled(organizationId, pickingLines, "리콜된 LOT는 담지 말고 수량 0과 사유를 입력해 주세요.");
         pickingTask.getOutboundOrder().finishPicking();
 
         // 대신 완료한 담당자 표시
@@ -241,6 +254,11 @@ public class PickingService {
                         + delegation
         ));
         return toDto(organizationId, pickingTask);
+    }
+
+    // 담당자 후보
+    public List<PickingRes.AssigneeDto> assignees(Long organizationId) {
+        return pickingRepository.findAssignees(organizationId);
     }
 
     // 작업자별 피킹 생산성

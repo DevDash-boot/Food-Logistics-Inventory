@@ -344,6 +344,9 @@ REQUESTED ─할당→ ALLOCATED ─피킹 시작→ PICKING ─피킹 완료→
 
 **⑥ 피킹 시작** `POST /api/picking-tasks/{id}/start` — `id`는 **피킹 작업 ID**, body 없음
 
+- 리콜 중인 LOT가 할당되어 있으면 `409`다. 할당을 해제하고 다시 할당한다.
+- 진행 중인 작업의 담당자는 관리자가 `GET /api/picking-tasks/assignees`에서 `id`를 골라 `PATCH /api/picking-tasks/{id}/assignee`에 `{"assigneeId": 7}`로 바꾼다.
+
 **⑦ 피킹 완료** `POST /api/picking-tasks/{id}/complete`
 
 ```json
@@ -357,7 +360,7 @@ REQUESTED ─할당→ ALLOCATED ─피킹 시작→ PICKING ─피킹 완료→
 }
 ```
 
-할당 수량보다 적게 피킹하면 그 라인에 `"shortReason": "파손"`처럼 사유를 넣는다.
+할당 수량보다 적게 피킹하면 그 라인에 `"shortReason": "파손"`처럼 사유를 넣는다. 피킹 중 리콜된 LOT는 `quantity`를 0으로 하고 사유를 넣는다.
 
 **⑧ 출고 검수** `POST /api/outbound-orders/{id}/inspection` — 여기부터 `id`는 다시 **출고 요청 ID**
 

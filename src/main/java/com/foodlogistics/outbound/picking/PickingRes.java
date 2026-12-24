@@ -54,6 +54,9 @@ public class PickingRes {
     // 부족 사유별 통계
     public record ShortReasonDto(String reason, long lineCount, long shortQuantity) {}
 
+    // 담당자 선택
+    public record AssigneeDto(Long id, String name){}
+
     // 피킹 라인 응답
     public record PickingLineDto(Long id, Long allocationId, Long inventoryBalanceId, Long inventoryLotId,
                                  int allocatedQuantity, Integer quantity, String shortReason, String locationCode,
