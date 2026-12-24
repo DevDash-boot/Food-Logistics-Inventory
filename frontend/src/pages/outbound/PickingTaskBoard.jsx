@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import {
   completePicking,
   completePickingWave,
@@ -80,7 +81,13 @@ function PickingTaskBoard({ onChanged }) {
   }, [load, show])
 
   const pickOf = (line) => picks[line.id] ?? { quantity: String(line.allocatedQuantity), shortReason: '' }
-  const setPick = (line, patch) => setPicks({ ...picks, [line.id]: { ...pickOf(line), ...patch } })
+  const setPick = (line, patch) =>
+    setPicks((current) => ({ ...current, [line.id]: { ...pickOf(line), ...current[line.id], ...patch } }))
+  // 완료한 라인의 입력만 지운다. 다른 작업에 적어 둔 수량은 남긴다.
+  const clearPicks = (lineIds) =>
+    setPicks((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => !lineIds.includes(Number(id)))),
+    )
 
   // 시작·완료 요청은 여기를 거치고, 끝나면 목록을 다시 읽는다.
   async function run(key, action) {
@@ -89,7 +96,7 @@ function PickingTaskBoard({ onChanged }) {
     try {
       await action()
     } catch (e) {
-      setError(e.errors?.[0]?.message ?? e.message)
+      setError(errorMessage(e))
     }
     try {
       show(await load())
@@ -112,7 +119,7 @@ function PickingTaskBoard({ onChanged }) {
   const finish = (task) =>
     run(task.id, async () => {
       await completePicking(task.id, task.lines.map(toInput))
-      setPicks({})
+      clearPicks(task.lines.map((line) => line.id))
     })
 
   const finishWave = (wave) =>
@@ -122,7 +129,7 @@ function PickingTaskBoard({ onChanged }) {
         wave.id,
         items.map((item) => toInput({ id: item.pickingLineId, allocatedQuantity: item.allocatedQuantity })),
       )
-      setPicks({})
+      clearPicks(items.map((item) => item.pickingLineId))
     })
 
   const toggle = (taskId) =>

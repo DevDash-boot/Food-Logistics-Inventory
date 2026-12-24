@@ -3,9 +3,17 @@ package com.foodlogistics.demo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,6 +29,19 @@ import static org.assertj.core.api.Assertions.assertThat;
         "app.demo-data.enabled=true"
 })
 class DemoDataInitializerTest {
+
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
+    private static final LocalDate TODAY = LocalDate.now(ZONE);
+
+    // 당일 출고 마감이 지난 저녁에도 만들어지는지 확인하는 고정 시각
+    @TestConfiguration
+    static class EveningClock {
+        @Bean
+        @Primary
+        Clock eveningClock() {
+            return Clock.fixed(TODAY.atTime(20, 0).atZone(ZONE).toInstant(), ZONE);
+        }
+    }
 
     @Autowired DemoDataInitializer initializer;
     @Autowired JdbcTemplate jdbc;
@@ -84,7 +105,8 @@ class DemoDataInitializerTest {
 
     @Test
     void 오늘_출고_예정과_게시판_데이터를_만든다() {
-        assertThat(count("select count(*) from outbound_order_tb where cast(requested_date as date) = current_date"))
+        assertThat(jdbc.queryForObject("select count(*) from outbound_order_tb where cast(requested_date as date) = ?",
+                Integer.class, TODAY))
                 .isEqualTo(6);
         assertThat(count("select count(*) from board_post_tb where post_type = 'NOTICE'")).isEqualTo(10);
         assertThat(count("select count(*) from board_post_tb where post_type = 'HANDOVER'")).isEqualTo(50);
@@ -101,7 +123,8 @@ class DemoDataInitializerTest {
         assertThat(count("select count(*) from inventory_disposal_request_tb")).isEqualTo(4);
         assertThat(count("select count(*) from stocktake_tb")).isEqualTo(3);
         assertThat(count("select count(*) from inventory_adjustment_tb")).isEqualTo(1);
-        assertThat(count("select count(*) from outbound_setting_tb")).isEqualTo(1);
+        assertThat(jdbc.queryForList("select cutoff_time from outbound_setting_tb", LocalTime.class))
+                .containsExactly(LocalTime.of(15, 0));
     }
 
     private int orders(String status) {

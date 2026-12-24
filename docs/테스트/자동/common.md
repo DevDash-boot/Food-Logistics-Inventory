@@ -95,4 +95,4 @@ $env:SPRING_DATASOURCE_PASSWORD="<비밀번호>"
 
 | 클래스 | 확인하는 것 |
 |---|---|
-| `DemoDataInitializerTest` | 요청·피킹 작업 생성, 재고 수량과 거래 이력 합계, FEFO 분할, 재실행해도 중복 생성 없음 |
+| `DemoDataInitializerTest` | 요청·피킹 작업 생성, 재고 수량과 거래 이력 합계, FEFO 분할, 재실행해도 중복 생성 없음, 당일 출고 마감이 지난 저녁에 실행해도 생성 |

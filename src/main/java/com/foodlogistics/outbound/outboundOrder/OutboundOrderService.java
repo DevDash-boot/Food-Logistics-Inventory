@@ -74,11 +74,11 @@ public class OutboundOrderService {
         if (req.priority() != null) {
             order.changePriority(req.priority());
         }
-        validateRequestedDate(req.requestedDate());
+        validateRequestedDate(organizationId, req.requestedDate());
         for (OutboundOrderReq.LineDto lineDto : req.lines()) {
             order.addLine(findProduct(organizationId, lineDto.productId()), lineDto.requestedQuantity());
         }
-        order.markSameDayTarget(isSameDayTarget(organizationId));
+        order.markSameDayTarget(isToday(order.getRequestedDate()));
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         OutboundOrder saved = outboundOrderRepository.save(order);
         eventPublisher.publishEvent(new AuditLogEvent(
@@ -332,7 +332,7 @@ public class OutboundOrderService {
         Customer previousCustomer = order.getCustomer();
         OutboundStatus previousStatus = order.getStatus();
         if (req.requestedDate() != null) {
-            validateRequestedDate(req.requestedDate());
+            validateRequestedDate(organizationId, req.requestedDate());
         }
         Customer customer = req.customerId() == null ? null
                 : customerService.getActiveCustomer(organizationId, req.customerId());
@@ -370,9 +370,14 @@ public class OutboundOrderService {
         return new OutboundOrderRes.OrderDto(order);
     }
 
-    // 출고 요청일은 신청 시각 기준 가장 이른 출고일 이후여야 한다(오전 12시 이전 오늘, 이후 내일)
-    private void validateRequestedDate(LocalDateTime requestedDate) {
-        OutboundRequestDatePolicy.validate(requestedDate, LocalDateTime.now(outboundClock));
+    // 출고 요청일은 신청 시각 기준 가장 이른 출고일 이후여야 한다(마감 시각 전 오늘, 이후 내일)
+    private void validateRequestedDate(Long organizationId, LocalDateTime requestedDate) {
+        OutboundRequestDatePolicy.validate(requestedDate, LocalDateTime.now(outboundClock), cutoffOf(organizationId));
+    }
+
+    // 조직의 당일 출고 마감 시각
+    private LocalTime cutoffOf(Long organizationId) {
+        return outboundSettingService.getCutoff(organizationId).cutoffTime();
     }
 
     // 등록 시 요청 조직 조회
@@ -386,10 +391,9 @@ public class OutboundOrderService {
         return summary.length() <= 255 ? summary : summary.substring(0, 252) + "...";
     }
 
-    // 마감 시각 이전 등록 여부
-    private boolean isSameDayTarget(Long organizationId) {
-        LocalTime cutoffTime = outboundSettingService.getCutoff(organizationId).cutoffTime();
-        return LocalTime.now(outboundClock).isBefore(cutoffTime);
+    // 당일 출고 여부, 마감 시각은 요청일 검증에서 확인
+    private boolean isToday(LocalDateTime requestedDate) {
+        return requestedDate.toLocalDate().equals(LocalDate.now(outboundClock));
     }
 
     // 같은 조직의 출고 요청 조회
@@ -432,15 +436,16 @@ public class OutboundOrderService {
     public OutboundOrderRes.OrderDto copy(Long organizationId, Long userId, Long id, OutboundOrderReq.CopyDto req) {
         OutboundOrder source = findOrder(organizationId, id);
         LocalDateTime requestedDate = req != null && req.requestedDate() != null ? req.requestedDate()
-                : OutboundRequestDatePolicy.earliestRequestDate(LocalDateTime.now(outboundClock)).atStartOfDay();
-        validateRequestedDate(requestedDate);
+                : OutboundRequestDatePolicy.earliestRequestDate(LocalDateTime.now(outboundClock),
+                        cutoffOf(organizationId)).atStartOfDay();
+        validateRequestedDate(organizationId, requestedDate);
         Customer customer = customerService.getActiveCustomer(organizationId, source.getCustomer().getId());
         OutboundOrder order = OutboundOrder.create(findOrganization(organizationId), customer, requestedDate);
         order.changePriority(source.getPriority());
         for (OutboundLine line : source.getLines()) {
             order.addLine(findProduct(organizationId, line.getProductId()), line.getRequestedQuantity());
         }
-        order.markSameDayTarget(isSameDayTarget(organizationId));
+        order.markSameDayTarget(isToday(order.getRequestedDate()));
         order.applyStockCheck(hasEnoughStock(organizationId, order));
         OutboundOrder saved = outboundOrderRepository.save(order);
         eventPublisher.publishEvent(new AuditLogEvent(

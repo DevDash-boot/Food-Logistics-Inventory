@@ -72,7 +72,7 @@ public class LotRecallService {
     // 리콜 해제
     @Transactional
     public LotRecallRes.RecallDto release(Long organizationId, Long userId, Long recallId) {
-        LotRecall recall = lotRecallRepository.findByIdAndOrganizationId(recallId, organizationId)
+        LotRecall recall = lotRecallRepository.findForUpdateByIdAndOrganizationId(recallId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "리콜을 찾을 수 없습니다."));
         recall.release();
         publishAudit(organizationId, userId, "LOT_RECALL_RELEASED", recall,

@@ -58,17 +58,16 @@ export const inspectOrder = (id, result, reason, hold) =>
   post(`${ORDERS}/${id}/inspection`, { result, reason, hold })
 export const confirmOrder = (id) => post(`${ORDERS}/${id}/confirm`)
 
-// 등록 화면의 선택 목록
-export const fetchCustomers = () => get('/api/customers', { active: true, size: 100, sort: 'name' })
-export const createCustomer = (body) => post('/api/customers', body)
-
-// 상품 목록 API는 페이지 크기를 받지 않아 끝 페이지까지 이어 받는다.
-export const fetchProducts = async () => {
-  const first = await get('/api/products', { page: 0 })
+// 등록 화면의 선택 목록. 한 번에 다 주지 않으므로 끝 페이지까지 이어 받는다.
+const fetchAllPages = async (path, query) => {
+  const first = await get(path, { ...query, page: 0 })
   const rest = await Promise.all(
-    Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, i) =>
-      get('/api/products', { page: i + 1 }),
-    ),
+    Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, i) => get(path, { ...query, page: i + 1 })),
   )
   return [first, ...rest].flatMap((page) => page.content)
 }
+
+export const fetchCustomers = () => fetchAllPages('/api/customers', { active: true, size: 100, sort: 'name' })
+export const createCustomer = (body) => post('/api/customers', body)
+
+export const fetchProducts = () => fetchAllPages('/api/products')

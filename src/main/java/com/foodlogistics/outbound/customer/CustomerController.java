@@ -22,7 +22,7 @@ public class CustomerController {
     public ResponseEntity<ApiResponse<CustomerRes.CustomerDto>> create(
             @AuthenticationPrincipal JwtPrincipal principal,
             @Valid @RequestBody CustomerReq.CreateDto createDto) {
-        CustomerRes.CustomerDto res = customerService.create(principal.organizationId(), createDto);
+        CustomerRes.CustomerDto res = customerService.create(principal.organizationId(), principal.userId(), createDto);
         return ApiResponse.created(res);
     }
 
@@ -32,7 +32,7 @@ public class CustomerController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id,
             @Valid @RequestBody CustomerReq.UpdateDto updateDto) {
-        CustomerRes.CustomerDto res = customerService.update(principal.organizationId(), id, updateDto);
+        CustomerRes.CustomerDto res = customerService.update(principal.organizationId(), principal.userId(), id, updateDto);
         return ApiResponse.ok(res);
     }
 
@@ -41,7 +41,7 @@ public class CustomerController {
     public ResponseEntity<ApiResponse<CustomerRes.CustomerDto>> deactivate(
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id) {
-        CustomerRes.CustomerDto res = customerService.deactivate(principal.organizationId(), id);
+        CustomerRes.CustomerDto res = customerService.deactivate(principal.organizationId(), principal.userId(), id);
         return ApiResponse.ok(res);
     }
 
@@ -50,7 +50,7 @@ public class CustomerController {
     public ResponseEntity<ApiResponse<CustomerRes.CustomerDto>> activate(
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id) {
-        CustomerRes.CustomerDto res = customerService.activate(principal.organizationId(), id);
+        CustomerRes.CustomerDto res = customerService.activate(principal.organizationId(), principal.userId(), id);
         return ApiResponse.ok(res);
     }
 

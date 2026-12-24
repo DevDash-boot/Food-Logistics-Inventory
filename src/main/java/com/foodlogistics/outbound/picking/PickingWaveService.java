@@ -63,12 +63,13 @@ public class PickingWaveService {
     // 묶음 시작
     @Transactional
     public PickingWaveRes.WaveDto start(Long organizationId, Long userId, Long waveId) {
-        for (Long taskId : pickingRepository.findIdsByWaveId(waveId, organizationId)) {
-            // 잠그는 사이 묶음에서 빠진 작업 제외
-            if (isInWave(pickingService.findTaskForUpdate(organizationId, taskId), waveId)) {
-                pickingService.startTask(organizationId, userId, taskId);
-            }
-        }
+        // 잠그는 사이 묶음에서 빠진 작업 제외
+        List<PickingTask> tasks = pickingRepository.findIdsByWaveId(waveId, organizationId).stream()
+                .map(taskId -> pickingService.findTaskForUpdate(organizationId, taskId))
+                .filter(task -> isInWave(task, waveId))
+                .toList();
+        pickingService.rejectRecalledTasks(organizationId, tasks);
+        tasks.forEach(task -> pickingService.startTask(organizationId, userId, task.getId()));
         PickingWave wave = findWaveForUpdate(organizationId, waveId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));

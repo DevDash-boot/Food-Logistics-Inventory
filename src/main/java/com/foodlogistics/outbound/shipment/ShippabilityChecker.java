@@ -41,10 +41,11 @@ public class ShippabilityChecker {
                 .filter(pickingLine ->  pickingLine.getQuantity() > 0)
                 .map(pickingLine -> pickingLine.getAllocation().getInventoryLotId())
                 .distinct().toList();
-        if (!shippingLotIds.isEmpty() && lotRecallRepository
-                .existsActiveIn(organizationId, shippingLotIds)) {
-            shippable = false;
+        if (shippingLotIds.isEmpty()) {
+            return shippable;
         }
-        return shippable;
+        // 진행 중인 리콜 등록을 기다린 뒤 확인
+        lotRecallRepository.lockLots(shippingLotIds);
+        return shippable && lotRecallRepository.findActiveForShare(organizationId, shippingLotIds).isEmpty();
     }
 }

@@ -267,13 +267,13 @@
 ```
 
 - `requestedDate`는 출고 일자와 시각을 함께 담는 로컬 날짜시간(`yyyy-MM-ddTHH:mm:ss`, 서버 시간대 기준)이다. 날짜만 보내면 `400`이다.
-- `requestedDate`는 신청 시각(`Asia/Seoul` 기준) 기준으로 가장 이른 출고일 이후여야 한다. 오전 12시 이전에 신청하면 오늘부터, 12시 이후에 신청하면 내일부터 요청할 수 있다. 그보다 이른 날짜면 `400 VALIDATION_FAILED`다.
+- `requestedDate`는 신청 시각(`Asia/Seoul` 기준) 기준으로 가장 이른 출고일 이후여야 한다. 조직의 당일 출고 마감 시각(기본 14:00) 전에 신청하면 오늘부터, 마감 시각부터는 내일부터 요청할 수 있다. 그보다 이른 날짜면 `400 VALIDATION_FAILED`다.
 - `customerId`(출고처)는 필수다. 없으면 `400 VALIDATION_FAILED`(필드 `customerId`), 같은 조직에 없는 출고처면 `404 NOT_FOUND`, 사용 중지된 출고처면 `400 VALIDATION_FAILED`다.
 - 같은 상품은 한 라인으로만 요청한다. 같은 `productId`가 두 번 있으면 `400 VALIDATION_FAILED`다.
 - `productId`는 같은 조직에 등록된 상품이어야 한다. 없는 상품이거나 다른 조직의 상품이면 `404 NOT_FOUND`이고, 거래가 중지(`INACTIVE`)되거나 삭제된 상품이면 `400 VALIDATION_FAILED`다. 요청 복사도 같은 규칙을 따른다.
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
 - 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `customerId`, `customerName`, `lines`를 담는다. 목록·상세 조회 응답에도 `customerId`, `customerName`이 들어간다.
-- 출고 요청 응답의 `sameDayTarget`(boolean)은 당일 마감 시각 전에 등록했는지를 뜻한다(#9). 등록·복사 때 판정해 저장하고, 수정하거나 마감 시각을 바꿔도 그대로다. 마감 시각 정각은 대상이 아니다.
+- 출고 요청 응답의 `sameDayTarget`(boolean)은 마감 시각 전에 등록한 오늘 출고인지를 뜻한다(#9). 등록·복사 때 판정해 저장하고, 수정하거나 마감 시각을 바꿔도 그대로다.
 - 출고 요청 상세(`GET /api/outbound-orders/{id}`) 응답의 `inspectionResult`는 최신 출고 검수 결과(`PASSED`·`FAILED`)이며, 검수한 적이 없으면 `null`이다. 상세가 아닌 응답에서는 항상 `null`이다.
 
 출고처 등록(`POST /api/customers`, #8). 같은 조직 안에서 `code`가 겹치면 `409 CONFLICT`다.
@@ -292,6 +292,7 @@
 - `POST /api/customers/{id}/deactivate`는 출고처를 사용 중지(`active=false`)한다. 이미 만든 출고 요청은 그대로 두고, 이 출고처로 새 출고 요청을 등록·복사하거나 요청의 출고처를 바꾸는 것만 `400 VALIDATION_FAILED`로 막는다. 이미 중지된 출고처면 `409 INVALID_STATE`다.
 - `POST /api/customers/{id}/activate`는 다시 사용한다. 이미 사용 중이면 `409 INVALID_STATE`다.
 - 사용 중지된 출고처도 이름·주소를 수정할 수 있다. 없는 출고처나 다른 조직의 출고처는 `404 NOT_FOUND`, 다른 담당 역할은 `403 FORBIDDEN`이다.
+- 등록·수정·사용 중지·다시 사용은 감사 로그를 남긴다. 수정은 이전 값과 새 값을 요약에 담는다.
 
 출고 요청 상품 수량 수정(`PATCH /api/outbound-orders/{id}/lines/{lineId}`, #8).
 
@@ -338,7 +339,7 @@
 { "requestedDate": "2026-12-28T09:00:00" }
 ```
 
-- 본문은 선택이다. `requestedDate`를 생략하면 지금 요청할 수 있는 가장 이른 출고일(오전 12시 이전이면 오늘, 이후면 내일)의 0시로 정한다. 보낸 요청일은 등록과 같은 규칙이고 어기면 `400 VALIDATION_FAILED`다.
+- 본문은 선택이다. `requestedDate`를 생략하면 지금 요청할 수 있는 가장 이른 출고일(당일 출고 마감 시각 전이면 오늘, 이후면 내일)의 0시로 정한다. 보낸 요청일은 등록과 같은 규칙이고 어기면 `400 VALIDATION_FAILED`다.
 - 취소·출고 완료된 요청도 복사할 수 있고 원본은 바꾸지 않는다. 출고처는 사용 중이어야 하고(중지됐으면 `400 VALIDATION_FAILED`), 상품은 다시 조회한다. 원본이 없거나 다른 조직이면 `404 NOT_FOUND`다.
 - 새 요청은 재고를 판단해 `REQUESTED` 또는 `WAITING_STOCK`이고, 응답은 `201 Created`이며 `data`는 등록 응답과 같은 구조다. 감사 로그 `OUTBOUND_REQUESTED`에 "출고 요청 복사, 원본 {번호}"를 남긴다.
 
@@ -886,7 +887,7 @@ LOT 상세의 `data` 예시
 | GET | `/api/picking-tasks/slow?from=&to=&factor=2.0` | 평균보다 오래 걸려 완료한 작업(#9). 완료일 기준 기간(`yyyy-MM-dd`, 필수, 최대 92일)의 조직 전체 평균 소요 시간의 `factor`배(기본 2.0, 1.0 초과)를 넘긴 작업을 소요 시간이 긴 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, completedAt, durationSeconds, averageSeconds }]`. 기간 누락·역전·92일 초과·`factor` 1.0 이하는 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/short-reasons?from=&to=` | 부족 사유별 통계(#9). 완료된 작업의 부족 라인만 집계하고 기간은 완료일 기준(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `[{ reason, lineCount, shortQuantity }]`, 건수 많은 순(같으면 사유순). 사유는 입력 그대로 묶는다. `from`이 `to`보다 늦으면 400 `VALIDATION_FAILED` |
 | GET | `/api/shipping-inspections/fail-reasons?from=&to=` | 출고 검수 불합격 사유별 통계(#9). `FAILED` 검수만 집계하고 기간은 검수 시각 기준(`yyyy-MM-dd`, 선택, `to` 포함, 검수 시각이 없는 이전 이력은 기간을 주면 제외). 사유는 앞뒤 공백을 지워 합산한다. 응답 `[{ reason, count }]`, 건수 많은 순(같으면 사유 가나다순). `from`이 `to`보다 늦으면 400 `VALIDATION_FAILED`. 할당 해제로 생기는 시스템 불합격도 포함한다 |
-| POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9). 할당한 LOT 중 리콜 중인 것이 있으면 409 `INVALID_STATE`이며 묶음 시작도 같다 |
+| POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9). 할당한 LOT 중 리콜 중인 것이 있으면 409 `INVALID_STATE`다. 묶음 시작도 같으며, 문구에 해당 작업 번호와 LOT 번호를 모두 담고 아무 작업도 시작하지 않는다 |
 | POST | `/api/picking-tasks/{id}/complete` | 피킹 완료(`IN_PROGRESS`만, 라인별 `quantity`, 부족하면 `shortReason` 필수, #9). 담당자 또는 `ORG_ADMIN`만 가능하고 그 밖에는 403 `FORBIDDEN`이다. 수량이 1개 이상인 라인의 LOT가 리콜 중이면 409 `INVALID_STATE`이고 아무것도 저장하지 않으며, 그 라인을 수량 0과 사유로 보내면 완료된다. `ORG_ADMIN`이 대신 완료하면 감사 로그 요약에 담당자를 남긴다 |
 | GET | `/api/picking-tasks/assignees` | 담당자 후보 조회(#9). 같은 조직의 활성 사용자 중 `OUTBOUND_STAFF` 또는 `ORG_ADMIN`을 이름순으로 한 번씩. 응답 `[{ id, name }]` |
 | PATCH | `/api/picking-tasks/{id}/assignee` | 피킹 담당자 변경(#9). 본문 `{ "assigneeId": 7 }`. `IN_PROGRESS`만 가능(아니면 409 `INVALID_STATE`), 시작 시각은 유지. 같은 조직의 활성 사용자만 가능하며 없거나 다른 조직·비활성이면 404 `NOT_FOUND_USER`, 현재 담당자와 같거나 `assigneeId` 누락이면 400 `VALIDATION_FAILED`. 새 담당자는 `OUTBOUND_STAFF` 또는 `ORG_ADMIN`이어야 하고 아니면 400 `VALIDATION_FAILED`. 감사 로그 `PICKING_REASSIGNED` |
@@ -905,9 +906,9 @@ LOT 상세의 `data` 예시
 
 - 피킹 완료 요청: `{"lines":[{"pickingLineId":1,"quantity":8,"shortReason":"파손 2개"}]}`. `quantity`는 0 이상, 할당 수량 이하다. 할당 수량보다 적은데 `shortReason`이 없거나 범위를 벗어나면 `400 VALIDATION_FAILED`, 대기 중이 아닌 작업의 시작이나 진행 중이 아닌 작업의 완료는 `409 INVALID_STATE`다.
 
-- 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다. 예외로, 검수 중(`INSPECTING`)인 요청에 출고 기준에 미달한 LOT가 있으면 해제할 수 있다.
+- 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다. 예외로, 검수 중(`INSPECTING`)인 요청에 출고 기준에 미달하거나 리콜 중인 LOT가 있으면 해제할 수 있다. 검수 불합격으로 다시 피킹하기 전(작업이 `PENDING`·`ON_HOLD`)에도 리콜 중인 LOT가 있으면 해제할 수 있다.
 - 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
-- `hold: true`인 불합격은 작업이 `ON_HOLD`가 된다. 라인 입력값과 담당자는 비우고, 할당은 `ALLOCATED`, 출고 요청은 `PICKING`이다. 해제하기 전에는 시작과 할당 해제가 409다.
+- `hold: true`인 불합격은 작업이 `ON_HOLD`가 된다. 라인 입력값과 담당자는 비우고, 할당은 `ALLOCATED`, 출고 요청은 `PICKING`이다. 보류를 풀기 전에는 시작이 409이고, 할당 해제도 리콜 중인 LOT가 없으면 409다.
 - 피킹 시작·완료·담당자 변경·보류 해제와 출고 검수는 감사 로그(`PICKING_STARTED`, `PICKING_COMPLETED`, `PICKING_REASSIGNED`, `PICKING_RESUMED`, `OUTBOUND_INSPECTED`)를 남긴다. 대상은 모두 출고 요청이다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
 - 피킹 작업 응답에는 소속 묶음 ID `waveId`가 있다(묶음이 없으면 `null`, #9).
@@ -995,10 +996,10 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 - 해제 요청에는 본문이 없고 `data`는 `recall`과 같은 모양이다(`active`는 `false`). 해제해도 이력은 남으며 같은 LOT를 다시 등록할 수 있다.
 - 목록은 자기 조직의 리콜 중인 건만 최신순 배열로 돌려준다. 로그인한 사용자가 역할과 관계없이 조회한다.
 - 리콜 중인 LOT는 새 할당의 후보에서 빠진다. 다른 LOT로 채우지 못하면 `WAITING_STOCK`이 된다.
-- 등록 전에 이미 할당된 요청은 자동으로 해제하지 않는다. 리콜 LOT를 잡고 있는 작업은 피킹을 시작할 수 없고, 피킹 중 리콜된 LOT는 수량을 1개 이상 넣어 완료할 수 없다(둘 다 `409 INVALID_STATE`). 리콜 LOT를 1개 이상 피킹한 요청은 출고 확정이 `409 INVALID_STATE`이고, 출고 기준 미달과 같은 방식으로 할당을 해제한 뒤 다시 할당한다. 리콜을 해제하면 그대로 확정할 수 있다.
+- 등록 전에 이미 할당된 요청은 자동으로 해제하지 않는다. 리콜 LOT를 잡고 있는 작업은 피킹을 시작할 수 없고, 피킹 중 리콜된 LOT는 수량을 1개 이상 넣어 완료할 수 없다(둘 다 `409 INVALID_STATE`). 리콜 LOT를 1개 이상 피킹한 요청은 출고 확정이 `409 INVALID_STATE`이고, 출고 기준 미달과 같은 방식으로 할당을 해제한 뒤 다시 할당한다. 검수 불합격으로 재피킹을 기다리거나 보류 중인 요청도 해제할 수 있다. 리콜을 해제하면 그대로 확정할 수 있다.
 - 에러: 관리자가 아닌 등록·해제 `403 FORBIDDEN`, 없는 LOT·리콜과 다른 조직 `404 NOT_FOUND`, 이미 리콜 중인 LOT `409 DUPLICATE_REQUEST`, 이미 해제한 리콜 `409 INVALID_STATE`.
 - 감사 로그 `LOT_RECALL_REGISTERED`, `LOT_RECALL_RELEASED`를 남긴다.
-- 알려진 한계: `stock-check`와 출고 요청 등록 시의 가용 수량에는 리콜 LOT가 아직 포함된다. 재고(#5) 연동 때 함께 제외한다.
+- `stock-check`와 출고 요청 등록 시의 가용 수량에도 리콜 LOT는 들어가지 않는다.
 
 #### 창고 만료 재고 폐기 (#12)
 
@@ -1194,9 +1195,9 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 ```
 
 - `message`: 필수, 최대 1000자.
-- `conversationId`: 첫 요청에는 `null`. 이어서 말할 때 응답으로 받은 값을 보낸다. 로그인 사용자에 묶이고 만든 지 1시간 뒤 만료된다.
-- `screenId`: 필수.
-- `fields`: 필수(빈 배열 가능), 최대 50개. 항목의 `fieldId`·`label`·`type`은 필수이고 `value`·`options`는 선택이다. `value`는 10000자 이하, `options`는 500개 이하이고 선택지 하나는 200자 이하다. `type`은 `TEXT`, `NUMBER`, `DATE`, `SELECT`, `DATETIME`.
+- `conversationId`: 최대 100자. 첫 요청에는 `null`. 이어서 말할 때 응답으로 받은 값을 보낸다. 로그인 사용자에 묶이고 만든 지 1시간 뒤 만료된다.
+- `screenId`: 필수, 최대 100자.
+- `fields`: 필수(빈 배열 가능), 최대 50개. 항목의 `fieldId`·`label`·`type`은 필수이고 `value`·`options`는 선택이다. `fieldId`는 100자, `label`은 200자 이하다. `value`는 10000자 이하, `options`는 500개 이하이고 선택지 하나는 200자 이하다. `type`은 `TEXT`, `NUMBER`, `DATE`, `SELECT`, `DATETIME`.
 
 #### 응답 `data`
 
@@ -1252,6 +1253,7 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 | 영역 | 행위 |
 |---|---|
 | 입고 | `INBOUND_CREATED`, `INBOUND_UPDATED`, `INBOUND_CANCELLED`, `INBOUND_INSPECTED`, `INBOUND_CONFIRMED` |
+| 출고처 | `CUSTOMER_CREATED`, `CUSTOMER_UPDATED`, `CUSTOMER_DEACTIVATED`, `CUSTOMER_ACTIVATED` |
 | 적치 | `PUTAWAY_STARTED`, `PUTAWAY_PROCESSED`, `PUTAWAY_HELD` |
 | 재고 | `INVENTORY_PUTAWAY`, `INVENTORY_RETURN_RESTOCKED`, `INVENTORY_RETURN_QUARANTINED`, `INVENTORY_EXPIRED_QUARANTINED`, `INVENTORY_EXPIRED_DISPOSED` |
 | 반품 | `RETURN_REGISTERED`, `RETURN_INSPECTION_RECORDED`, `RETURN_RESTOCKED`, `RETURN_DISPOSED`, `RETURN_QUARANTINED` |
@@ -1262,6 +1264,7 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 - `POST /api/outbound-orders/{id}/allocate`는 LOT 가용 수량을 잠근 뒤 할당한다.
 - `POST /api/outbound-orders/{id}/release`는 출고 요청을 잠근 뒤 해제하므로 같은 할당을 두 번 되돌리지 않는다.
 - `POST /api/outbound-orders/{id}/confirm`은 출고 요청을 잠근 뒤 확정한다. 동시에 들어온 요청은 하나만 성공하고 나머지는 `409 INVALID_STATE`다.
+- 출고 확정은 나가는 LOT를 잠근 뒤 리콜 여부를 확인한다. 리콜 등록이 진행 중이면 끝날 때까지 기다렸다가 `409 INVALID_STATE`로 막는다.
 - 출고·입고·적치·조정이 실패하면 상태와 수량 변경이 함께 롤백되어야 한다.
 - `POST /api/subscriptions`와 `POST /api/payments/{id}/refund`는 같은 `payment_id`를 한 번만 처리한다.
 - `POST /api/payments/webhook`은 `event_id`로 중복 이벤트를 거부한다.

@@ -173,7 +173,8 @@ public class DemoDataInitializer {
                 new UserReq.CreateUserDto(STAFF_ID, password, "이서연", Set.of(RoleCode.OUTBOUND_STAFF))).id();
 
         subscribe(orgId);
-        outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
+        // 만드는 동안 늦은 시각에도 당일 출고 허용
+        outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(23, 59, 59));
         Map<ProductCategoryGroup, Long> categoryIds = categories(orgId);
 
         Long warehouseId = warehouseService.addWarehouse(orgId,
@@ -196,8 +197,8 @@ public class DemoDataInitializer {
         stock(principal, supplierId, dumpling, 80, 120, "-20",
                 location(orgId, warehouseId, "C-01-01", StorageType.FROZEN));
 
-        Long mart = customer(orgId, "DEMO-MART", "행복마트", "서울시 성동구");
-        Long school = customer(orgId, "DEMO-SCHOOL", "한빛초등학교 급식실", "서울시 광진구");
+        Long mart = customer(orgId, userId, "DEMO-MART", "행복마트", "서울시 성동구");
+        Long school = customer(orgId, userId, "DEMO-SCHOOL", "한빛초등학교 급식실", "서울시 광진구");
 
         // 피킹 대기 작업 3건
         allocate(orgId, userId, order(orgId, userId, mart, OutboundPriority.HIGH,
@@ -213,7 +214,7 @@ public class DemoDataInitializer {
 
         List<DemoProduct> products = bulkProducts(orgId, categoryIds, warehouseId, milk, rice, dumpling);
         bulkStocks(principal, suppliers(orgId, supplierId), products);
-        List<Long> customers = bulkCustomers(orgId, mart, school);
+        List<Long> customers = bulkCustomers(orgId, userId, mart, school);
         List<Long> waveOrderIds = new ArrayList<>();
         List<Shipped> shipped = bulkOrders(orgId, userId, staffId, products, customers, waveOrderIds);
         bulkReturns(orgId, userId, shipped);
@@ -232,6 +233,7 @@ public class DemoDataInitializer {
         }
         featureData.disposalRequests(orgId, userId, expiredLocationId);
         featureData.stocktakes(orgId, userId, warehouseId);
+        outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
     }
 
     private Map<ProductCategoryGroup, Long> categories(Long orgId) {
@@ -369,12 +371,12 @@ public class DemoDataInitializer {
         }
     }
 
-    private List<Long> bulkCustomers(Long orgId, Long mart, Long school) {
+    private List<Long> bulkCustomers(Long orgId, Long userId, Long mart, Long school) {
         List<Long> customers = new ArrayList<>(List.of(mart, school));
         List<String> names = List.of("새벽마트", "푸른유치원", "든든식당", "우리편의점",
                 "햇살병원 급식실", "중앙시장 상회", "바다분식", "늘봄카페");
         for (int i = 0; i < names.size(); i++) {
-            customers.add(customer(orgId, "DEMO-C" + (i + 1), names.get(i), "서울시"));
+            customers.add(customer(orgId, userId, "DEMO-C" + (i + 1), names.get(i), "서울시"));
         }
         return customers;
     }
@@ -512,8 +514,8 @@ public class DemoDataInitializer {
         return inbound;
     }
 
-    private Long customer(Long orgId, String code, String name, String address) {
-        return customerService.create(orgId, new CustomerReq.CreateDto(code, name, address)).id();
+    private Long customer(Long orgId, Long userId, String code, String name, String address) {
+        return customerService.create(orgId, userId, new CustomerReq.CreateDto(code, name, address)).id();
     }
 
     private OutboundOrderReq.LineDto line(Long productId, int quantity) {

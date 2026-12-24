@@ -4,12 +4,17 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.account.user.User;
+import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.audit.AuditLog;
+import com.foodlogistics.common.audit.AuditLogRepository;
 import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -21,7 +26,9 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
@@ -54,6 +61,12 @@ class CustomerControllerTest {
     @Autowired
     CustomerRepository customerRepository;
 
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    AuditLogRepository auditLogRepository;
+
     private Organization organization;
 
     @BeforeEach
@@ -66,8 +79,17 @@ class CustomerControllerTest {
         return organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, name));
     }
 
-    private static Authentication loginOf(Organization organization) {
-        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "customer-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
+    private Long savedUserId(Organization organization) {
+        return userRepository.save(User.builder()
+                .loginId("customer-" + UUID.randomUUID())
+                .encodedPassword("test-hash")
+                .name("출고처 테스트")
+                .organization(organization)
+                .build()).getId();
+    }
+
+    private Authentication loginOf(Organization organization) {
+        JwtPrincipal principal = new JwtPrincipal(savedUserId(organization), organization.getId(), "customer-tester", List.of(new SimpleGrantedAuthority("ROLE_OUTBOUND_STAFF")));
         return new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
     }
 
@@ -78,6 +100,41 @@ class CustomerControllerTest {
                 .content("""
                         { "code": "%s", "name": "%s", "address": %s }
                         """.formatted(code, name, addressJson)));
+    }
+
+    // ---------- 감사 로그 ----------
+
+    @Test
+    void 등록_수정_중지_재사용은_감사_로그를_남긴다() throws Exception {
+        createCustomer("C001", "가나마트", "서울").andExpect(status().isCreated());
+        Long id = customerRepository.findAll().stream()
+                .filter(customer -> customer.getOrganization().getId().equals(organization.getId()))
+                .findFirst().orElseThrow().getId();
+
+        mockMvc.perform(patch(BASE + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"다라마트\",\"address\":\"부산\"}")).andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id)).andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/{id}/deactivate", id)).andExpect(status().isConflict());
+        mockMvc.perform(post(BASE + "/{id}/activate", id)).andExpect(status().isOk());
+
+        List<AuditLog> logs = auditLogs();
+        assertThat(logs).extracting(AuditLog::getAction).containsExactlyInAnyOrder(
+                "CUSTOMER_CREATED", "CUSTOMER_UPDATED", "CUSTOMER_DEACTIVATED", "CUSTOMER_ACTIVATED");
+        assertThat(logs).allMatch(log -> log.getTargetType().equals("Customer") && log.getTargetId().equals(id));
+        assertThat(logs).extracting(AuditLog::getChangeSummary)
+                .contains("출고처 수정 전: 가나마트 / 서울, 수정 후: 다라마트 / 부산");
+    }
+
+    @Test
+    void 이름과_주소가_최대_길이여도_감사_로그_때문에_실패하지_않는다() throws Exception {
+        createCustomer("C001", "이".repeat(100), "주".repeat(255)).andExpect(status().isCreated());
+
+        assertThat(auditLogs()).singleElement()
+                .satisfies(log -> assertThat(log.getChangeSummary()).hasSize(255).endsWith("..."));
+    }
+
+    private List<AuditLog> auditLogs() {
+        return auditLogRepository.searchByOrganization(organization.getId(), Pageable.unpaged()).getContent();
     }
 
     // ---------- 등록 ----------
@@ -318,7 +375,7 @@ class CustomerControllerTest {
     // ---------- 권한 ----------
 
     private void loginAs(String authority) {
-        JwtPrincipal principal = new JwtPrincipal(2L, organization.getId(), "role-tester",
+        JwtPrincipal principal = new JwtPrincipal(savedUserId(organization), organization.getId(), "role-tester",
                 List.of(new SimpleGrantedAuthority(authority)));
         TestSecurityContextHolder.setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));

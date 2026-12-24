@@ -109,7 +109,7 @@ public class OutboundOrder {
     // 할당 해제 반영
     public void releaseAllocation() {
         if (this.status != OutboundStatus.ALLOCATED && this.status != OutboundStatus.WAITING_STOCK
-                && this.status != OutboundStatus.INSPECTING) {
+                && this.status != OutboundStatus.PICKING && this.status != OutboundStatus.INSPECTING) {
             throw new ApiException(ErrorCode.INVALID_STATE, "할당을 해제할 수 없는 상태입니다.");
         }
         this.status = OutboundStatus.REQUESTED;

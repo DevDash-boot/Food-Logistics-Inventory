@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 
@@ -43,6 +44,7 @@ class OutboundOrderServiceTest {
 
     private static final int STUB_AVAILABLE = 100;
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
+    private static final LocalTime DEFAULT_CUTOFF = LocalTime.of(14, 0);
 
     @Autowired
     ProductRepository productRepository;
@@ -365,7 +367,7 @@ class OutboundOrderServiceTest {
     void 가장_이른_출고일이면_등록된다() {
         // 실행 시각에 따라 가장 이른 출고일(오늘 또는 내일)이 달라지므로 규칙 함수로 계산한다
         LocalDateTime earliest = OutboundRequestDatePolicy
-                .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE))
+                .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE), DEFAULT_CUTOFF)
                 .atStartOfDay();
 
         OrderDto res = createOrder(
@@ -380,7 +382,7 @@ class OutboundOrderServiceTest {
     @Test
     void 가장_이른_출고일_하루_전이면_VALIDATION_FAILED() {
         LocalDateTime tooEarly = OutboundRequestDatePolicy
-                .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE))
+                .earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE), DEFAULT_CUTOFF)
                 .minusDays(1)
                 .atStartOfDay();
 
@@ -732,7 +734,7 @@ class OutboundOrderServiceTest {
         OrderDto copied = outboundOrderService.copy(orgId, userId, created.id(), null);
 
         assertThat(copied.requestedDate().toLocalDate())
-                .isEqualTo(OutboundRequestDatePolicy.earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE)));
+                .isEqualTo(OutboundRequestDatePolicy.earliestRequestDate(LocalDateTime.now(BUSINESS_ZONE), DEFAULT_CUTOFF));
     }
 
     @Test

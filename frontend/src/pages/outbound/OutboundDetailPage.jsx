@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import * as api from '../../api/outbound.js'
 import DesignSwitcher from '../../components/DesignSwitcher.jsx'
 import { useDesign } from '../../components/useDesign.js'
@@ -68,7 +69,7 @@ function OutboundDetailPage() {
       await action()
       setReason('')
     } catch (e) {
-      setError(e.errors?.[0]?.message ?? e.message)
+      setError(errorMessage(e))
     }
     try {
       await reload()
@@ -334,6 +335,10 @@ function OutboundDetailPage() {
 
       {status === 'PICKING' && task && (
         <div className="ob-actions">
+          {task.pickingStatus !== 'IN_PROGRESS' &&
+            button('리콜 LOT 할당 해제', () =>
+              run(() => api.releaseOrder(id), '리콜된 LOT가 있을 때만 풀 수 있습니다. 잡아 둔 재고를 풀까요?'),
+            )}
           {task.pickingStatus === 'PENDING' &&
             button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
           {task.pickingStatus === 'IN_PROGRESS' && button('피킹 완료', completePicking, 'ob-btn-primary')}

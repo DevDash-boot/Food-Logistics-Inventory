@@ -11,6 +11,8 @@ import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderReq;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
@@ -35,6 +37,7 @@ import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
 // 당일 마감 시각에 따른 당일 대상 판정과 피킹 순서
@@ -43,6 +46,7 @@ import static org.mockito.BDDMockito.given;
 class OutboundSameDayTargetApiTest {
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
+    private static final LocalDateTime TODAY = LocalDateTime.of(2030, 1, 2, 18, 0);
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
 
     @MockitoBean(name = "businessClock")
@@ -79,23 +83,40 @@ class OutboundSameDayTargetApiTest {
     }
 
     @Test
-    void 마감_직전_등록은_당일_대상이다() {
+    void 마감_직전의_오늘_출고는_당일_대상이다() {
         at("13:59:59");
 
-        assertThat(register().sameDayTarget()).isTrue();
+        assertThat(register(TODAY).sameDayTarget()).isTrue();
     }
 
     @Test
-    void 마감_정각_등록은_당일_대상이_아니다() {
+    void 마감_전에_등록해도_다른_날_출고는_당일_대상이_아니다() {
+        at("09:00:00");
+
+        assertThat(register(REQUESTED_AT).sameDayTarget()).isFalse();
+    }
+
+    @Test
+    void 마감_시각을_늦추면_그때까지_오늘_출고를_받는다() {
+        outboundSettingService.changeCutoff(organization.getId(), userId, LocalTime.of(16, 0));
+        at("15:59:59");
+
+        assertThat(register(TODAY).sameDayTarget()).isTrue();
+    }
+
+    @Test
+    void 마감_정각부터는_오늘_출고를_거절하고_내일_출고를_받는다() {
         at("14:00:00");
 
-        assertThat(register().sameDayTarget()).isFalse();
+        assertThatThrownBy(() -> register(TODAY)).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED));
+        assertThat(register(TODAY.plusDays(1)).sameDayTarget()).isFalse();
     }
 
     @Test
     void 마감_시각을_바꿔도_기존_요청의_표시는_유지되고_복사는_다시_판정한다() {
         at("13:00:00");
-        Long orderId = register().id();
+        Long orderId = register(TODAY).id();
 
         outboundSettingService.changeCutoff(organization.getId(), userId, LocalTime.of(12, 0));
 
@@ -120,9 +141,9 @@ class OutboundSameDayTargetApiTest {
                 LocalDateTime.parse("2030-01-02T" + time).atZone(ZONE).toInstant());
     }
 
-    private OutboundOrderRes.OrderDto register() {
+    private OutboundOrderRes.OrderDto register(LocalDateTime requestedAt) {
         return outboundOrderService.create(organization.getId(), userId, new OutboundOrderReq.CreateDto(
-                REQUESTED_AT, customer.getId(), List.of(new OutboundOrderReq.LineDto(product.getId(), 1)), null));
+                requestedAt, customer.getId(), List.of(new OutboundOrderReq.LineDto(product.getId(), 1)), null));
     }
 
     private Long task(OutboundPriority priority, boolean sameDayTarget, LocalDateTime requestedDate) {

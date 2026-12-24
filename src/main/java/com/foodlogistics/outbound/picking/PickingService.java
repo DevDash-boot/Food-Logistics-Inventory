@@ -58,8 +58,14 @@ public class PickingService {
     @Transactional
     public void removeNotStarted(OutboundOrder outboundOrder) {
         pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(task -> {
-            if (task.getStatus() != PickingStatus.PENDING || outboundOrder.getStatus() == OutboundStatus.PICKING) {
+            if (task.getStatus() != PickingStatus.PENDING && task.getStatus() != PickingStatus.ON_HOLD) {
                 throw new ApiException(ErrorCode.INVALID_STATE, "피킹을 시작한 출고 요청은 할당을 해제할 수 없습니다.");
+            }
+            // 재피킹 대기 중에는 리콜 LOT가 있을 때만 해제
+            if (outboundOrder.getStatus() == OutboundStatus.PICKING
+                    && !hasRecalled(outboundOrder.getOrganization().getId(), task.getLines())) {
+                throw new ApiException(ErrorCode.INVALID_STATE,
+                        "다시 피킹할 출고 요청은 리콜된 LOT가 있을 때만 할당을 해제할 수 있습니다.");
             }
             leaveDissolvingWave(task);
             pickingRepository.delete(task);
@@ -165,13 +171,45 @@ public class PickingService {
 
     // 리콜 LOT 차단
     private void rejectRecalled(Long organizationId, List<PickingLine> lines, String message) {
-        List<Long> lotIds = lines.stream()
+        if (hasRecalled(organizationId, lines)) {
+            throw new ApiException(ErrorCode.INVALID_STATE, message);
+        }
+    }
+
+    // 리콜 LOT 포함 여부
+    private boolean hasRecalled(Long organizationId, List<PickingLine> lines) {
+        List<Long> lotIds = lotIdsOf(lines);
+        return !lotIds.isEmpty() && lotRecallRepository.existsActiveIn(organizationId, lotIds);
+    }
+
+    private List<Long> lotIdsOf(List<PickingLine> lines) {
+        return lines.stream()
                 .map(line -> line.getAllocation().getInventoryLotId())
                 .distinct()
                 .toList();
-        if (!lotIds.isEmpty() && lotRecallRepository.existsActiveIn(organizationId, lotIds)) {
-            throw new ApiException(ErrorCode.INVALID_STATE, message);
+    }
+
+    // 리콜 LOT가 있는 묶음의 시작 차단, 작업과 LOT 번호 안내
+    void rejectRecalledTasks(Long organizationId, List<PickingTask> tasks) {
+        List<Long> lotIds = tasks.stream().flatMap(task -> lotIdsOf(task.getLines()).stream()).distinct().toList();
+        if (lotIds.isEmpty()) {
+            return;
         }
+        Set<Long> recalledIds = lotRecallRepository.findActiveLotIds(organizationId, lotIds);
+        if (recalledIds.isEmpty()) {
+            return;
+        }
+        Map<Long, String> lotNumbers = allocationStockPort.getLotNumbers(organizationId, recalledIds);
+        String recalled = tasks.stream()
+                .map(task -> Map.entry(task.getId(), lotIdsOf(task.getLines()).stream()
+                        .filter(recalledIds::contains)
+                        .map(lotId -> lotNumbers.getOrDefault(lotId, String.valueOf(lotId)))
+                        .collect(Collectors.joining(", "))))
+                .filter(entry -> !entry.getValue().isEmpty())
+                .map(entry -> "작업 " + entry.getKey() + "(LOT " + entry.getValue() + ")")
+                .collect(Collectors.joining(", "));
+        throw new ApiException(ErrorCode.INVALID_STATE,
+                "리콜된 LOT가 있습니다: " + recalled + ". 묶음에서 빼고 할당을 해제한 뒤 다시 할당해 주세요.");
     }
 
     // 출고 요청 → 작업 순서로 잠그고 조회

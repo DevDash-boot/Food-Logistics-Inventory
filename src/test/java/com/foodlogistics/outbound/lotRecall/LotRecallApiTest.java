@@ -426,6 +426,76 @@ class LotRecallApiTest {
         assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.INSPECTING);
     }
 
+    @Test
+    void 검수_불합격_뒤_리콜되면_할당을_해제하고_다른_LOT로_다시_할당한다() throws Exception {
+        Long orderId = failedOrder(false);
+        stock(2, lotB, 60, 10);
+        recall(lotA);
+
+        mockMvc.perform(post(TASK + "/start", pickingTask(orderId).getId())).andExpect(status().isConflict());
+        releaseAllocation(orderId).andExpect(status().isOk());
+
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.REQUESTED);
+        allocate(orderId);
+        assertThat(allocatedLots(orderId)).containsExactly(lotB);
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.ALLOCATED);
+    }
+
+    @Test
+    void 불합격_보류_중에_리콜돼도_할당을_해제할_수_있다() throws Exception {
+        Long orderId = failedOrder(true);
+        assertThat(pickingTask(orderId).getStatus()).isEqualTo(PickingStatus.ON_HOLD);
+        recall(lotA);
+
+        releaseAllocation(orderId).andExpect(status().isOk());
+
+        assertThat(allocatedLots(orderId)).isEmpty();
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+    }
+
+    @Test
+    void 재피킹_대기_중이어도_리콜이_아니면_할당을_해제할_수_없다() throws Exception {
+        Long orderId = failedOrder(false);
+
+        releaseAllocation(orderId).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATE"));
+
+        assertThat(allocatedLots(orderId)).containsExactly(lotA);
+    }
+
+    @Test
+    void 재피킹을_시작한_뒤에는_리콜돼도_할당을_해제할_수_없다() throws Exception {
+        Long orderId = failedOrder(false);
+        mockMvc.perform(post(TASK + "/start", pickingTask(orderId).getId())).andExpect(status().isOk());
+        recall(lotA);
+
+        releaseAllocation(orderId).andExpect(status().isConflict());
+
+        assertThat(orderStatus(orderId)).isEqualTo(OutboundStatus.PICKING);
+    }
+
+    @Test
+    void 묶음_시작은_리콜된_작업과_LOT를_알려주고_모두_대기로_둔다() throws Exception {
+        stock(1, lotA, 30, 10);
+        stock(2, lotB, 60, 10);
+        Long recalledOrder = newOrder();
+        Long normalOrder = newOrder();
+        allocate(recalledOrder);
+        allocate(normalOrder);
+        Long recalledTask = pickingTask(recalledOrder).getId();
+        Long normalTask = pickingTask(normalOrder).getId();
+        mockMvc.perform(post("/api/picking-waves").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"taskIds\":[" + recalledTask + "," + normalTask + "]}")).andExpect(status().isCreated());
+        recall(lotA);
+
+        mockMvc.perform(post("/api/picking-waves/{id}/start", pickingTask(normalOrder).getWave().getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("리콜된 LOT가 있습니다: 작업 " + recalledTask + "(LOT LOT-" + lotA
+                        + "). 묶음에서 빼고 할당을 해제한 뒤 다시 할당해 주세요."));
+
+        assertThat(pickingTask(recalledOrder).getStatus()).isEqualTo(PickingStatus.PENDING);
+        assertThat(pickingTask(normalOrder).getStatus()).isEqualTo(PickingStatus.PENDING);
+    }
+
     // ---------- 권한·조직·감사 ----------
 
     @Test
@@ -537,6 +607,22 @@ class LotRecallApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"result\":\"PASSED\"}"))
                 .andExpect(status().isCreated());
+    }
+
+    // LOT-A 10개를 피킹한 뒤 검수 불합격
+    private Long failedOrder(boolean hold) throws Exception {
+        stock(1, lotA, 30, 10);
+        Long orderId = newOrder();
+        complete(startedTask(orderId), 10).andExpect(status().isOk());
+        mockMvc.perform(post(ORDER + "/inspection", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"FAILED\",\"reason\":\"포장 파손\",\"hold\":" + hold + "}"))
+                .andExpect(status().isCreated());
+        return orderId;
+    }
+
+    private ResultActions releaseAllocation(Long orderId) throws Exception {
+        return mockMvc.perform(post(ORDER + "/release", orderId));
     }
 
     private PickingTask pickingTask(Long orderId) {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import {
   fetchAssignees,
   fetchDailyProductivity,
@@ -89,7 +90,7 @@ function PickingManagePage() {
     try {
       setDaily({ worker, rows: await fetchDailyProductivity(from, to, worker.assigneeId) })
     } catch (e) {
-      setError(e.errors?.[0]?.message ?? e.message)
+      setError(errorMessage(e))
     }
   }
 
@@ -105,7 +106,7 @@ function PickingManagePage() {
       setNewAssignee({ ...newAssignee, [task.taskId]: '' })
       setReloadKey(reloadKey + 1)
     } catch (e) {
-      setError(e.errors?.[0]?.message ?? e.message)
+      setError(errorMessage(e))
     }
   }
 
