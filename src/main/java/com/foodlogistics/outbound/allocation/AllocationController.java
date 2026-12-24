@@ -2,13 +2,11 @@ package com.foodlogistics.outbound.allocation;
 
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
@@ -16,6 +14,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AllocationController {
     private final AllocationService allocationService;
+    private final AllocationBatchService allocationBatchService;
 
     // 출고 요청 FEFO 재고 할당
     @PostMapping("/api/outbound-orders/{id}/allocate")
@@ -30,6 +29,24 @@ public class AllocationController {
     public ResponseEntity<ApiResponse<List<AllocationRes.AllocationDto>>> allocations(
             @AuthenticationPrincipal JwtPrincipal principal, @PathVariable Long id) {
         List<AllocationRes.AllocationDto> res = allocationService.getAllocations(principal.organizationId(), id);
+        return ApiResponse.ok(res);
+    }
+
+    // 출고 요청 할당 미리 보기
+    @GetMapping("/api/outbound-orders/{id}/allocation-preview")
+    public ResponseEntity<ApiResponse<AllocationRes.PreviewDto>> preview(
+            @AuthenticationPrincipal JwtPrincipal principal, @PathVariable Long id) {
+        AllocationRes.PreviewDto res = allocationService.preview(principal.organizationId(), id);
+        return ApiResponse.ok(res);
+    }
+
+    // 여러 출고 요청 우선순위 순 일괄 할당
+    @PostMapping("/api/outbound-orders/allocate-batch")
+    public ResponseEntity<ApiResponse<AllocationRes.BatchDto>> batch(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @Valid @RequestBody AllocationReq.BatchDto req){
+        AllocationRes.BatchDto res = allocationBatchService.allocateBatch(principal.organizationId(),
+                principal.userId(), req);
         return ApiResponse.ok(res);
     }
 

@@ -39,13 +39,6 @@ public class ValidatedPageableArgumentResolver implements HandlerMethodArgumentR
         int page = parseInt(pageParam, DEFAULT_PAGE, 0, Integer.MAX_VALUE, "page");
         int size = parseInt(sizeParam, DEFAULT_SIZE, 1, MAX_SIZE, "size");
 
-        if (page < 0) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "page는 0 이상 이어야 합니다.");
-        }
-        if (size < 1 || size > 100) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "size는 1 이상" + MAX_SIZE + " 이하여야 합니다.");
-        }
-
         // 3) 컨트롤러 파라미터에 선언된 허용 정렬 필드 목록, 예: @AllowedSort({"requestedDate", "id"})
         String[] allowed = parameter.getParameterAnnotation(AllowedSort.class).value();
 
@@ -57,7 +50,7 @@ public class ValidatedPageableArgumentResolver implements HandlerMethodArgumentR
                 throw new ApiException(ErrorCode.VALIDATION_FAILED, "sort는 하나만 지정할 수 있습니다.");
             }
             // "requestedDate,desc" → parts[0]=필드, parts[1]=방향(생략하면 asc)
-            String[] parts = sortParam[0].split(",");
+            String[] parts = sortParam[0].split(",", -1);
             String field = parts[0].trim();
             String direction = parts.length > 1 ? parts[1].trim() : "asc";
 

@@ -237,7 +237,7 @@ Get-NetTCPConnection -State Listen -LocalPort 5173,5174 -ErrorAction SilentlyCon
 React 화면은 백엔드와 따로 GitHub Pages에 배포한다. 배포한 화면은 누구나 볼 수 있다.
 
 - 주소: `https://devdash-boot.github.io/Food-Logistics-Inventory/`
-- 시점: `main`에 머지하면 CI의 `pages` job이 배포한다. PR에서는 검사와 빌드만 한다.
+- 시점: `main`에 머지하면 CI의 `pages` job이 배포한다. 서버 검사나 서버 배포가 실패하면 화면도 올리지 않는다. PR에서는 검사와 빌드만 한다.
 - 처음 한 번: 저장소 `Settings → Pages → Source`를 `GitHub Actions`로 바꾼다. 바꾸지 않으면 `pages` job이 실패한다.
 
 화면을 고칠 때 지킬 점은 다음과 같다.

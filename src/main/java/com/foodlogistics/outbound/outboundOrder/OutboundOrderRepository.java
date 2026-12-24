@@ -18,7 +18,7 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
     // 같은 조직의 출고 요청인지 확인 (인수인계 연결용)
     boolean existsByIdAndOrganizationId(Long id, Long organizationId);
 
-    // #11 반품 접수: 같은 조직의 원출고를 라인까지 조회
+    // 반품 접수
     @Query("""
             select distinct o from OutboundOrder o
             left join fetch o.lines
@@ -46,6 +46,9 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             and (:from is null or o.requestedDate >= :from)
             and (:toExclusive is null or o.requestedDate < :toExclusive)
             and (:priority is null or o.priority = :priority)
+            and (:openOnly = false or o.status not in (
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
             """,
             countQuery = """
                     select count(o) from OutboundOrder o
@@ -54,17 +57,19 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                     and (:from is null or o.requestedDate >= :from)
                     and (:toExclusive is null or o.requestedDate < :toExclusive)
                     and (:priority is null or o.priority = :priority)
+                    and (:openOnly = false or o.status not in (
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
                     """)
     Page<OutboundOrder> search(@Param("organizationId") Long organizationId,
                                @Param("status") OutboundStatus status,
                                @Param("from") LocalDateTime from,
                                @Param("toExclusive") LocalDateTime toExclusive,
                                @Param("priority") OutboundPriority priority,
+                               @Param("openOnly") boolean openOnly,
                                Pageable pageable);
 
-    // 출고 요청 목록을 우선순위순으로: 상 → 중 → 하 (sign이 -1이면 하 → 중 → 상), 같으면 납기 빠른 순, 요청 번호순.
-    // 우선순위는 문자열로 저장되어 그대로 정렬하면 HIGH, LOW, NORMAL 순이 되므로 case로 순서 값을 준다.
-    // 정렬이 쿼리 안에 있으므로 호출할 때 Pageable에 sort를 담지 않는다(담으면 order by 뒤에 덧붙는다).
+    // 출고 요청 목록을 우선순위순
     @Query(value = """
             select o from OutboundOrder o
             join fetch o.customer
@@ -73,6 +78,9 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             and (:from is null or o.requestedDate >= :from)
             and (:toExclusive is null or o.requestedDate < :toExclusive)
             and (:priority is null or o.priority = :priority)
+            and (:openOnly = false or o.status not in (
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                    com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
             order by (case o.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
@@ -87,6 +95,9 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                     and (:from is null or o.requestedDate >= :from)
                     and (:toExclusive is null or o.requestedDate < :toExclusive)
                     and (:priority is null or o.priority = :priority)
+                    and (:openOnly = false or o.status not in (
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
+                            com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
                     """)
     Page<OutboundOrder> searchOrderedByPriority(@Param("organizationId") Long organizationId,
                                                 @Param("status") OutboundStatus status,
@@ -94,6 +105,7 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                                                 @Param("toExclusive") LocalDateTime toExclusive,
                                                 @Param("priority") OutboundPriority priority,
                                                 @Param("sign") int sign,
+                                                @Param("openOnly") boolean openOnly,
                                                 Pageable pageable);
 
     // 우리 조직의 상태별 건수
@@ -104,6 +116,17 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             group by o.status
             """)
     List<OutboundStatusCount> countByStatus(@Param("organizationId") Long organizationId);
+
+    // 납기 초과 건수
+    @Query("""
+            select count(o) from OutboundOrder o
+            where o.organization.id = :organizationId
+            and o.requestedDate < :before
+            and o.status in :statuses
+            """)
+    long countOverdue(@Param("organizationId") Long organizationId,
+                      @Param("before") LocalDateTime before,
+                      @Param("statuses") Collection<OutboundStatus> statuses);
 
     // 오늘 출고 예정 건수
     @Query("""
@@ -128,4 +151,22 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
     long countByPriorityAndStatusIn(@Param("organizationId") Long organizationId,
                                     @Param("priority") OutboundPriority priority,
                                     @Param("statuses") Collection<OutboundStatus> statuses);
+
+    // 출고 날짜·우선순위·출고일시순 일괄 할당 대상 조회
+    @Query("""
+            select o.id from OutboundOrder o
+            where o.organization.id = :organizationId
+            and o.status in :statuses
+            and o.id in :ids
+            order by cast(o.requestedDate as LocalDate) asc,
+                     (case o.priority
+                         when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
+                         when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
+                         else 2 end) asc,
+                     o.requestedDate asc,
+                     o.id asc
+            """)
+    List<Long> findAllocatableIdsOrdered(@Param("organizationId") Long organizationId,
+                                         @Param("statuses") Collection<OutboundStatus> statuses,
+                                         @Param("ids") Collection<Long> ids);
 }

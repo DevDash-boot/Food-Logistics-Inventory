@@ -34,3 +34,9 @@ springdoc:
 # 로컬에서는 React 개발 서버를 기본으로 허용한다.
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+
+# 시연용 데이터. 켤 때만 DEMO_DATA_ENABLED=true
+app:
+  demo-data:
+    enabled: ${DEMO_DATA_ENABLED:false}
+    password: ${DEMO_DATA_PASSWORD:demo1234}

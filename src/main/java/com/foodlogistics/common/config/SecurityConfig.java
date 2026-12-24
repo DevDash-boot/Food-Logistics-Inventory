@@ -59,7 +59,7 @@ public class SecurityConfig {
     private CorsFilter corsFilter(List<String> allowedOrigins, ObjectMapper objectMapper) {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(allowedOrigins);
-        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
+        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "PUT"));
         config.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "Idempotency-Key"));
         config.setExposedHeaders(List.of(HttpHeaders.AUTHORIZATION, AuthService.HEADER));
 
@@ -149,9 +149,23 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/picking-tasks/short-reasons")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PUT, "/api/outbound-settings/cutoff")
+                                .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/picking-waves/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.DELETE, "/api/picking-waves/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/shipping-inspections/fail-reasons")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/picking-tasks/assignees")
+                                .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PATCH, "/api/picking-tasks/*/assignee")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/picking-tasks/**")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.PATCH, "/api/customers/{id}")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/customers/{id}/deactivate", "/api/customers/{id}/activate")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/customers")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")

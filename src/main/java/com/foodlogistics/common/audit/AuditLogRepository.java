@@ -1,6 +1,7 @@
 package com.foodlogistics.common.audit;
 
 import org.springframework.data.domain.Page;
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,4 +21,16 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
                     """
     )
     Page<AuditLog> searchByOrganization(@Param("organizationId") Long organizationId, Pageable pageable);
+
+    // 대상 두 개의 이력을 시각순으로 조회
+    @Query("""
+            SELECT a FROM AuditLog a
+            WHERE a.organization.id = :organizationId
+              AND ((a.targetType = :firstType AND a.targetId = :firstId)
+                OR (a.targetType = :secondType AND a.targetId = :secondId))
+            ORDER BY a.createdAt, a.id
+            """)
+    List<AuditLog> findByTargets(@Param("organizationId") Long organizationId,
+                                 @Param("firstType") String firstType, @Param("firstId") Long firstId,
+                                 @Param("secondType") String secondType, @Param("secondId") Long secondId);
 }

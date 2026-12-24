@@ -7,6 +7,7 @@ import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
@@ -66,6 +67,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "wms.assistant.enabled=true")
+@org.springframework.context.annotation.Import(com.foodlogistics.outbound.outboundOrder.ShippableStockTestConfig.class)
 @AutoConfigureMockMvc
 @Transactional
 class AssistantToolsTest {
@@ -102,6 +104,7 @@ class AssistantToolsTest {
         organizationId = organization.getId();
         Long customerId = customerRepository.save(Customer.create(organization, "AI001", "테스트 출고처", null)).getId();
         Long productId = productRepository.save(Product.builder()
+                .status(InventoryStatus.ACTIVE)
                 .organization(organization).sku("AI-SKU").name("AI 조회 테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         User user = userRepository.save(User.builder()
                 .loginId("ai-tool-tester")
@@ -359,7 +362,7 @@ class AssistantToolsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.type").value("ANSWER"))
                 .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("테스트 출고처")))
-                .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("REQUESTED")));
+                .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("상태: 요청됨")));
     }
 
     @Test

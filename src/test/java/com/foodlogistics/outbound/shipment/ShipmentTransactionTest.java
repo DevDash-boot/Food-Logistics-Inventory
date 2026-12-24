@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.shipment;
 
+import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -57,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 // 실제 커밋·롤백이 필요해 테스트 트랜잭션을 쓰지 않고, 끝나면 직접 정리한다.
 @SpringBootTest
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
+@DisableForeignKeys
 class ShipmentTransactionTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
@@ -131,7 +133,7 @@ class ShipmentTransactionTest {
                 .toList();
         pickingService.complete(organization.getId(), userId, taskId, new PickingReq.CompleteDto(lines));
         inspectionService.inspect(organization.getId(), userId, orderId,
-                new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null));
+                new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null, null));
     }
 
     @AfterEach

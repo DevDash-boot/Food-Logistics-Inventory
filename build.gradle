@@ -80,7 +80,7 @@ tasks.named('test') {
     }
     systemProperty 'jwt.secret', 'local-gradle-test-placeholder'
     // 커버리지 수집 시 힙 부족 방지
-    maxHeapSize = '1g'
+    maxHeapSize = '1536m'
     finalizedBy 'jacocoTestReport'
 }
 

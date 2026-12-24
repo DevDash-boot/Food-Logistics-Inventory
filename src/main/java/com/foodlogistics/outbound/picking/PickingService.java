@@ -1,14 +1,13 @@
 package com.foodlogistics.outbound.picking;
 
-import com.foodlogistics.account.user.User;
-import com.foodlogistics.account.user.UserRepository;
-import com.foodlogistics.account.user.UserStatus;
+import com.foodlogistics.account.user.*;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.outbound.allocation.Allocation;
 import com.foodlogistics.outbound.allocation.AllocationStockPort;
+import com.foodlogistics.outbound.lotRecall.LotRecallRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
@@ -16,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +39,9 @@ public class PickingService {
     private final ApplicationEventPublisher eventPublisher;
     private final AllocationStockPort allocationStockPort;
     private final Clock outboundClock;
+    private final UserRoleRepository userRoleRepository;
+    private final PickingWaveRepository pickingWaveRepository;
+    private final LotRecallRepository lotRecallRepository;
 
     // 일자별 추이로 한 번에 조회할 수 있는 최대 일수
     private static final int MAX_DAILY_DAYS = 92;
@@ -55,9 +58,16 @@ public class PickingService {
     @Transactional
     public void removeNotStarted(OutboundOrder outboundOrder) {
         pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(task -> {
-            if (task.getStatus() != PickingStatus.PENDING || outboundOrder.getStatus() == OutboundStatus.PICKING) {
+            if (task.getStatus() != PickingStatus.PENDING && task.getStatus() != PickingStatus.ON_HOLD) {
                 throw new ApiException(ErrorCode.INVALID_STATE, "피킹을 시작한 출고 요청은 할당을 해제할 수 없습니다.");
             }
+            // 재피킹 대기 중에는 리콜 LOT가 있을 때만 해제
+            if (outboundOrder.getStatus() == OutboundStatus.PICKING
+                    && !hasRecalled(outboundOrder.getOrganization().getId(), task.getLines())) {
+                throw new ApiException(ErrorCode.INVALID_STATE,
+                        "다시 피킹할 출고 요청은 리콜된 LOT가 있을 때만 할당을 해제할 수 있습니다.");
+            }
+            leaveDissolvingWave(task);
             pickingRepository.delete(task);
         });
     }
@@ -65,7 +75,10 @@ public class PickingService {
     // 확정할 수 없게 된 검수 중 요청의 해제
     @Transactional
     public void removeCompleted(OutboundOrder outboundOrder) {
-        pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(pickingRepository::delete);
+        pickingRepository.findByOutboundOrderId(outboundOrder.getId()).ifPresent(task -> {
+            leaveDissolvingWave(task);
+            pickingRepository.delete(task);
+        });
     }
 
     // 출고 요청의 피킹 라인
@@ -76,30 +89,131 @@ public class PickingService {
     }
 
     // 응답 변환
-    private PickingRes.PickingTaskDto toDto(Long organizationId, PickingTask pickingTask) {
-        Set<Long> balanceIds = pickingTask.getLines().stream()
-                .map(pickingLine -> pickingLine.getAllocation().getInventoryBalanceId())
+    PickingRes.PickingTaskDto toDto(Long organizationId, PickingTask pickingTask) {
+        return toDtos(organizationId, List.of(pickingTask)).get(0);
+    }
+
+    // 재고 정보를 한 번에 조회하는 여러 작업의 응답 변환
+    List<PickingRes.PickingTaskDto> toDtos(Long organizationId, List<PickingTask> tasks) {
+        if (tasks.isEmpty()) {
+            return List.of();
+        }
+        List<Allocation> allocations = tasks.stream()
+                .flatMap(task -> task.getLines().stream())
+                .map(PickingLine::getAllocation)
+                .toList();
+        Set<Long> balanceIds = allocations.stream()
+                .map(Allocation::getInventoryBalanceId)
                 .collect(Collectors.toSet());
         Map<Long, String> locationCodes = allocationStockPort.getLocationCodes(organizationId, balanceIds);
-        // todo 위치 코드가 같으면 LOT 유통기한 오름차순(FEFO)으로 정렬한다. 지금은 LOT 날짜를 알 수 없어 라인 ID로 대신한다.
+        // 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다. 정보가 없는 쪽은 뒤로 보낸다.
+        Set<Long> lotIds = allocations.stream()
+                .map(Allocation::getInventoryLotId)
+                .collect(Collectors.toSet());
+        Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
+        Map<Long, String> lotNumbers = allocationStockPort.getLotNumbers(organizationId, lotIds);
         Comparator<PickingLine> byLocation = Comparator
                 .comparing((PickingLine l) -> locationCodes.get(l.getAllocation().getInventoryBalanceId()),
                         Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                .thenComparing((PickingLine l) -> expirations.get(l.getAllocation().getInventoryLotId()),
+                        Comparator.nullsLast(Comparator.<LocalDate>naturalOrder()))
                 .thenComparing(PickingLine::getId);
         // 엔터티 컬렉션은 건드리지 않고 복사해서 정렬한다
-        List<PickingLine> sortedLines = pickingTask.getLines().stream().sorted(byLocation).toList();
-        return new PickingRes.PickingTaskDto(pickingTask, sortedLines, locationCodes);
+        return tasks.stream()
+                .map(task -> new PickingRes.PickingTaskDto(task,
+                        task.getLines().stream().sorted(byLocation).toList(), locationCodes, lotNumbers, expirations))
+                .toList();
     }
 
     // 피킹 작업 목록
     public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
                                                           Long outboundOrderId, Pageable pageable) {
         Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, pageable);
-        return PageResponse.from(pages.map(pickingTask -> toDto(organizationId, pickingTask)));
+        List<PickingRes.PickingTaskDto> content = toDtos(organizationId, pages.getContent());
+        return PageResponse.from(new PageImpl<>(content, pages.getPageable(), pages.getTotalElements()));
+    }
+
+    // 묶음 작업의 개별 처리 차단
+    private void rejectWaveTask(PickingTask task) {
+        if (task.getWave() != null) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "묶음에 속한 작업은 묶음 단위로 처리해야 합니다.");
+        }
+    }
+
+    // 작업을 묶음에서 빼고, 1건 이하로 남으면 묶음 해체
+    private void leaveDissolvingWave(PickingTask task) {
+        if (task.getWave() == null) {
+            return;
+        }
+        PickingWave wave = pickingWaveRepository.findForUpdate(task.getWave().getId(),
+                        task.getOutboundOrder().getOrganization().getId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "피킹 묶음을 찾을 수 없습니다."));
+        task.detachWave();
+        if (wave.getTasks().size() <= 1) {
+            List.copyOf(wave.getTasks()).forEach(PickingTask::detachWave);
+            pickingWaveRepository.delete(wave);
+        }
+    }
+
+    // 묶음 전체의 담당자 변경
+    private void reassignWave(Long organizationId, PickingTask changed, User newAssignee) {
+        PickingWave wave = changed.getWave();
+        if (wave == null) {
+            return;
+        }
+        wave.getTasks().stream()
+                .map(PickingTask::getId)
+                .filter(id -> !id.equals(changed.getId()))
+                .sorted()
+                .forEach(id -> findTaskForUpdate(organizationId, id).reassign(newAssignee));
+        wave.changeAssignee(newAssignee);
+    }
+
+    // 리콜 LOT 차단
+    private void rejectRecalled(Long organizationId, List<PickingLine> lines, String message) {
+        if (hasRecalled(organizationId, lines)) {
+            throw new ApiException(ErrorCode.INVALID_STATE, message);
+        }
+    }
+
+    // 리콜 LOT 포함 여부
+    private boolean hasRecalled(Long organizationId, List<PickingLine> lines) {
+        List<Long> lotIds = lotIdsOf(lines);
+        return !lotIds.isEmpty() && lotRecallRepository.existsActiveIn(organizationId, lotIds);
+    }
+
+    private List<Long> lotIdsOf(List<PickingLine> lines) {
+        return lines.stream()
+                .map(line -> line.getAllocation().getInventoryLotId())
+                .distinct()
+                .toList();
+    }
+
+    // 리콜 LOT가 있는 묶음의 시작 차단, 작업과 LOT 번호 안내
+    void rejectRecalledTasks(Long organizationId, List<PickingTask> tasks) {
+        List<Long> lotIds = tasks.stream().flatMap(task -> lotIdsOf(task.getLines()).stream()).distinct().toList();
+        if (lotIds.isEmpty()) {
+            return;
+        }
+        Set<Long> recalledIds = lotRecallRepository.findActiveLotIds(organizationId, lotIds);
+        if (recalledIds.isEmpty()) {
+            return;
+        }
+        Map<Long, String> lotNumbers = allocationStockPort.getLotNumbers(organizationId, recalledIds);
+        String recalled = tasks.stream()
+                .map(task -> Map.entry(task.getId(), lotIdsOf(task.getLines()).stream()
+                        .filter(recalledIds::contains)
+                        .map(lotId -> lotNumbers.getOrDefault(lotId, String.valueOf(lotId)))
+                        .collect(Collectors.joining(", "))))
+                .filter(entry -> !entry.getValue().isEmpty())
+                .map(entry -> "작업 " + entry.getKey() + "(LOT " + entry.getValue() + ")")
+                .collect(Collectors.joining(", "));
+        throw new ApiException(ErrorCode.INVALID_STATE,
+                "리콜된 LOT가 있습니다: " + recalled + ". 묶음에서 빼고 할당을 해제한 뒤 다시 할당해 주세요.");
     }
 
     // 출고 요청 → 작업 순서로 잠그고 조회
-    private PickingTask findTaskForUpdate(Long organizationId, Long taskId) {
+    PickingTask findTaskForUpdate(Long organizationId, Long taskId) {
         Long outboundOrderId = pickingRepository.findOutboundOrderId(taskId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "피킹 작업을 찾을 수 없습니다."));
         outboundOrderRepository.findForUpdate(outboundOrderId, organizationId)
@@ -110,11 +224,28 @@ public class PickingService {
 
     @Transactional
     public PickingRes.PickingTaskDto start(Long organizationId, Long userId, Long taskId) {
+        rejectWaveTask(findTaskForUpdate(organizationId, taskId));
+        return startTask(organizationId, userId, taskId);
+    }
+
+    // 묶음 소속 검사 없는 시작
+    @Transactional
+    public PickingRes.PickingTaskDto startTask(Long organizationId, Long userId, Long taskId) {
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
+        rejectRecalled(organizationId, pickingTask.getLines(), "리콜된 LOT가 있습니다. 할당을 해제하고 다시 할당해 주세요.");
         pickingTask.start(user, LocalDateTime.now(outboundClock));
         pickingTask.getOutboundOrder().startPicking();
+
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "PICKING_STARTED",
+                "OutboundOrder",
+                pickingTask.getOutboundOrder().getId(),
+                "작업 " + pickingTask.getId() + " 피킹 시작. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+        ));
         return toDto(organizationId, pickingTask);
     }
 
@@ -122,6 +253,14 @@ public class PickingService {
     @Transactional
     public PickingRes.PickingTaskDto complete(Long organizationId, Long userId,
                                               Long taskId, PickingReq.CompleteDto completeDto) {
+        rejectWaveTask(findTaskForUpdate(organizationId, taskId));
+        return completeTask(organizationId, userId, taskId, completeDto);
+    }
+
+    // 묶음 소속 검사 없는 완료
+    @Transactional
+    public PickingRes.PickingTaskDto completeTask(Long organizationId, Long userId,
+                                                  Long taskId, PickingReq.CompleteDto completeDto) {
         Map<Long, PickingReq.LineDto> inputs = new HashMap<>();
         for (PickingReq.LineDto lineDto : completeDto.lines()) {
             if (inputs.put(lineDto.pickingLineId(), lineDto) != null) {
@@ -129,18 +268,35 @@ public class PickingService {
             }
         }
         PickingTask pickingTask = findTaskForUpdate(organizationId, taskId);
+        // 담당자 또는 조직 관리자만 완료
+        User assignee = pickingTask.getAssignee();
+        boolean delegated = assignee != null && !assignee.getId().equals(userId);
+        if (delegated && !userRoleRepository.findRoleCodesByUserId(userId).contains(RoleCode.ORG_ADMIN)) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "담당자를 변경한 뒤 완료해 주세요.");
+        }
         pickingTask.complete(inputs, LocalDateTime.now(outboundClock));
+        List<PickingLine> pickingLines = pickingTask.getLines().stream()
+                .filter(pickingLine -> pickingLine.getQuantity() > 0).toList();
+        rejectRecalled(organizationId, pickingLines, "리콜된 LOT는 담지 말고 수량 0과 사유를 입력해 주세요.");
         pickingTask.getOutboundOrder().finishPicking();
 
+        // 대신 완료한 담당자 표시
+        String delegation = delegated ? ". 담당자 " + assignee.getId() + " 대신 완료" : "";
         eventPublisher.publishEvent(new AuditLogEvent(
                 organizationId,
                 userId,
                 "PICKING_COMPLETED",
-                "PickingTask",
-                pickingTask.getId(),
-                "피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+                "OutboundOrder",
+                pickingTask.getOutboundOrder().getId(),
+                "작업 " + pickingTask.getId() + " 피킹 완료. 출고 요청 상태: " + pickingTask.getOutboundOrder().getStatus()
+                        + delegation
         ));
         return toDto(organizationId, pickingTask);
+    }
+
+    // 담당자 후보
+    public List<PickingRes.AssigneeDto> assignees(Long organizationId) {
+        return pickingRepository.findAssignees(organizationId);
     }
 
     // 작업자별 피킹 생산성
@@ -272,26 +428,53 @@ public class PickingService {
                 || newAssignee.getStatus() != UserStatus.ACTIVE) {
             throw new ApiException(ErrorCode.NOT_FOUND_USER);
         }
+        // 피킹 가능한 역할만 담당자 지정
+        List<RoleCode> assigneeRoles = userRoleRepository.findRoleCodesByUserId(newAssigneeId);
+        if (!assigneeRoles.contains(RoleCode.OUTBOUND_STAFF) && !assigneeRoles.contains(RoleCode.ORG_ADMIN)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "출고 직원이나 조직 관리자만 담당자로 지정할 수 있습니다.");
+        }
         Long previousAssigneeId = pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId();
         pickingTask.reassign(newAssignee);
+        reassignWave(organizationId, pickingTask, newAssignee);
 
         eventPublisher.publishEvent(new AuditLogEvent(
                 organizationId,
                 userId,
                 "PICKING_REASSIGNED",
-                "PickingTask",
-                pickingTask.getId(),
-                "담당자: " + previousAssigneeId + " -> " + newAssigneeId
+                "OutboundOrder",
+                pickingTask.getOutboundOrder().getId(),
+                "작업 " + pickingTask.getId() + " 담당자: " + previousAssigneeId + " -> " + newAssigneeId
         ));
         return toDto(organizationId, pickingTask);
     }
 
-    // 검수 불합격: 피킹 작업과 출고 요청을 재피킹 상태로 되돌린다
+    // 검수 불합격: 피킹 작업과 출고 요청을 재피킹 또는 보류 상태로 되돌린다
     @Transactional
-    public void reopen(OutboundOrder outboundOrder) {
+    public void reopen(OutboundOrder outboundOrder, boolean hold) {
         PickingTask task = pickingRepository.findByOutboundOrderId(outboundOrder.getId())
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "피킹 작업이 없는 출고 요청입니다."));
-        task.reopen();
+        if (hold) {
+            task.hold();
+        } else {
+            task.reopen();
+        }
+        leaveDissolvingWave(task);
         outboundOrder.restartPicking();
+    }
+
+    // 보류 해제
+    @Transactional
+    public PickingRes.PickingTaskDto resume(Long organizationId, Long userId, Long taskId) {
+        PickingTask task = findTaskForUpdate(organizationId, taskId);
+        task.resume();
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "PICKING_RESUMED",
+                "OutboundOrder",
+                task.getOutboundOrder().getId(),
+                "작업 " + task.getId() + " 피킹 보류 해제. 출고 요청 상태: " + task.getOutboundOrder().getStatus()
+        ));
+        return toDto(organizationId, task);
     }
 }

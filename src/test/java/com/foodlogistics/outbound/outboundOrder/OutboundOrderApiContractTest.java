@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -78,6 +79,7 @@ class OutboundOrderApiContractTest {
     void login() {
         organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "계약 테스트 조직"));
         productId = productRepository.save(Product.builder()
+                .status(InventoryStatus.ACTIVE)
                 .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
         TestSecurityContextHolder.setAuthentication(loginOf(organization));

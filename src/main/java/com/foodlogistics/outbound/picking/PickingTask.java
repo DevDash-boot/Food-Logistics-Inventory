@@ -45,6 +45,11 @@ public class PickingTask {
 
     private LocalDateTime completedAt;
 
+    // 소속 묶음, 없으면 null
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "picking_wave_id")
+    private PickingWave wave;
+
     @OneToMany(mappedBy = "pickingTask", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<PickingLine> lines = new ArrayList<>();
 
@@ -55,6 +60,36 @@ public class PickingTask {
 
     public static PickingTask create(OutboundOrder outboundOrder) {
         return new PickingTask(outboundOrder);
+    }
+
+    // 묶음에 넣기
+    public void assignToWave(PickingWave wave) {
+        validatePendingForWave();
+        if (this.wave != null) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "이미 다른 묶음에 속한 작업입니다.");
+        }
+        this.wave = wave;
+        wave.getTasks().add(this);
+    }
+
+    // 묶음에서 빼기
+    public void leaveWave() {
+        validatePendingForWave();
+        detachWave();
+    }
+
+    // 상태 검사 없는 연결 해제, 삭제·재피킹용
+    public void detachWave() {
+        if (this.wave != null) {
+            this.wave.getTasks().remove(this);
+            this.wave = null;
+        }
+    }
+
+    private void validatePendingForWave() {
+        if (this.status != PickingStatus.PENDING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "대기 중인 피킹 작업만 묶거나 뺄 수 있습니다.");
+        }
     }
 
     public void start(User assignee, LocalDateTime now) {
@@ -110,6 +145,20 @@ public class PickingTask {
         this.assignee = null;
         this.startedAt = null;
         this.completedAt = null;
+        this.status = PickingStatus.PENDING;
+    }
+
+    // 검수 불합격 보류
+    public void hold() {
+        reopen();
+        this.status = PickingStatus.ON_HOLD;
+    }
+
+    // 보류 해제
+    public void resume() {
+        if (this.status != PickingStatus.ON_HOLD) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "보류 중인 작업만 해제할 수 있습니다.");
+        }
         this.status = PickingStatus.PENDING;
     }
 

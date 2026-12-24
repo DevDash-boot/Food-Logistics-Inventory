@@ -141,7 +141,7 @@ sequenceDiagram
 
 응답   200
        Access-Control-Allow-Origin: http://localhost:5173
-       Access-Control-Allow-Methods: GET,POST,PATCH,DELETE
+       Access-Control-Allow-Methods: GET,POST,PATCH,DELETE,PUT
        Access-Control-Allow-Headers: Authorization,Content-Type
 ```
 

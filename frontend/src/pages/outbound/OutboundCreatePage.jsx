@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import { createCustomer, createOrder, fetchCustomers, fetchProducts } from '../../api/outbound.js'
 import DesignSwitcher from '../../components/DesignSwitcher.jsx'
 import { useDesign } from '../../components/useDesign.js'
@@ -26,8 +27,8 @@ function OutboundCreatePage() {
 
   useEffect(() => {
     Promise.all([fetchCustomers(), fetchProducts()])
-      .then(([customerPage, productList]) => {
-        setCustomers(customerPage.content)
+      .then(([customerList, productList]) => {
+        setCustomers(customerList)
         setProducts(productList)
       })
       .catch((e) => setError(e.message))
@@ -47,7 +48,7 @@ function OutboundCreatePage() {
       setNewCode('')
       setNewName('')
     } catch (e) {
-      setError(e.errors?.[0]?.message ?? e.message)
+      setError(errorMessage(e))
     }
   }
 
@@ -66,7 +67,7 @@ function OutboundCreatePage() {
       })
       navigate(`/outbound/orders/${order.id}`, { replace: true })
     } catch (e) {
-      setError(e.errors?.[0]?.message ?? e.message)
+      setError(errorMessage(e))
       setSubmitting(false)
     }
   }

@@ -9,6 +9,15 @@ export const STATUS_LABELS = {
   CANCELLED: '취소',
 }
 
+// 출고 요청 취소 사유의 화면 표시 이름
+export const CANCEL_REASON_LABELS = {
+  CUSTOMER_REQUEST: '출고처 요청',
+  DUPLICATE_ORDER: '중복 요청',
+  WRONG_ENTRY: '입력 오류',
+  OUT_OF_STOCK: '재고 부족',
+  OTHER: '기타',
+}
+
 // 2026-12-20T09:00:00 → 2026-12-20 09:00
 export function formatDateTime(value) {
   return value ? value.slice(0, 16).replace('T', ' ') : ''

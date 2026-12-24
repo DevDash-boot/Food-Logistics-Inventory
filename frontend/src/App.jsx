@@ -13,6 +13,7 @@ import NotFoundPage from './pages/NotFoundPage.jsx'
 import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
 import OutboundDetailPage from './pages/outbound/OutboundDetailPage.jsx'
 import OutboundPage from './pages/outbound/OutboundPage.jsx'
+import PickingManagePage from './pages/outbound/PickingManagePage.jsx'
 
 function App() {
   return (
@@ -36,6 +37,7 @@ function App() {
             <Route index element={<OutboundPage key="all" stage="all" />} />
             <Route path="allocation" element={<OutboundPage key="allocation" stage="allocation" />} />
             <Route path="picking" element={<OutboundPage key="picking" stage="picking" />} />
+            <Route path="picking/manage" element={<PickingManagePage />} />
             <Route path="inspection" element={<OutboundPage key="inspection" stage="inspection" />} />
             <Route path="confirmation" element={<OutboundPage key="confirmation" stage="confirmation" />} />
             <Route path="new" element={<OutboundCreatePage />} />

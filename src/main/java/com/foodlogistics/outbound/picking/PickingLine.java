@@ -8,7 +8,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// 피킹 상세 엔터티
 @Entity
 @Getter
 @Table(name = "picking_line_tb")
