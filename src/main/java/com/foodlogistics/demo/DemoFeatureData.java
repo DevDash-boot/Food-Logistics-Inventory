@@ -1,0 +1,197 @@
+package com.foodlogistics.demo;
+
+import com.foodlogistics.account.auth.JwtPrincipal;
+import com.foodlogistics.inbound.inbound_order.InboundOrderReq;
+import com.foodlogistics.inbound.inbound_order.InboundOrderRes;
+import com.foodlogistics.inbound.inbound_order.InboundOrderService;
+import com.foodlogistics.inventory.domain.inventoryAdjustment.AdjustmentReasonType;
+import com.foodlogistics.inventory.domain.inventoryAdjustment.InventoryAdjustmentService;
+import com.foodlogistics.inventory.domain.inventoryAdjustment.dto.InventoryAdjustmentRequest;
+import com.foodlogistics.inventory.domain.stocktake.StocktakeService;
+import com.foodlogistics.inventory.domain.stocktake.dto.StocktakeRequest;
+import com.foodlogistics.inventory.domain.stocktake.dto.StocktakeResponse;
+import com.foodlogistics.outbound.lotRecall.LotRecallReq;
+import com.foodlogistics.outbound.lotRecall.LotRecallService;
+import com.foodlogistics.outbound.picking.PickingReq;
+import com.foodlogistics.outbound.picking.PickingRes;
+import com.foodlogistics.outbound.picking.PickingService;
+import com.foodlogistics.outbound.picking.PickingWaveReq;
+import com.foodlogistics.outbound.picking.PickingWaveRes;
+import com.foodlogistics.outbound.picking.PickingWaveService;
+import com.foodlogistics.returnquality.disposal.InventoryDisposalRequestService;
+import com.foodlogistics.returnquality.disposal.InventoryDisposalRequestSource;
+import com.foodlogistics.returnquality.returnToSupplier.ReturnToSupplierReq;
+import com.foodlogistics.returnquality.returnToSupplier.ReturnToSupplierService;
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+/// 시연용 부가 기능 데이터
+@Component
+@Profile("local")
+@ConditionalOnProperty(name = "app.demo-data.enabled", havingValue = "true")
+@RequiredArgsConstructor
+class DemoFeatureData {
+
+    private final InboundOrderService inboundOrderService;
+    private final ReturnToSupplierService returnToSupplierService;
+    private final PickingService pickingService;
+    private final PickingWaveService pickingWaveService;
+    private final LotRecallService lotRecallService;
+    private final StocktakeService stocktakeService;
+    private final InventoryAdjustmentService inventoryAdjustmentService;
+    private final InventoryDisposalRequestService disposalRequestService;
+    private final EntityManager entityManager;
+    private final Clock clock;
+
+    // 취소, 검수 대기, 부분 합격, 불합격 입고와 공급사 반송
+    void inboundCases(JwtPrincipal principal, Long supplierId, Long productId) {
+        for (int i = 0; i < 2; i++) {
+            InboundOrderRes.InboundRes cancelled = inbound(principal, supplierId, productId);
+            inboundOrderService.cancel(principal, cancelled.inboundOrderId());
+            inspect(principal, supplierId, productId, 40, 0);
+            inspect(principal, supplierId, productId, 35, 5);
+            Long confirmed = inspect(principal, supplierId, productId, 30, 10);
+            inboundOrderService.confirm(principal, confirmed);
+            Long failed = inspect(principal, supplierId, productId, 0, 40);
+            returnToSupplier(principal, failed, i == 0 ? 40 : 15);
+        }
+    }
+
+    private InboundOrderRes.InboundRes inbound(JwtPrincipal principal, Long supplierId, Long productId) {
+        return inboundOrderService.createOrder(principal, new InboundOrderReq.OrderReq(
+                supplierId, LocalDate.now(clock), List.of(new InboundOrderReq.LineReq(40, productId))));
+    }
+
+    // 냉장 상품 기준 검수
+    private Long inspect(JwtPrincipal principal, Long supplierId, Long productId, int pass, int fail) {
+        InboundOrderRes.InboundRes inbound = inbound(principal, supplierId, productId);
+        LocalDateTime manufactured = LocalDateTime.now(clock).minusDays(1);
+        inboundOrderService.inspection(principal, new InboundOrderReq.OrderInspectionReq(
+                inbound.lines().stream()
+                        .map(l -> new InboundOrderReq.InspectionReq(l.inboundLineId(), List.of(
+                                new InboundOrderReq.LotInspectionReq(40, manufactured, manufactured.plusDays(60),
+                                        fail > 0 ? "포장 파손" : null, new BigDecimal("4"), pass, fail))))
+                        .toList()), inbound.inboundOrderId());
+        return inbound.inboundOrderId();
+    }
+
+    private void returnToSupplier(JwtPrincipal principal, Long inboundOrderId, int quantity) {
+        entityManager.flush();
+        Long holdId = entityManager.createQuery(
+                        "select q.id from QualityHold q where q.inboundOrder.id = :id", Long.class)
+                .setParameter("id", inboundOrderId)
+                .getSingleResult();
+        returnToSupplierService.returnToSupplier(principal,
+                new ReturnToSupplierReq.ReturnReq(holdId, quantity, "입고 불합격 반송", 40), inboundOrderId);
+    }
+
+    // 대기, 진행, 완료 묶음
+    void pickingWaves(Long orgId, Long userId, Long staffId, List<Long> orderIds) {
+        List<Long> taskIds = orderIds.stream()
+                .map(orderId -> pickingService.search(orgId, null, orderId, PageRequest.of(0, 1))
+                        .content().get(0).id())
+                .toList();
+        pickingWaveService.create(orgId, userId, new PickingWaveReq.CreateDto(taskIds.subList(0, 2)));
+        Long started = pickingWaveService.create(orgId, userId,
+                new PickingWaveReq.CreateDto(taskIds.subList(2, 4))).id();
+        pickingWaveService.start(orgId, staffId, started);
+        Long completed = pickingWaveService.create(orgId, userId,
+                new PickingWaveReq.CreateDto(taskIds.subList(4, 6))).id();
+        PickingWaveRes.WaveDto wave = pickingWaveService.start(orgId, staffId, completed);
+        pickingWaveService.complete(orgId, staffId, completed, new PickingWaveReq.CompleteDto(wave.tasks().stream()
+                .flatMap(task -> task.lines().stream())
+                .map(l -> new PickingReq.LineDto(l.id(), l.allocatedQuantity(), null))
+                .toList()));
+    }
+
+    // 리콜 중 1건, 해제 1건
+    void lotRecalls(Long orgId, Long userId, Long activeLotId, Long releasedLotId) {
+        lotRecallService.register(orgId, userId, new LotRecallReq.CreateDto(activeLotId, "제조사 자진 회수"));
+        Long recallId = lotRecallService.register(orgId, userId,
+                        new LotRecallReq.CreateDto(releasedLotId, "표시 사항 확인"))
+                .recall().id();
+        lotRecallService.release(orgId, userId, recallId);
+    }
+
+    // 유통기한 만료 재고의 폐기 요청, 대기, 승인, 반려, 폐기 완료
+    void disposalRequests(Long orgId, Long userId, Long expiredLocationId) {
+        entityManager.flush();
+        entityManager.createQuery("update InventoryLot l set l.expirationDate = :date where l.id in "
+                        + "(select b.inventoryLot.id from InventoryBalance b where b.storageLocation.id = :location)")
+                .setParameter("date", LocalDate.now(clock).minusDays(1))
+                .setParameter("location", expiredLocationId)
+                .executeUpdate();
+        entityManager.clear();
+        List<Long> balanceIds = entityManager.createQuery(
+                        "select b.id from InventoryBalance b where b.storageLocation.id = :location order by b.id",
+                        Long.class)
+                .setParameter("location", expiredLocationId)
+                .getResultList();
+        // 마지막 1건은 요청 전 만료 재고
+        for (int i = 0; i < balanceIds.size() - 1; i++) {
+            Long requestId = disposalRequestService.createRequest(orgId, userId, balanceIds.get(i),
+                    "demo-disposal-" + balanceIds.get(i), 10, "유통기한 만료",
+                    InventoryDisposalRequestSource.MANUAL).getId();
+            if (i == 1) {
+                disposalRequestService.approve(orgId, userId, requestId);
+            } else if (i == 2) {
+                disposalRequestService.reject(orgId, userId, requestId, "실물 확인 후 재요청");
+            } else if (i == 3) {
+                disposalRequestService.approve(orgId, userId, requestId);
+                disposalRequestService.process(orgId, userId, requestId, 10);
+            }
+        }
+    }
+
+    // 진행 중, 완료, 조정 완료 실사
+    void stocktakes(Long orgId, Long userId, Long warehouseId) {
+        entityManager.flush();
+        List<Long> balanceIds = entityManager.createQuery(
+                        "select b.id from InventoryBalance b where b.availableQuantity > 10 "
+                                + "and b.inventoryLot.expirationDate > :today order by b.id desc", Long.class)
+                .setParameter("today", LocalDate.now(clock))
+                .setMaxResults(15)
+                .getResultList();
+        stocktakeService.addStocktake(orgId,
+                new StocktakeRequest.AddStocktake(warehouseId, balanceIds.subList(0, 5)));
+        count(orgId, warehouseId, balanceIds.subList(5, 10));
+        StocktakeResponse.Detail adjusted = count(orgId, warehouseId, balanceIds.subList(10, 15));
+        for (StocktakeResponse.LineItem line : adjusted.lines()) {
+            if (line.remainingQuantity() == 0) {
+                continue;
+            }
+            entityManager.flush();
+            entityManager.clear();
+            inventoryAdjustmentService.addAdjustment(orgId, userId, new InventoryAdjustmentRequest.AddAdjustment(
+                    adjusted.id(), line.stocktakeLineId(), line.remainingQuantity(),
+                    AdjustmentReasonType.LOSS, "실사 차이 반영", UUID.randomUUID()));
+        }
+    }
+
+    // 첫 재고만 1개 부족
+    private StocktakeResponse.Detail count(Long orgId, Long warehouseId, List<Long> balanceIds) {
+        Long id = stocktakeService.addStocktake(orgId,
+                new StocktakeRequest.AddStocktake(warehouseId, balanceIds)).getId();
+        entityManager.flush();
+        List<StocktakeResponse.LineItem> lines = stocktakeService.getStocktakeDetail(orgId, id).lines();
+        Long shortLineId = lines.get(0).stocktakeLineId();
+        StocktakeResponse.Detail detail = stocktakeService.completeStocktake(orgId, id,
+                new StocktakeRequest.CompleteStocktake(lines.stream()
+                        .map(line -> new StocktakeRequest.CountLine(line.stocktakeLineId(),
+                                line.systemQuantity() - (line.stocktakeLineId().equals(shortLineId) ? 1 : 0)))
+                        .toList()));
+        entityManager.flush();
+        return detail;
+    }
+}
