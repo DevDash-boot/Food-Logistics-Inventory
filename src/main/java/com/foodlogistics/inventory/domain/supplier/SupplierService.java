@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.supplier;
 
+import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
@@ -57,7 +58,7 @@ public class SupplierService {
             case NAME -> Sort.by("name").ascending().and(Sort.by("id"));
         };
 
-        Pageable pageable = PageRequest.of(page, 20, sort);
+        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, sort);
 
         Page<SupplierResponse.ListSuppliers> suppliers = supplierRepository
                 .findByOrganizationIdAndStatusNot(organizationId, InventoryStatus.DELETED, pageable)

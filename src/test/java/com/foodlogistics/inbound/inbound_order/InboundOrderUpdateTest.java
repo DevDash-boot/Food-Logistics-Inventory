@@ -2,6 +2,7 @@ package com.foodlogistics.inbound.inbound_order;
 
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
+import com.foodlogistics.account.user.User;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -65,7 +66,20 @@ class InboundOrderUpdateTest {
     }
 
     private JwtPrincipal principal(Organization organization, String role) {
-        return new JwtPrincipal(1L, organization.getId(), "inbound-edit", List.of(new SimpleGrantedAuthority(role)));
+        User user = User.builder()
+                .organization(organization)
+                .loginId("inbound-edit-" + java.util.UUID.randomUUID())
+                .encodedPassword("test-password")
+                .name("입고 수정 테스트 사용자")
+                .build();
+        em.persist(user);
+
+        return new JwtPrincipal(
+                user.getId(),
+                organization.getId(),
+                user.getLoginId(),
+                List.of(new SimpleGrantedAuthority(role))
+        );
     }
 
     private RequestPostProcessor as(JwtPrincipal user) {

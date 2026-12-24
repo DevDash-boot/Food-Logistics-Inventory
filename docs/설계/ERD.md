@@ -68,7 +68,9 @@ erDiagram
   StorageLocation ||--o{ InventoryMovement : destination
   Warehouse ||--o{ Stocktake : schedules
   Stocktake ||--|{ StocktakeLine : includes
+  InventoryBalance ||--o{ StocktakeLine : counted
   StocktakeLine ||--o{ InventoryAdjustment : may_create
+  User ||--o{ InventoryAdjustment : approves
   OutboundOrder ||--|{ OutboundLine : includes
   OutboundOrder ||--o{ Allocation : reserves
   OutboundLine ||--o{ Allocation : allocated_for
@@ -90,6 +92,9 @@ erDiagram
   ReturnOrder ||--o{ DisposalRecord : may_dispose
   User ||--o{ DisposalRecord : approves
   ReturnOrder ||--o{ ReturnProcessingRequest : records
+  InventoryBalance ||--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : decides
   User ||--o{ ReturnProcessingRequest : processes
 
   User {
@@ -347,13 +352,18 @@ erDiagram
     bigint inventory_balance_id FK
     int system_quantity
     int counted_quantity
+    int adjusted_quantity
+    bigint balance_version
+    bigint expected_balance_version
   }
   InventoryAdjustment {
     bigint id PK
     bigint stocktake_line_id FK
     int quantity_delta
+    string reason_type
     string reason
     bigint approver_id FK
+    string request_id UK
   }
   OutboundOrder {
     bigint id PK
@@ -461,6 +471,23 @@ erDiagram
     string processing_type
     bigint processed_by FK
     datetime created_at
+  }
+  InventoryDisposalRequest {
+    bigint id PK
+    bigint inventory_balance_id FK
+    string request_source
+    string request_key UK
+    int requested_quantity
+    int disposed_quantity
+    string reason
+    string status
+    bigint requested_by FK
+    bigint decided_by FK
+    string rejection_reason
+    datetime requested_at
+    datetime decided_at
+    datetime completed_at
+    bigint version
   }
 ```
 
@@ -699,6 +726,18 @@ erDiagram
 | `inventory_balance_tb` | `(inventory_lot_id, storage_location_id)` 조합이 유일하다. 가용·할당·격리 수량은 각각 기본 0이며 음수를 허용하지 않는다. 합계는 조회 시 계산한다. `version`은 낙관적 락에 사용한다. |
 | `inventory_transaction_tb` | `inventory_balance_id`로 LOT와 위치를 식별한다. 상태별 증감량, 거래 유형, 참조 업무 종류·ID, 처리자(`created_by` → `user_tb.id`)와 처리 시각을 기록한다. |
 
+**실사·조정 저장 기준 (#7)**
+
+| 테이블 | 저장 기준 |
+|---|---|
+| `stocktake_tb` | 조직과 창고별 실사 작업이다. 등록 시 `started_at`을 기록하고 실측 수량을 모두 입력해 완료하면 `completed_at`을 기록한다. |
+| `stocktake_line_tb` | `(stocktake_id, inventory_balance_id)` 조합이 유일하다. `system_quantity`는 실사 시작 당시 가용·할당·격리 수량의 합이다. `counted_quantity`는 미입력 시 NULL이며 두 수량 모두 음수를 허용하지 않는다. `adjusted_quantity`는 승인한 증감량의 누계이며 기본값은 0이다. |
+| `inventory_adjustment_tb` | 실사 상세 한 건에 여러 부분 승인을 기록할 수 있다. `quantity_delta`는 0이 아닌 증감량이다. 사유 유형, 상세 사유(최대 255자), 승인자(`approver_id` → `user_tb.id`), 요청 ID가 필수다. `request_id`는 테이블 전체에서 유일한 VARCHAR(36)이다. 신규 요청은 UUID를 사용하며 기존 행은 `legacy-<id>`로 채운다. |
+
+1. 실사 시작 시 재고의 `version`을 `balance_version`과 `expected_balance_version`에 복사한다. 최초 버전은 보존하고, 부분 승인 후에는 갱신된 재고 버전을 다음 승인에 사용할 `expected_balance_version`에 저장한다. 실사 완료 또는 승인 시 기대 버전과 실제 버전이 다르면 처리를 중단한다.
+2. 승인 시 실사 작업 → 실사 상세 → 보관 위치 → 재고 순서로 잠근다. 남은 조정량은 `counted_quantity - system_quantity - adjusted_quantity`다. 가용 수량과 위치 사용량에 같은 증감량을 적용하고 할당·격리 수량은 유지한다.
+3. 승인 기록, 재고와 위치 변경, 실사 상태, 거래 이력과 감사 로그를 한 트랜잭션에서 처리한다. 거래 유형은 `ADJUSTMENT`이며 `reference_type`은 `INVENTORY_ADJUSTMENT`, `reference_id`는 승인 기록 ID다. 감사 로그의 `target_id`도 같은 ID를 가리킨다.
+
 **적치 완료 시 재고 반영 (#5·#27)**
 
 1. `InventoryChangeService.putaway()`는 양수인 수량과 적치 상세 ID를 받고 처리자·LOT의 상품·보관 위치의 창고가 같은 조직인지 확인한다. 창고와 위치가 모두 `ACTIVE`이고 상품과 위치의 보관 유형이 일치해야 한다.
@@ -727,6 +766,7 @@ erDiagram
   Stocktake ||--|{ StocktakeLine : includes
   InventoryBalance ||--o{ StocktakeLine : counted
   StocktakeLine ||--o{ InventoryAdjustment : may_create
+  User ||--o{ InventoryAdjustment : approves
 
   Product {
     bigint id PK
@@ -803,6 +843,8 @@ erDiagram
     bigint organization_id FK
     bigint warehouse_id FK
     string status
+    datetime started_at
+    datetime completed_at
   }
   StocktakeLine {
     bigint id PK
@@ -810,13 +852,18 @@ erDiagram
     bigint inventory_balance_id FK
     int system_quantity
     int counted_quantity
+    int adjusted_quantity
+    bigint balance_version
+    bigint expected_balance_version
   }
   InventoryAdjustment {
     bigint id PK
     bigint stocktake_line_id FK
     int quantity_delta
+    string reason_type
     string reason
     bigint approver_id FK
+    string request_id UK
   }
   Organization {
     bigint id PK
@@ -943,6 +990,9 @@ erDiagram
   ReturnOrder ||--o{ DisposalRecord : may_dispose
   User ||--o{ DisposalRecord : approves
   ReturnOrder ||--o{ ReturnProcessingRequest : records
+  InventoryBalance ||--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : requests
+  User |o--o{ InventoryDisposalRequest : decides
   User ||--o{ ReturnProcessingRequest : processes
 
   ReturnOrder {
@@ -1001,6 +1051,23 @@ erDiagram
     bigint processed_by FK
     datetime created_at
   }
+  InventoryDisposalRequest {
+    bigint id PK
+    bigint inventory_balance_id FK
+    string request_source
+    string request_key UK
+    int requested_quantity
+    int disposed_quantity
+    string reason
+    string status
+    bigint requested_by FK
+    bigint decided_by FK
+    string rejection_reason
+    datetime requested_at
+    datetime decided_at
+    datetime completed_at
+    bigint version
+  }
   Organization {
     bigint id PK
   }
@@ -1014,6 +1081,9 @@ erDiagram
     bigint id PK
   }
   InventoryLot {
+    bigint id PK
+  }
+  InventoryBalance {
     bigint id PK
   }
 ```
@@ -1130,13 +1200,18 @@ erDiagram
 | `ProductCategory` | 물리 테이블 `product_category`. `organization_id`는 소유 조직 FK, `category_group`은 공통 대분류 코드. `(organization_id, category_group, name)`은 복합 UNIQUE. 상품이 참조 중이면 상세 카테고리 삭제를 제한 | B, #4 |
 | `Customer`(출고처) | 조직에 속하는 출고처(`code`, `name`, `address`, `active`). `OutboundOrder.customer_id`로 연결한다. #8에서 이 이름 그대로 구현했다. B의 `Supplier`와 함께 쓰지 않고 별도 엔터티로 구현했다 | C, #8 |
 
-- 창고 안 만료 재고 폐기(#12, 선택 기능)에 필요한 `DisposalRecord` 출처 구분은 진행이 정해지면 추가한다.
+- 창고 만료 재고 폐기(#12)는 `InventoryDisposalRequest`로 관리한다.
+- 요청 출처는 `MANUAL`, `SCHEDULED`로 구분한다.
+- 상태는 `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `IN_PROGRESS`, `COMPLETED`를 사용한다.
+- 자동 요청은 승인 대기 상태로 생성한다. 승인 시 가용 재고를 격리하고, 실제 폐기 시 격리 수량을 차감한다.
+- `request_key`는 유일하며 자동 요청의 요청자와 승인 전 결정자는 NULL일 수 있다.
 
 ### 구현 현황
 
 | 엔터티 | 상태 | 이슈 |
 |---|---|---|
 | Organization, User, Role, UserRole | 구현됨 | #66 1단계 |
+| Stocktake, StocktakeLine, InventoryAdjustment | 구현됨 | #7 |
 | OutboundOrder, OutboundLine | 구현됨(상품은 `Product` 연관관계) | #8 |
 | Customer | 구현됨(`customer_tb`, 조직별 `code` 유일) | #8 |
 | Allocation | 구현됨(재고는 `Long` 임시 참조) | #6 |
@@ -1168,6 +1243,8 @@ erDiagram
 - 검수 중인 요청에 출고 기준 미달 LOT가 있어 할당을 해제하면 `OutboundOrder`는 `INSPECTING` → `REQUESTED`, `Allocation`은 `PICKED` → `RELEASED`가 되고 `PickingTask`·`PickingLine`은 삭제한다. 최신 검수가 `PASSED`면 `FAILED`(`출고 기준 미달로 할당 해제`) 이력을 추가해 이전 합격을 무효로 한다.
 - `PickingTask`는 출고 요청 1건당 1건이다. `assignee_id`는 작업을 시작한 사용자이고 시작 전에는 비어 있다. `PickingLine.quantity`는 실제 피킹 수량이며, 할당 수량보다 적으면 `short_reason`이 필수다.
 - `InventoryMovement`: `REQUESTED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`
+- `Stocktake.status`는 `IN_PROGRESS` → `COMPLETED` → `ADJUSTED` 순서다. 실측 완료 시 `COMPLETED`가 되며, 승인 후 모든 상세의 남은 조정량이 0이면 `ADJUSTED`가 된다. 처음부터 차이가 없으면 `COMPLETED`를 유지한다.
+- `InventoryAdjustment.reason_type`은 `DAMAGE`(파손), `LOSS`(분실), `COUNT_ERROR`(수량 착오), `RECEIVING_ERROR`(입고 오류), `SHIPPING_ERROR`(출고 오류), `OTHER`(기타) 중 하나다.
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.
 - `ReturnToSupplier`는 확정된 반송 이력이다. 별도 상태 컬럼은 없다. `QualityHold.quantity`는 최초 불합격 수량이며, `remaining_quantity`는 최초 수량에서 해당 격리의 반송 수량 합계를 뺀 값이다. 부분 반송 시 `HELD`를 유지하고 잔량이 0이면 `RETURNED_TO_SUPPLIER`로 전환한다.

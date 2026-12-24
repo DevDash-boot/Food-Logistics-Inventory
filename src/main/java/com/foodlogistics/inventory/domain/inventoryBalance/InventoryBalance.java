@@ -92,4 +92,27 @@ public class InventoryBalance {
 
         this.availableQuantity -= quantity;
     }
+
+    public void quarantineAvailable(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        if (availableQuantity < quantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "격리할 가용 재고가 부족합니다");
+        }
+
+        availableQuantity -= quantity;
+        quarantinedQuantity = Math.addExact(quarantinedQuantity, quantity);
+    }
+
+    public void decreaseQuarantined(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        if (quarantinedQuantity < quantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "폐기할 격리 재고가 부족합니다");
+        }
+
+        quarantinedQuantity -= quantity;
+    }
 }

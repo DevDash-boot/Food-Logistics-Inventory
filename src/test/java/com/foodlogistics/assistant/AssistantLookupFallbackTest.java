@@ -1,5 +1,9 @@
 package com.foodlogistics.assistant;
 
+import java.util.List;
+import java.time.LocalDate;
+import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
+import com.foodlogistics.common.response.PageResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -48,5 +52,52 @@ class AssistantLookupFallbackTest {
     void 조회하지_못했으면_도구의_안내_문구를_그대로_쓴다() {
         assertThat(AssistantLookupFallback.describe("출고 요청을 찾을 수 없습니다."))
                 .isEqualTo("출고 요청을 찾을 수 없습니다.");
+    }
+
+    @Test
+    void 출고_요청_삭제_요청은_방법을_묻는_말과_구분한다() {
+        assertThat(AssistantLookupFallback.isDeleteRequest("1번 출고 요청을 삭제해 줘")).isTrue();
+        assertThat(AssistantLookupFallback.isDeleteRequest("1번 출고 요청은 어떻게 삭제해?")).isFalse();
+        assertThat(AssistantLookupFallback.isDeleteRequest("메모 삭제해 줘")).isFalse();
+    }
+
+    @Test
+    void 임박_재고를_묻는_말을_판별한다() {
+        assertThat(AssistantLookupFallback.plainStatusQuestion("유통기한 임박 재고 알려줘")).isEqualTo(LookupKind.EXPIRING);
+        assertThat(AssistantLookupFallback.plainStatusQuestion("임박 재고는 어떻게 처리해? 알려줘")).isNull();
+        assertThat(AssistantLookupFallback.plainStatusQuestion("재고 알려줘")).isNull();
+    }
+
+    @Test
+    void 재고를_묻는_말에서_LOT_번호를_꺼낸다() {
+        assertThat(AssistantLookupFallback.plainLotNumber("LOT-20261201-1의 재고 알려줘")).isEqualTo("LOT-20261201-1");
+        assertThat(AssistantLookupFallback.plainLotNumber("LOT-20261201-1 수량 바꿔줘")).isNull();
+        assertThat(AssistantLookupFallback.plainLotNumber("LOT-20261201-1 칸에 적용해 보여줘")).isNull();
+        assertThat(AssistantLookupFallback.plainLotNumber("재고 알려줘")).isNull();
+    }
+
+    @Test
+    void 임박_재고를_줄마다_보여_주고_남은_건수를_알린다() {
+        var item = new InventoryBalanceResponse.ListItem(1L, "SKU", "우유", "LOT-1",
+                LocalDate.of(2026, 12, 25), "1창고", "A-01", 7, 0, 0, 7);
+
+        assertThat(AssistantLookupFallback.describeStatus(LookupKind.EXPIRING,
+                new PageResponse<>(List.of(item), 0, 20, 3, 1)))
+                .contains("우유 LOT-1, 유통기한 2026-12-25, 위치 A-01, 가용 7", "외 2건");
+        assertThat(AssistantLookupFallback.describeStatus(LookupKind.EXPIRING,
+                new PageResponse<>(List.of(), 0, 20, 0, 0)))
+                .isEqualTo("유통기한 임박 재고가 없습니다.");
+    }
+
+    @Test
+    void LOT_상세를_수량과_위치로_보여_준다() {
+        var location = new InventoryBalanceResponse.LocationItem(1L, "1창고", "A-01", 7, 2, 1, 10);
+        var lot = new InventoryBalanceResponse.LotDetail(1L, "LOT-1", "SKU", "우유", LocalDate.of(2026, 12, 1),
+                LocalDate.of(2026, 12, 25), 7, 2, 1, 10, List.of(location));
+
+        assertThat(AssistantLookupFallback.describeLot(lot))
+                .contains("우유 LOT-1, 유통기한 2026-12-25", "가용 7, 할당 2, 격리 1", "1창고 A-01: 가용 7");
+        assertThat(AssistantLookupFallback.describeLot("해당 LOT를 찾을 수 없습니다."))
+                .isEqualTo("해당 LOT를 찾을 수 없습니다.");
     }
 }

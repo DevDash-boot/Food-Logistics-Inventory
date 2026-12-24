@@ -15,7 +15,7 @@ public class AssistantReq {
 
     // 입력란의 종류
     public enum FieldType {
-        TEXT, NUMBER, DATE, SELECT
+        TEXT, NUMBER, DATE, SELECT, DATETIME
     }
 
     // 지시창 요청(AI에게 입력하는 칸)

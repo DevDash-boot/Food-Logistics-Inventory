@@ -102,6 +102,30 @@ public class InventoryTransaction {
                 .build();
     }
 
+    // 실사 조정 승인에 따른 재고 거래 이력 생성
+    public static InventoryTransaction adjustment(
+            InventoryBalance inventoryBalance,
+            int quantityDelta,
+            Long adjustmentId,
+            User createdBy
+    ) {
+
+        if (quantityDelta == 0 || adjustmentId == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(inventoryBalance)
+                .type(InventoryTransactionType.ADJUSTMENT)
+                .availableDelta(quantityDelta)
+                .allocatedDelta(0)
+                .quarantinedDelta(0)
+                .referenceType("INVENTORY_ADJUSTMENT")
+                .referenceId(adjustmentId)
+                .createdBy(createdBy)
+                .build();
+    }
+
     // 반품 재입고 거래 이력 생성
     public static InventoryTransaction returnRestock(
             InventoryBalance balance,
@@ -144,6 +168,54 @@ public class InventoryTransaction {
                 .quarantinedDelta(quantity)
                 .referenceType("RETURN_ORDER")
                 .referenceId(returnOrderId)
+                .createdBy(createdBy)
+                .build();
+    }
+
+    // 만료 LOT를 폐기 대기 격리 재고로 이동한 거래 이력
+    public static InventoryTransaction expiredLotQuarantine(
+            InventoryBalance balance,
+            int quantity,
+            Long disposalRequestId,
+            User createdBy
+    ) {
+        if (balance == null || quantity <= 0
+                || disposalRequestId == null || createdBy == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(balance)
+                .type(InventoryTransactionType.QUARANTINE)
+                .availableDelta(-quantity)
+                .allocatedDelta(0)
+                .quarantinedDelta(quantity)
+                .referenceType("INVENTORY_DISPOSAL_REQUEST")
+                .referenceId(disposalRequestId)
+                .createdBy(createdBy)
+                .build();
+    }
+
+    // 승인된 만료 LOT를 실제 폐기한 거래 이력
+    public static InventoryTransaction expiredLotDisposal(
+            InventoryBalance balance,
+            int quantity,
+            Long disposalRequestId,
+            User createdBy
+    ) {
+        if (balance == null || quantity <= 0
+                || disposalRequestId == null || createdBy == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(balance)
+                .type(InventoryTransactionType.DISPOSAL)
+                .availableDelta(0)
+                .allocatedDelta(0)
+                .quarantinedDelta(-quantity)
+                .referenceType("INVENTORY_DISPOSAL_REQUEST")
+                .referenceId(disposalRequestId)
                 .createdBy(createdBy)
                 .build();
     }

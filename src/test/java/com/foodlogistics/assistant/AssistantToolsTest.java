@@ -6,17 +6,26 @@ import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
+import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import com.foodlogistics.inventory.domain.warehouse.Warehouse;
+import jakarta.persistence.EntityManager;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes;
+import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import com.foodlogistics.account.user.RoleCode;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +55,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
@@ -76,6 +86,8 @@ class AssistantToolsTest {
     UserRepository userRepository;
     @Autowired
     ProductRepository productRepository;
+    @Autowired
+    EntityManager entityManager;
 
     @MockitoSpyBean
     OllamaChatModel chatModel;
@@ -152,6 +164,130 @@ class AssistantToolsTest {
     void 조직_정보가_없는_사용자는_조회할_수_없다() {
         assertThat(tools.getOutboundOrder(orderId, new ToolContext(Map.of())))
                 .isEqualTo("조직에 속한 사용자만 조회할 수 있습니다.");
+    }
+
+    @Test
+    void 현황_요약은_로그인한_조직의_건수만_돌려준다() {
+        Long other = organizationRepository.save(
+                new Organization(null, OrganizationStatus.ACTIVE, "다른 조직")).getId();
+
+        assertThat(summary(organizationId).statusCounts().get(OutboundStatus.REQUESTED)).isEqualTo(1);
+        assertThat(summary(other).statusCounts().get(OutboundStatus.REQUESTED)).isZero();
+    }
+
+    @Test
+    void 피킹_조회_권한이_없으면_작업과_부족_사유를_알려_주지_않는다() {
+        ToolContext context = new ToolContext(Map.of("organizationId", organizationId));
+
+        assertThat(tools.getStalledPickingTasks(context)).isEqualTo("피킹 현황을 조회할 권한이 없습니다.");
+        assertThat(tools.getShortReasons(context)).isEqualTo("피킹 현황을 조회할 권한이 없습니다.");
+    }
+
+    @Test
+    void 피킹_조회_권한이_있으면_목록을_돌려준다() {
+        ToolContext context = new ToolContext(Map.of("organizationId", organizationId,
+                AssistantOutboundTools.CAN_VIEW_PICKING, true));
+
+        assertThat(tools.getStalledPickingTasks(context)).isEqualTo(List.of());
+        assertThat(tools.getShortReasons(context)).isEqualTo(List.of());
+    }
+
+    @Test
+    void 조회_횟수_한도는_모든_도구가_함께_쓴다() {
+        ToolContext context = new ToolContext(Map.of("organizationId", organizationId,
+                AssistantOutboundTools.CAN_VIEW_PICKING, true,
+                AssistantOutboundTools.CALL_COUNT, new java.util.concurrent.atomic.AtomicInteger()));
+        tools.getOutboundSummary(context);
+        tools.getStalledPickingTasks(context);
+        tools.getShortReasons(context);
+
+        assertThat(tools.getOutboundOrder(orderId, context)).asString().contains("조회 횟수를 초과");
+        assertThat(tools.getOutboundSummary(context)).asString().contains("조회 횟수를 초과");
+    }
+
+    // 오늘 만료되는 가용 수량 7의 재고 한 건
+    private void stock(String lotNumber) {
+        Organization organization = organizationRepository.findById(organizationId).orElseThrow();
+        Product product = productRepository.save(Product.builder()
+                .organization(organization).sku("AI-STOCK").name("AI 재고 상품").storageType(StorageType.AMBIENT).build());
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        InventoryLot lot = persist(new InventoryLot(product, lotNumber, today.minusDays(10), today));
+        Warehouse warehouse = persist(Warehouse.builder().organization(organization).code("AI-W").name("AI 창고").build());
+        StorageLocation location = persist(StorageLocation.builder().warehouse(warehouse).code("A-01")
+                .capacity(100).storageType(StorageType.AMBIENT).build());
+        InventoryBalance balance = persist(InventoryBalance.builder().inventoryLot(lot).storageLocation(location).build());
+        entityManager.createQuery("update InventoryBalance b set b.availableQuantity = 7 where b.id = :id")
+                .setParameter("id", balance.getId()).executeUpdate();
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private <T> T persist(T entity) {
+        entityManager.persist(entity);
+        return entity;
+    }
+
+    private ToolContext organizationContext(Long organization) {
+        return new ToolContext(Map.of("organizationId", organization));
+    }
+
+    @Test
+    void 유통기한_임박_재고는_내_조직_것만_조회한다() {
+        stock("LOT-AI-1");
+
+        assertThat(expiring(organizationId).content()).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.lotNumber()).isEqualTo("LOT-AI-1");
+                    assertThat(item.availableQuantity()).isEqualTo(7);
+                });
+        assertThat(expiring(organizationId + 1000).content()).isEmpty();
+    }
+
+    @SuppressWarnings("unchecked")
+    private PageResponse<InventoryBalanceResponse.ListItem> expiring(Long organization) {
+        return (PageResponse<InventoryBalanceResponse.ListItem>)
+                tools.getExpiringInventory(organizationContext(organization));
+    }
+
+    // 피킹 권한 없이도 조회 가능
+    @Test
+    void LOT_번호로_재고를_조회한다() {
+        stock("LOT-AI-1");
+
+        InventoryBalanceResponse.LotDetail result = (InventoryBalanceResponse.LotDetail)
+                tools.getLotStock("LOT-AI-1", organizationContext(organizationId));
+
+        assertThat(result.availableQuantity()).isEqualTo(7);
+        assertThat(result.locations()).hasSize(1);
+    }
+
+    @Test
+    void 없거나_남의_조직인_LOT는_안내_문구를_준다() {
+        stock("LOT-AI-1");
+
+        assertThat(tools.getLotStock("LOT-NONE", organizationContext(organizationId)))
+                .isEqualTo("해당 LOT를 찾을 수 없습니다.");
+        assertThat(tools.getLotStock("LOT-AI-1", organizationContext(organizationId + 1000)))
+                .isEqualTo("해당 LOT를 찾을 수 없습니다.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LOT-AI-1 재고 알려줘,가용 7", "유통기한 임박 재고 알려줘,LOT-AI-1"})
+    void 재고_질문은_모델을_부르지_않고_서버가_답한다(String message, String expected) throws Exception {
+        stock("LOT-AI-1");
+
+        mockMvc.perform(post("/api/assistant/messages").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"message":"%s","screenId":"test","fields":[]}""".formatted(message)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.type").value("ANSWER"))
+                .andExpect(jsonPath("$.data.answer").value(containsString(expected)));
+
+        verify(chatModel, times(0)).call(any(Prompt.class));
+    }
+
+    private OutboundOrderRes.SummaryDto summary(Long organization) {
+        return (OutboundOrderRes.SummaryDto) tools.getOutboundSummary(
+                new ToolContext(Map.of("organizationId", organization)));
     }
 
     // 조회 권한은 업무 API와 같아야 한다. 출고 요청 GET이 되는 역할은 AI로도 조회되고, 그 밖의 경로는 없다
