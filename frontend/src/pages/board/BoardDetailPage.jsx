@@ -73,7 +73,7 @@ function BoardDetailPage({ kind }) {
     if (!comment.trim()) return
     run(async () => {
       const created = await createComment(id, comment.trim())
-      setPost((current) => ({ ...current, comments: [...current.comments, created] }))
+      setPost((current) => ({ ...current, comments: [created, ...current.comments] }))
       setComment('')
     })
   }

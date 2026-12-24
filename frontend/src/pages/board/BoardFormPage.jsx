@@ -25,6 +25,8 @@ function BoardFormPage({ kind }) {
   const [content, setContent] = useState('')
   const [pinned, setPinned] = useState(false)
   const [category, setCategory] = useState('INBOUND')
+  // 화면에 없는 값 보관
+  const [hidden, setHidden] = useState({ displayStartDate: null, displayEndDate: null, outboundOrderId: null })
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -38,6 +40,11 @@ function BoardFormPage({ kind }) {
         setContent(post.content)
         setPinned(post.pinned)
         if (post.category) setCategory(post.category)
+        setHidden({
+          displayStartDate: post.displayStartDate ?? null,
+          displayEndDate: post.displayEndDate ?? null,
+          outboundOrderId: post.outboundOrderId ?? null,
+        })
       })
       .catch((e) => !ignore && setError(e.message))
     return () => {
@@ -50,7 +57,12 @@ function BoardFormPage({ kind }) {
     setSubmitting(true)
     setError('')
     try {
-      const body = isNotice ? { title, content, pinned } : { category, title, content }
+      const { displayStartDate, displayEndDate } = hidden
+      // 출고 분류만 출고 요청 연결
+      const outboundOrderId = category === 'OUTBOUND' ? hidden.outboundOrderId : null
+      const body = isNotice
+        ? { title, content, pinned, displayStartDate, displayEndDate }
+        : { category, title, content, outboundOrderId }
       let saved
       if (isNotice) {
         saved = editing ? await updateNotice(id, body) : await createNotice(body)
