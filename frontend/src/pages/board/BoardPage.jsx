@@ -83,6 +83,7 @@ function BoardPage({ kind }) {
           <div className="bd-pinned" aria-label="고정 공지">
             {pinned.map((post) => (
               <Link key={post.id} to={`/board/notices/${post.id}`}>
+                <span className="badge" data-tone="error">고정 공지</span>
                 {post.title}
               </Link>
             ))}

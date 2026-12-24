@@ -1,35 +1,55 @@
 import { useEffect, useState } from 'react'
 import { fetchHandovers, fetchPinnedNotices } from '../../api/board.js'
-import { fetchSummary } from '../../api/outbound.js'
-import { FLOW } from './flow.js'
+import {
+  fetchDisposalCount,
+  fetchHoldCount,
+  fetchInboundCounts,
+  fetchReceivedOn,
+  fetchReturnCounts,
+  fetchStock,
+  fetchSubscription,
+} from '../../api/hub.js'
+import { fetchShippedOn, fetchStalledTasks, fetchSummary } from '../../api/outbound.js'
+import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
+import { useAuth } from '../../auth/useAuth.js'
+import { toDateInput } from '../outbound/status.js'
 
-// 한 영역이 실패해도 나머지는 보여 준다.
+// 값 이름, 실패했을 때 보여 줄 이름, 조회 함수
+const SOURCES = [
+  ['summary', '출고 현황', fetchSummary],
+  ['shipped', '오늘 출고', () => fetchShippedOn(toDateInput(new Date()))],
+  ['inbound', '입고 현황', fetchInboundCounts],
+  ['received', '오늘 입고', () => fetchReceivedOn(toDateInput(new Date()))],
+  ['stock', '재고', () => fetchStock(toDateInput(new Date()))],
+  ['returns', '반품', fetchReturnCounts],
+  ['holds', '입고 격리', fetchHoldCount],
+  ['disposals', '폐기 신청', fetchDisposalCount],
+  ['subscription', '구독', fetchSubscription],
+  ['pinned', '공지', fetchPinnedNotices],
+  ['open', '인수인계', () => fetchHandovers({ status: 'OPEN', size: 5, sort: 'id,desc' })],
+]
+
+// 한 영역이 실패해도 나머지는 보여 준다. 읽기 전인 값은 undefined다
 export function useDashboardData() {
-  const [summary, setSummary] = useState(null)
-  const [pinned, setPinned] = useState([])
-  const [open, setOpen] = useState(null)
+  const { user } = useAuth()
+  // 방치된 피킹은 출고 담당자와 관리자만 조회할 수 있다
+  const canSeeStalled = hasRole(user, OUTBOUND_WORKERS)
+  const [data, setData] = useState({})
   const [failed, setFailed] = useState([])
 
   useEffect(() => {
-    Promise.allSettled([
-      fetchSummary(),
-      fetchPinnedNotices(),
-      fetchHandovers({ status: 'OPEN', size: 5, sort: 'id,desc' }),
-    ]).then(([outbound, notices, handovers]) => {
-      const failures = []
-      if (outbound.status === 'fulfilled') setSummary(outbound.value)
-      else failures.push('출고 현황')
-      if (notices.status === 'fulfilled') setPinned(notices.value)
-      else failures.push('공지')
-      if (handovers.status === 'fulfilled') setOpen(handovers.value)
-      else failures.push('인수인계')
-      setFailed(failures)
-    })
-  }, [])
+    let ignore = false
+    const sources = canSeeStalled ? [...SOURCES, ['stalled', '방치된 피킹', fetchStalledTasks]] : SOURCES
+    // 느린 조회를 기다리지 않고 도착한 값부터 보여 준다
+    sources.forEach(([key, label, load]) =>
+      load()
+        .then((value) => !ignore && setData((current) => ({ ...current, [key]: value })))
+        .catch(() => !ignore && setFailed((current) => [...current, label])),
+    )
+    return () => {
+      ignore = true
+    }
+  }, [canSeeStalled])
 
-  const counts = summary?.statusCounts ?? {}
-  const sum = (...codes) => codes.reduce((total, code) => total + (counts[code] ?? 0), 0)
-  const total = FLOW.reduce((acc, [code]) => acc + (counts[code] ?? 0), 0)
-
-  return { summary, pinned, open, failed, counts, sum, total }
+  return { ...data, canSeeStalled, failed }
 }

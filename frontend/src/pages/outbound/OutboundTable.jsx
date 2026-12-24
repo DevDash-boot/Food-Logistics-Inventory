@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router'
-import { STATUS_LABELS, formatDateTime } from './status.js'
+import { STATUS_LABELS, STATUS_TONES, formatDateTime } from './status.js'
 
 const quantityOf = (order) => order.lines.reduce((sum, line) => sum + line.requestedQuantity, 0)
 const to = (order) => `/outbound/orders/${order.id}`
@@ -34,6 +34,11 @@ function OutboundTable({ orders }) {
             >
               <td data-label="번호">
                 <Link to={to(order)}>#{order.id}</Link>
+                {order.priority === 'HIGH' && (
+                  <span className="badge ob-urgent" data-tone="error">
+                    긴급
+                  </span>
+                )}
               </td>
               <td data-label="출고처">{order.customerName}</td>
               <td data-label="출고일">{formatDateTime(order.requestedDate)}</td>
@@ -44,7 +49,9 @@ function OutboundTable({ orders }) {
                 {quantityOf(order)}
               </td>
               <td data-label="상태">
-                <span className="ob-badge">{STATUS_LABELS[order.status]}</span>
+                <span className="badge" data-tone={STATUS_TONES[order.status]}>
+                  {STATUS_LABELS[order.status]}
+                </span>
               </td>
             </tr>
           ))}

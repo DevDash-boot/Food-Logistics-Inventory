@@ -109,6 +109,11 @@ public class DemoDataInitializer {
     private static final int NOTICE_COUNT = 10;
     private static final int HANDOVER_COUNT = 50;
 
+    // 지난 실적의 기간, 재고가 먼저 쌓이고 출고가 뒤따르는 순서
+    private static final int INBOUND_DAYS = 28;
+    private static final int OUTBOUND_DAYS = 14;
+    private static final int LOT_QUANTITY = 150;
+
     // 대량 데이터용 상품
     private record DemoProduct(Long id, StorageType type, Long locationId) {
     }
@@ -119,7 +124,7 @@ public class DemoDataInitializer {
             "DEMO-PORK", ProductCategoryGroup.LIVESTOCK, "DEMO-FISH", ProductCategoryGroup.SEAFOOD);
 
     // 반품 대상이 되는 출고 완료 건
-    private record Shipped(Long orderId, Long lotId, DemoProduct product) {
+    private record Shipped(Long orderId, Long lotId, DemoProduct product, LocalDateTime shippedAt) {
     }
 
     private final TransactionTemplate transactionTemplate;
@@ -148,6 +153,7 @@ public class DemoDataInitializer {
     private final ProductCategoryService productCategoryService;
     private final OutboundSettingService outboundSettingService;
     private final DemoFeatureData featureData;
+    private final DemoHistory history;
 
     @Value("${app.demo-data.password}")
     private String password;
@@ -229,11 +235,22 @@ public class DemoDataInitializer {
         // 할당이 끝난 뒤 적치해 만료 처리할 재고
         Long expiredLocationId = location(orgId, warehouseId, "B-09-01", StorageType.CHILLED);
         for (int i = 0; i < 5; i++) {
-            stock(principal, supplierId, milk, 20, 30 + i, "4", expiredLocationId);
+            stock(principal, supplierId, milk, 20, 30 + i, "4", expiredLocationId, daysAgo(INBOUND_DAYS - 1));
         }
         featureData.disposalRequests(orgId, userId, expiredLocationId);
         featureData.stocktakes(orgId, userId, warehouseId);
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
+        history.apply();
+    }
+
+    private LocalDateTime daysAgo(int days) {
+        return LocalDateTime.now(clock).minusDays(days);
+    }
+
+    // 미래 시각 방지
+    private LocalDateTime untilNow(LocalDateTime time) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        return time.isAfter(now) ? now : time;
     }
 
     private Map<ProductCategoryGroup, Long> categories(Long orgId) {
@@ -261,7 +278,7 @@ public class DemoDataInitializer {
         OutboundCancelReason[] reasons = OutboundCancelReason.values();
         for (int i = 0; i < reasons.length; i++) {
             Long orderId = order(orgId, userId, customers.get(i), OutboundPriority.NORMAL,
-                    line(products.get(i).id(), 2));
+                    line(products.get(i).id(), 20));
             outboundOrderService.cancel(orgId, userId, orderId,
                     new OutboundOrderReq.CancelDto(reasons[i], "담당자 확인 후 취소"));
         }
@@ -272,7 +289,7 @@ public class DemoDataInitializer {
         LocalDateTime tonight = LocalDate.now(clock).atTime(23, 59);
         for (int i = 0; i < TODAY_ORDER_COUNT; i++) {
             Long orderId = outboundOrderService.create(orgId, userId, new OutboundOrderReq.CreateDto(
-                    tonight, customers.get(i), List.of(line(products.get(i).id(), 3)),
+                    tonight, customers.get(i), List.of(line(products.get(i).id(), 30)),
                     OutboundPriority.HIGH)).id();
             if (i < 4) {
                 allocate(orgId, userId, orderId);
@@ -283,10 +300,11 @@ public class DemoDataInitializer {
     // 진행 중 입고, 검수 전 3건과 적치 대기 5건
     private void openInbounds(JwtPrincipal principal, Long supplierId, List<DemoProduct> products) {
         for (int i = 0; i < 3; i++) {
-            inbound(principal, supplierId, products.get(i).id(), 40);
+            inbound(principal, supplierId, products.get(i).id(), 40, LocalDate.now(clock));
         }
         for (int i = 3; i < 8; i++) {
-            receive(principal, supplierId, products.get(i).id(), 40, 60, temperature(products.get(i).type()));
+            receive(principal, supplierId, products.get(i).id(), 40, LocalDate.now(clock).plusDays(60),
+                    temperature(products.get(i).type()), LocalDateTime.now(clock));
         }
     }
 
@@ -296,8 +314,9 @@ public class DemoDataInitializer {
                 "출고 마감 시각 준수 요청", "재고 실사 일정 안내", "입고장 동선 변경", "냉장 온도 기록 방법",
                 "반품 상품 격리 구역 안내", "연말 근무 일정", "피킹 카트 반납 위치");
         for (int i = 0; i < NOTICE_COUNT; i++) {
-            boardPostService.createNotice(orgId, userId, new BoardPostReq.CreateNoticeDto(
-                    titles.get(i), titles.get(i) + " 내용입니다. 근무 전에 확인해 주세요.", i < 2, null, null));
+            BoardPostReq.CreateNoticeDto notice = new BoardPostReq.CreateNoticeDto(
+                    titles.get(i), titles.get(i) + " 내용입니다. 근무 전에 확인해 주세요.", i < 2, null, null);
+            history.at(daysAgo(NOTICE_COUNT - 1 - i), () -> boardPostService.createNotice(orgId, userId, notice));
         }
     }
 
@@ -314,16 +333,22 @@ public class DemoDataInitializer {
             };
             Long writerId = i % 2 == 0 ? userId : staffId;
             Long orderId = category == BoardPostCategory.OUTBOUND ? shipped.get(i).orderId() : null;
-            Long postId = boardPostService.createHandover(orgId, writerId, new BoardPostReq.CreateHandoverDto(
-                    category, subject + " " + (i + 1), subject + " 건입니다. 다음 근무자가 확인해 주세요.", orderId)).getId();
-            if (i % 2 == 0) {
-                boardCommentService.createComment(orgId, postId, staffId,
-                        new BoardCommentReq.CreateCommentDto("확인했습니다."));
-            }
-            if (i % 3 == 0) {
-                boardPostService.changeStatus(new JwtPrincipal(writerId, orgId, ADMIN_ID, List.of()), postId,
-                        new BoardPostReq.StatusDto(BoardPostStatus.DONE));
-            }
+            BoardPostReq.CreateHandoverDto handover = new BoardPostReq.CreateHandoverDto(category,
+                    subject + " " + (i + 1), subject + " 건입니다. 다음 근무자가 확인해 주세요.", orderId);
+            boolean commented = i % 2 == 0;
+            boolean done = i % 3 == 0;
+            history.at(daysAgo((HANDOVER_COUNT - 1 - i) * OUTBOUND_DAYS / HANDOVER_COUNT), () -> {
+                Long postId = boardPostService.createHandover(orgId, writerId, handover).getId();
+                if (commented) {
+                    boardCommentService.createComment(orgId, postId, staffId,
+                            new BoardCommentReq.CreateCommentDto("확인했습니다."));
+                }
+                if (done) {
+                    boardPostService.changeStatus(new JwtPrincipal(writerId, orgId, ADMIN_ID, List.of()), postId,
+                            new BoardPostReq.StatusDto(BoardPostStatus.DONE));
+                }
+                return postId;
+            });
         }
     }
 
@@ -362,12 +387,14 @@ public class DemoDataInitializer {
                 new StorageLocationRequest.AddStorageLocation(code, type, 2000)).getId());
     }
 
-    // 유통기한이 10일부터 흩어진 LOT
+    // 먼저 들어온 LOT일수록 유통기한이 빠른 입고, 냉장 상품은 짧은 유통기한
     private void bulkStocks(JwtPrincipal principal, List<Long> supplierIds, List<DemoProduct> products) {
         for (int i = 0; i < INBOUND_COUNT - 4; i++) {
             DemoProduct product = products.get(i % products.size());
-            stock(principal, supplierIds.get(i % supplierIds.size()), product.id(), 100, 10 + i * 7 % 180,
-                    temperature(product.type()), product.locationId());
+            int daysToExpire = product.type() == StorageType.CHILLED ? 8 + i / 4 : 20 + i * 2;
+            stock(principal, supplierIds.get(i % supplierIds.size()), product.id(), LOT_QUANTITY, daysToExpire,
+                    temperature(product.type()), product.locationId(),
+                    daysAgo(INBOUND_DAYS - 1 - i * INBOUND_DAYS / (INBOUND_COUNT - 4)));
         }
     }
 
@@ -381,20 +408,44 @@ public class DemoDataInitializer {
         return customers;
     }
 
+    // 하루 출고 건수, 주말은 적은 물량
+    private List<LocalDateTime> shipTimes() {
+        List<LocalDateTime> times = new ArrayList<>();
+        LocalDate today = LocalDate.now(clock);
+        for (int day = OUTBOUND_DAYS - 1; day >= 0; day--) {
+            LocalDate date = today.minusDays(day);
+            int count = date.getDayOfWeek().getValue() >= 6 ? 4 : 9;
+            for (int i = 0; i < count; i++) {
+                times.add(untilNow(date.atTime(10, 0).plusMinutes(45L * i)));
+            }
+        }
+        return times;
+    }
+
     // 출고 완료, 검수 중, 피킹 중, 피킹 대기, 할당 전, 재고 부족 순서
     private List<Shipped> bulkOrders(Long orgId, Long userId, Long staffId,
                                      List<DemoProduct> products, List<Long> customers, List<Long> waveOrderIds) {
         List<Shipped> shipped = new ArrayList<>();
         OutboundPriority[] priorities = OutboundPriority.values();
+        List<LocalDateTime> shipTimes = shipTimes();
+        List<String> shortReasons = List.of("포장 파손", "수량 불일치", "표시 불량");
         for (int i = 0; i < OUTBOUND_COUNT - 5; i++) {
             DemoProduct product = products.get(i % products.size());
-            int quantity = i >= REQUESTED_END ? 100_000 : 5 + i % 6;
-            Long orderId = order(orgId, userId, customers.get(i % customers.size()),
-                    priorities[i % priorities.length], 1 + i % 7, line(product.id(), quantity));
+            int quantity = i >= REQUESTED_END ? 100_000 : 30 + i % 6 * 12;
+            Long customerId = customers.get(i % customers.size());
+            OutboundPriority priority = priorities[i % priorities.length];
+            int daysLater = 1 + i % 7;
+            // 출고 완료 건만 지난 시각
+            LocalDateTime shippedAt = i < SHIPPED_COUNT ? shipTimes.get(i) : null;
+            Long orderId = history.at(before(shippedAt, 20 * 60), () -> order(orgId, userId, customerId,
+                    priority, daysLater, line(product.id(), quantity)));
             if (i >= ALLOCATED_END) {
                 continue;
             }
-            allocate(orgId, userId, orderId);
+            history.at(before(shippedAt, 180), () -> {
+                allocate(orgId, userId, orderId);
+                return orderId;
+            });
             if (i >= PICKING_END) {
                 if (waveOrderIds.size() < WAVE_ORDER_COUNT) {
                     waveOrderIds.add(orderId);
@@ -403,50 +454,75 @@ public class DemoDataInitializer {
             }
             PickingRes.PickingTaskDto task = pickingService
                     .search(orgId, null, orderId, PageRequest.of(0, 1)).content().get(0);
-            pickingService.start(orgId, staffId, task.id());
+            LocalDateTime startedAt = before(shippedAt, 50 + i % 10);
+            LocalDateTime pickedAt = before(shippedAt, 40);
+            history.at(startedAt, () -> pickingService.start(orgId, staffId, task.id()));
             if (i >= INSPECTING_END) {
                 continue;
             }
-            pickingService.complete(orgId, staffId, task.id(), new PickingReq.CompleteDto(task.lines().stream()
-                    .map(l -> new PickingReq.LineDto(l.id(), l.allocatedQuantity(), null))
-                    .toList()));
+            // 12건 중 1건은 2개 부족
+            String shortReason = i % 12 == 0 ? shortReasons.get(i / 12 % shortReasons.size()) : null;
+            Long firstLineId = task.lines().get(0).id();
+            history.at(pickedAt, () -> pickingService.complete(orgId, staffId, task.id(),
+                    new PickingReq.CompleteDto(task.lines().stream()
+                            .map(l -> shortReason != null && l.id().equals(firstLineId) && l.allocatedQuantity() > 2
+                                    ? new PickingReq.LineDto(l.id(), l.allocatedQuantity() - 2, shortReason)
+                                    : new PickingReq.LineDto(l.id(), l.allocatedQuantity(), null))
+                            .toList())));
             if (i >= SHIPPED_COUNT) {
+                history.change("picking_task_tb", "started_at", task.id(),
+                        LocalDateTime.now(clock).minusMinutes(10 + i % 10));
                 continue;
             }
-            shippingInspectionService.inspect(orgId, userId, orderId,
-                    new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null, null));
-            shipmentService.confirm(orgId, userId, orderId);
-            shipped.add(new Shipped(orderId, task.lines().get(0).inventoryLotId(), product));
+            history.at(before(shippedAt, 20), () -> shippingInspectionService.inspect(orgId, userId, orderId,
+                    new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null, null)));
+            history.at(shippedAt, () -> shipmentService.confirm(orgId, userId, orderId));
+            history.change("picking_task_tb", "started_at", task.id(), startedAt);
+            history.change("picking_task_tb", "completed_at", task.id(), pickedAt);
+            history.change("outbound_order_tb", "requested_date", orderId, shippedAt.toLocalDate().atTime(18, 0));
+            history.change("outbound_order_tb", "shipped_at", orderId, shippedAt);
+            shipped.add(new Shipped(orderId, task.lines().get(0).inventoryLotId(), product, shippedAt));
         }
         return shipped;
     }
 
-    // 검수 전 40, 검수 중 20, 재입고 20, 폐기 10, 격리 10
+    private LocalDateTime before(LocalDateTime time, int minutes) {
+        return time == null ? null : time.minusMinutes(minutes);
+    }
+
+    // 검수 전 40, 검수 중 20, 재입고 20, 폐기 10, 격리 10. 최근 출고일수록 처리 전
     private void bulkReturns(Long orgId, Long userId, List<Shipped> shipped) {
         List<String> reasons = List.of("포장 파손", "오배송", "수량 초과 납품", "온도 이탈 의심", "주문 취소");
         for (int i = 0; i < RETURN_COUNT; i++) {
-            Shipped target = shipped.get(i);
-            int quantity = 2;
-            Long returnId = returnOrderService.register(orgId, userId, new ReturnOrderReq(target.orderId(),
-                    reasons.get(i % reasons.size()),
-                    List.of(new ReturnOrderReq.ReturnLineReq(target.product().id(), quantity)))).getId();
-            if (i < 40) {
-                continue;
-            }
-            InspectionResult result = i >= 90 ? InspectionResult.QUARANTINE
-                    : i >= 80 ? InspectionResult.DISPOSE : InspectionResult.RESTOCKABLE;
-            returnOrderService.inspection(orgId, userId, returnId, new ReturnInspectionReq(result, "검수 완료"));
-            String key = "demo-return-" + returnId;
-            if (i >= 90) {
-                returnOrderService.quarantine(orgId, userId, returnId, key, new ReturnQuarantineReq(
-                        target.lotId(), target.product().locationId(), quantity, "품질 확인 필요"));
-            } else if (i >= 80) {
-                returnOrderService.dispose(orgId, userId, returnId, key,
-                        new ReturnDisposalReq(quantity, "재판매 불가"));
-            } else if (i >= 60) {
-                returnOrderService.restock(orgId, userId, returnId, key, new ReturnRestockReq(
-                        target.lotId(), target.product().locationId(), quantity));
-            }
+            Shipped target = shipped.get(RETURN_COUNT - 1 - i);
+            int index = i;
+            history.at(untilNow(target.shippedAt().plusHours(26)), () -> {
+                returnOrder(orgId, userId, target, index, reasons.get(index % reasons.size()));
+                return index;
+            });
+        }
+    }
+
+    private void returnOrder(Long orgId, Long userId, Shipped target, int index, String reason) {
+        int quantity = 2;
+        Long returnId = returnOrderService.register(orgId, userId, new ReturnOrderReq(target.orderId(), reason,
+                List.of(new ReturnOrderReq.ReturnLineReq(target.product().id(), quantity)))).getId();
+        if (index < 40) {
+            return;
+        }
+        InspectionResult result = index >= 90 ? InspectionResult.QUARANTINE
+                : index >= 80 ? InspectionResult.DISPOSE : InspectionResult.RESTOCKABLE;
+        returnOrderService.inspection(orgId, userId, returnId, new ReturnInspectionReq(result, "검수 완료"));
+        String key = "demo-return-" + returnId;
+        if (index >= 90) {
+            returnOrderService.quarantine(orgId, userId, returnId, key, new ReturnQuarantineReq(
+                    target.lotId(), target.product().locationId(), quantity, "품질 확인 필요"));
+        } else if (index >= 80) {
+            returnOrderService.dispose(orgId, userId, returnId, key,
+                    new ReturnDisposalReq(quantity, "재판매 불가"));
+        } else if (index >= 60) {
+            returnOrderService.restock(orgId, userId, returnId, key, new ReturnRestockReq(
+                    target.lotId(), target.product().locationId(), quantity));
         }
     }
 
@@ -477,37 +553,48 @@ public class DemoDataInitializer {
                 new StorageLocationRequest.AddStorageLocation(code, type, 1000)).getId();
     }
 
-    // 입고 검수로 LOT 생성 후 적치
+    // 출고보다 먼저 들어와 있던 기본 재고
     private void stock(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
                        int daysToExpire, String temperature, Long locationId) {
-        InboundOrderRes.InboundRes inbound =
-                receive(principal, supplierId, productId, quantity, daysToExpire, temperature);
-        // 입고 확정이 만든 적치 작업의 완료
-        for (PutawayRes.PutawayListRes task : putawayService.putawayList(principal, inbound.inboundOrderId(),
-                null, null, PageRequest.of(0, 10)).content()) {
-            putawayService.startPutaway(task.taskId(), principal);
-            putawayService.completePutaway(task.taskId(), principal, new PutawayReq.CompletePutawayReq(
-                    locationId, task.plannedQuantity(), task.plannedQuantity()));
-        }
+        stock(principal, supplierId, productId, quantity, daysToExpire, temperature, locationId,
+                daysAgo(INBOUND_DAYS - 1));
+    }
+
+    // 입고 검수로 LOT 생성 후 적치
+    private void stock(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
+                       int daysToExpire, String temperature, Long locationId, LocalDateTime receivedAt) {
+        history.at(receivedAt, () -> {
+            InboundOrderRes.InboundRes inbound = receive(principal, supplierId, productId, quantity,
+                    LocalDate.now(clock).plusDays(daysToExpire), temperature, receivedAt);
+            // 입고 확정이 만든 적치 작업의 완료
+            for (PutawayRes.PutawayListRes task : putawayService.putawayList(principal, inbound.inboundOrderId(),
+                    null, null, PageRequest.of(0, 10)).content()) {
+                putawayService.startPutaway(task.taskId(), principal);
+                putawayService.completePutaway(task.taskId(), principal, new PutawayReq.CompletePutawayReq(
+                        locationId, task.plannedQuantity(), task.plannedQuantity()));
+            }
+            return inbound;
+        });
     }
 
     private InboundOrderRes.InboundRes inbound(JwtPrincipal principal, Long supplierId, Long productId,
-                                               int quantity) {
+                                               int quantity, LocalDate expectedDate) {
         return inboundOrderService.createOrder(principal,
-                new InboundOrderReq.OrderReq(supplierId, LocalDate.now(clock),
+                new InboundOrderReq.OrderReq(supplierId, expectedDate,
                         List.of(new InboundOrderReq.LineReq(quantity, productId))));
     }
 
     // 요청부터 검수·확정까지, 적치 대기 상태
-    private InboundOrderRes.InboundRes receive(JwtPrincipal principal, Long supplierId, Long productId,
-                                               int quantity, int daysToExpire, String temperature) {
-        InboundOrderRes.InboundRes inbound = inbound(principal, supplierId, productId, quantity);
-        LocalDateTime manufactured = LocalDateTime.now(clock).minusDays(1);
+    private InboundOrderRes.InboundRes receive(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
+                                               LocalDate expirationDate, String temperature, LocalDateTime receivedAt) {
+        InboundOrderRes.InboundRes inbound =
+                inbound(principal, supplierId, productId, quantity, receivedAt.toLocalDate());
+        LocalDateTime manufactured = receivedAt.minusDays(1);
         inboundOrderService.inspection(principal, new InboundOrderReq.OrderInspectionReq(
                 inbound.lines().stream()
                         .map(l -> new InboundOrderReq.InspectionReq(l.inboundLineId(), List.of(
                                 new InboundOrderReq.LotInspectionReq(quantity, manufactured,
-                                        manufactured.plusDays(daysToExpire + 1), null,
+                                        expirationDate.atTime(manufactured.toLocalTime()), null,
                                         temperature == null ? null : new BigDecimal(temperature), quantity, 0))))
                         .toList()), inbound.inboundOrderId());
         inboundOrderService.confirm(principal, inbound.inboundOrderId());
@@ -515,7 +602,8 @@ public class DemoDataInitializer {
     }
 
     private Long customer(Long orgId, Long userId, String code, String name, String address) {
-        return customerService.create(orgId, userId, new CustomerReq.CreateDto(code, name, address)).id();
+        return history.at(daysAgo(INBOUND_DAYS - 1),
+                () -> customerService.create(orgId, userId, new CustomerReq.CreateDto(code, name, address)).id());
     }
 
     private OutboundOrderReq.LineDto line(Long productId, int quantity) {

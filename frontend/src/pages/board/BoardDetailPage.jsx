@@ -11,7 +11,7 @@ import {
 } from '../../api/board.js'
 import { useAuth } from '../../auth/useAuth.js'
 import BoardTabs from './BoardTabs.jsx'
-import { CATEGORY_LABELS, STATUS_LABELS, formatDateTime } from './labels.js'
+import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './labels.js'
 import './board.css'
 
 // 공지사항(kind='notices')과 인수인계(kind='handovers')의 상세 화면
@@ -107,7 +107,7 @@ function BoardDetailPage({ kind }) {
             {post.pinned && <b>고정 공지</b>}
             {!isNotice && <b>{CATEGORY_LABELS[post.category]}</b>}
             {!isNotice && (
-              <span className="bd-stamp" data-status={post.status}>
+              <span className="badge" data-tone={STATUS_TONES[post.status]}>
                 {STATUS_LABELS[post.status]}
               </span>
             )}

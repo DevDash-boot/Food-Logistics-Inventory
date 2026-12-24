@@ -1,71 +1,22 @@
-/* 게시판 스타일. 색·서체·모서리는 .bd의 변수로 정한다. */
-.bd {
-  --bd-bg: #ffffff;
-  --bd-fg: #111827;
-  --bd-muted: #6b7280;
-  --bd-surface: #ffffff;
-  --bd-surface-fg: #111827;
-  --bd-accent: #111827;
-  --bd-accent-fg: #ffffff;
-  --bd-line: #e5e7eb;
-  --bd-danger: #dc2626;
-  --bd-ok: #059669;
-  --bd-head-bg: #ffffff;
-  --bd-head-fg: #111827;
-  --bd-input-bg: #ffffff;
-  --bd-input-fg: #111827;
-  --bd-font: system-ui, 'Malgun Gothic', sans-serif;
-  --bd-head-weight: 700;
-  --bd-bw: 1px;
-  --bd-r: 6px;
-  margin: calc(var(--space-4) * -1);
-  padding: 0 0 calc(var(--space-4) * 3);
-  min-height: 70vh;
-  background: var(--bd-bg);
-  color: var(--bd-fg);
-}
-
-.bd a:focus-visible,
-.bd button:focus-visible,
-.bd input:focus-visible,
-.bd select:focus-visible,
-.bd textarea:focus-visible {
-  outline: 3px solid var(--bd-accent);
-  outline-offset: 2px;
-}
-
-.bd a:focus-visible,
-.bd button:focus-visible {
-  outline-color: #2563eb;
-}
-
+/* 게시판 스타일. 색·간격은 index.css의 변수만 쓴다. */
 /* 첫머리 */
 .bd-top {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
-  padding: var(--space-4);
-  border-bottom: 1px solid var(--bd-line);
-  background: var(--bd-head-bg);
-  color: var(--bd-head-fg);
 }
 
 .bd-top h1 {
   margin: 0;
-  font-family: var(--bd-font);
-  font-size: 1.75rem;
-  font-weight: var(--bd-head-weight);
-  line-height: 1;
-  letter-spacing: -0.01em;
-  word-break: keep-all;
+  font-size: 1.5rem;
 }
 
 .bd-top p {
-  margin: var(--space-2) 0 0;
-  color: var(--bd-muted);
+  margin: var(--space-1) 0 0;
+  color: var(--color-muted);
 }
 
 .bd-tabs {
@@ -74,44 +25,41 @@
 }
 
 .bd-tabs a {
-  padding: var(--space-2) var(--space-3);
-  border: var(--bd-bw) solid currentColor;
-  border-radius: var(--bd-r);
-  color: var(--bd-muted);
-  font-weight: 800;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
   text-decoration: none;
 }
 
 .bd-tabs a:hover {
-  color: var(--bd-head-fg);
+  border-color: var(--color-primary-text);
 }
 
 .bd-tabs a.active {
-  border-color: var(--bd-accent);
-  background: var(--bd-accent);
-  color: var(--bd-accent-fg);
-}
-
-.bd-body {
-  padding-inline: var(--space-4);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 /* 버튼·입력 */
 .bd-btn {
   padding: var(--space-2) var(--space-3);
-  border: var(--bd-bw) solid var(--bd-line);
-  border-radius: var(--bd-r);
-  background: var(--bd-surface);
-  color: var(--bd-surface-fg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
   font: inherit;
-  font-weight: 800;
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
 }
 
 .bd-btn:hover:not(:disabled) {
-  background: var(--bd-fg);
-  color: var(--bd-bg);
+  border-color: var(--color-primary-text);
 }
 
 .bd-btn:disabled {
@@ -120,19 +68,23 @@
 }
 
 .bd-btn-main {
-  border-color: var(--bd-accent);
-  background: var(--bd-accent);
-  color: var(--bd-accent-fg);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.bd-btn-main:hover:not(:disabled) {
+  background: var(--color-primary-hover);
 }
 
 .bd-btn-danger {
-  border-color: var(--bd-danger);
-  color: var(--bd-danger);
+  border-color: var(--color-error);
+  color: var(--color-error);
 }
 
 .bd-btn-danger:hover:not(:disabled) {
-  background: var(--bd-danger);
-  color: #fff;
+  background: var(--color-error);
+  color: var(--color-on-error);
 }
 
 .bd-search {
@@ -140,6 +92,10 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
 }
 
 .bd-search input,
@@ -149,10 +105,10 @@
 .bd-form textarea,
 .bd-comment-form input {
   padding: var(--space-2) var(--space-3);
-  border: var(--bd-bw) solid var(--bd-line);
-  border-radius: var(--bd-r);
-  background: var(--bd-input-bg);
-  color: var(--bd-input-fg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
   font: inherit;
 }
 
@@ -161,14 +117,14 @@
 }
 
 .bd-sub {
-  color: var(--bd-muted);
+  color: var(--color-muted);
   font-size: 0.9rem;
 }
 
 .bd-empty {
   padding: var(--space-4);
-  border: var(--bd-bw) dashed var(--bd-line);
-  border-radius: var(--bd-r);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
   text-align: center;
 }
 
@@ -178,65 +134,47 @@
   justify-content: center;
   gap: var(--space-3);
   margin-top: var(--space-4);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .bd-error {
   margin: 0 0 var(--space-3);
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--bd-r);
-  background: var(--bd-danger);
-  color: #fff;
+  border-radius: var(--radius);
+  background: var(--color-error);
+  color: var(--color-on-error);
   font-weight: 700;
-}
-
-.bd-stamp {
-  display: inline-block;
-  padding: 0 var(--space-2);
-  border: 2px solid var(--bd-danger);
-  border-radius: var(--bd-r);
-  color: var(--bd-danger);
-  font-size: 0.8rem;
-  font-weight: 900;
-  white-space: nowrap;
-}
-
-.bd-stamp[data-status='DONE'] {
-  border-color: var(--bd-ok);
-  color: var(--bd-ok);
 }
 
 .bd-mine {
   padding: 0 var(--space-1);
   border-radius: 3px;
-  background: var(--bd-fg);
-  color: var(--bd-bg);
+  background: var(--color-text);
+  color: var(--color-card);
   font-size: 0.75rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 /* 상세 */
 .bd-doc {
   max-width: 800px;
-  border: calc(var(--bd-bw) * 2) solid var(--bd-line);
-  border-radius: var(--bd-r);
-  background: var(--bd-surface);
-  color: var(--bd-surface-fg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
   overflow: hidden;
 }
 
 .bd-doc-head {
   padding: var(--space-3) var(--space-4);
-  color: var(--bd-head-fg);
-  border-bottom: var(--bd-bw) solid var(--bd-line);
+  color: var(--color-text);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .bd-doc-head h1 {
   margin: var(--space-2) 0;
-  font-family: var(--bd-font);
-  font-size: clamp(1.6rem, 4vw, 2.5rem);
-  font-weight: var(--bd-head-weight);
-  line-height: 1.1;
+  font-size: clamp(1.25rem, 3vw, 1.75rem);
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -245,7 +183,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-3);
-  color: var(--bd-muted);
+  color: var(--color-muted);
   font-size: 0.9rem;
 }
 
@@ -269,8 +207,7 @@
 .bd-doc h2 {
   margin: var(--space-4) 0 var(--space-2);
   padding-top: var(--space-3);
-  border-top: var(--bd-bw) solid var(--bd-line);
-  font-family: var(--bd-font);
+  border-top: 1px solid var(--color-border);
   font-size: 1.3rem;
 }
 
@@ -287,9 +224,9 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
-  border-left: 6px solid var(--bd-accent);
-  border-radius: var(--bd-r);
-  background: color-mix(in srgb, var(--bd-fg) 8%, transparent);
+  border-left: 3px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
 
 .bd-comments p {
@@ -314,16 +251,16 @@
   gap: var(--space-3);
   max-width: 800px;
   padding: var(--space-4);
-  border: calc(var(--bd-bw) * 2) solid var(--bd-line);
-  border-radius: var(--bd-r);
-  background: var(--bd-surface);
-  color: var(--bd-surface-fg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
 }
 
 .bd-form label {
   display: grid;
   gap: var(--space-1);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .bd-form label.bd-check {
@@ -337,113 +274,146 @@
   resize: vertical;
 }
 
-@media (max-width: 600px) {
-  .bd-top,
-  .bd-body {
-    padding-inline: var(--space-3);
-  }
-}
-
 /* 고정 공지 */
 .bd-pinned {
   display: grid;
   margin-bottom: var(--space-4);
-  border: 1px solid var(--bd-line);
-  border-radius: var(--bd-r);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
 .bd-pinned a {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--bd-line);
-  background: #fffbe6;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
   color: inherit;
-  font-size: 0.95rem;
-  font-weight: 600;
-  line-height: 1.15;
+  font-weight: 700;
   text-decoration: none;
-  overflow-wrap: anywhere;
 }
 
-.bd-pinned a::before {
-  content: '고정 공지';
-  align-self: flex-start;
-  padding: 0 var(--space-2);
-  border-radius: 4px;
-  background: #fde68a;
-  font-size: 0.8rem;
+.bd-pinned a + a {
+  border-top: 1px solid var(--color-border);
+}
+
+.bd-pinned a:hover {
+  color: var(--color-primary-text);
 }
 
 /* 공지·인수인계 목록 표 */
-.nv-tb,
-.hv-table {
-  width: 100%;
-  border: 1px solid var(--bd-line);
-  border-radius: var(--bd-r);
-  border-collapse: collapse;
-  font-size: 0.92rem;
+.bd-table-wrap {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  overflow: hidden;
 }
 
-.nv-tb a,
-.hv-table a {
-  color: inherit;
+.bd-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bd-table th {
+  padding: 12px var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 0.8125rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.bd-table td {
+  width: 1%;
+  padding: 14px var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.bd-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.bd-table td.bd-title {
+  width: auto;
+  font-size: 0.9375rem;
+  white-space: normal;
+}
+
+.bd-title a {
+  color: var(--color-text);
+  font-weight: 600;
   text-decoration: none;
 }
 
-.nv-tb th,
-.hv-table th {
-  white-space: nowrap;
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--bd-line);
-  background: #f9fafb;
-  color: var(--bd-muted);
-  font-weight: 600;
-  text-align: left;
-}
-
-.nv-tb td,
-.hv-table td {
-  padding: 10px var(--space-3);
-  border-bottom: 1px solid var(--bd-line);
-}
-
-.nv-tb tr:hover td,
-.hv-table tr:hover td {
-  background: #f3f4f6;
-}
-
-.nv-tb td:not(:first-child) {
-  width: 1%;
-  color: var(--bd-muted);
-  white-space: nowrap;
-}
-
-.hv-table td:not(:nth-child(3)) {
-  white-space: nowrap;
-}
-
-.hv-table tr[data-status='DONE'] td {
-  color: var(--bd-muted);
-}
-
-.hv-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: var(--space-2);
-  border-radius: 50%;
-  background: var(--bd-danger);
-}
-
-.hv-dot[data-status='DONE'] {
-  background: var(--bd-ok);
-}
-
-.nv-tb a:hover,
-.hv-table a:hover {
+.bd-title a:hover {
   text-decoration: underline;
+}
+
+.bd-table tbody tr:hover {
+  background: var(--color-surface);
+}
+
+.bd-table tr[data-status='DONE'] .bd-title a {
+  color: var(--color-muted);
+}
+
+.bd-table .bd-num {
+  font-family: var(--font-mono);
+}
+
+/* 앱 크기: 한 줄을 제목이 위에 오는 카드로 바꾼다 */
+@media (max-width: 640px) {
+  .bd-table,
+  .bd-table tbody {
+    display: block;
+  }
+
+  .bd-table thead {
+    display: none;
+  }
+
+  .bd-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .bd-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .bd-table td,
+  .bd-table td.bd-title {
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .bd-table td.bd-title {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .bd-search .bd-btn {
+    flex: 1;
+    text-align: center;
+  }
+
+  .bd-search select {
+    flex: 1 1 40%;
+  }
+
+  .bd-search input,
+  .bd-search select,
+  .bd-form :is(input, select, textarea),
+  .bd-comment-form input {
+    font-size: 16px;
+  }
 }

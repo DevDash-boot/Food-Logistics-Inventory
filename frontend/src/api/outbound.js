@@ -9,7 +9,21 @@ export const fetchSummary = () => get(`${ORDERS}/summary`)
 export const fetchOrder = (id) => get(`${ORDERS}/${id}`)
 export const fetchStockCheck = (id) => get(`${ORDERS}/${id}/stock-check`)
 export const createOrder = (body) => post(ORDERS, body)
+export const updateOrder = (id, body) => patch(`${ORDERS}/${id}`, body)
+export const changeLineQuantity = (id, lineId, requestedQuantity) =>
+  patch(`${ORDERS}/${id}/lines/${lineId}`, { requestedQuantity })
+export const changePriority = (id, priority) => patch(`${ORDERS}/${id}/priority`, { priority })
+// 출고일을 보내지 않으면 서버가 가장 이른 출고일로 정한다
+export const copyOrder = (id) => post(`${ORDERS}/${id}/copy`, {})
+export const fetchHistory = (id) => get(`${ORDERS}/${id}/history`)
 export const cancelOrder = (id, reason, memo) => post(`${ORDERS}/${id}/cancel`, { reason, memo })
+
+// 출고 확정 실적. groupBy는 DATE나 CUSTOMER, 기간은 92일까지
+export const fetchPerformance = (from, to, groupBy) => get(`${ORDERS}/performance`, { from, to, groupBy })
+
+// 하루 동안 출고 확정한 수량
+export const fetchShippedOn = async (date) =>
+  (await fetchPerformance(date, date, 'DATE')).reduce((sum, row) => sum + row.quantity, 0)
 
 // FEFO 할당
 export const fetchAllocations = (id) => get(`${ORDERS}/${id}/allocations`)
@@ -57,6 +71,7 @@ export const removeWaveTask = (waveId, taskId) => del(`/api/picking-waves/${wave
 export const inspectOrder = (id, result, reason, hold) =>
   post(`${ORDERS}/${id}/inspection`, { result, reason, hold })
 export const confirmOrder = (id) => post(`${ORDERS}/${id}/confirm`)
+export const fetchShipment = (id) => get(`${ORDERS}/${id}/shipment`)
 
 // 등록 화면의 선택 목록. 한 번에 다 주지 않으므로 끝 페이지까지 이어 받는다.
 const fetchAllPages = async (path, query) => {
@@ -68,6 +83,12 @@ const fetchAllPages = async (path, query) => {
 }
 
 export const fetchCustomers = () => fetchAllPages('/api/customers', { active: true, size: 100, sort: 'name' })
+// 사용 중지한 출고처까지 모두
+export const fetchAllCustomers = () => fetchAllPages('/api/customers', { size: 100, sort: 'name' })
+export const searchCustomers = (query) => get('/api/customers', query)
 export const createCustomer = (body) => post('/api/customers', body)
+export const updateCustomer = (id, body) => patch(`/api/customers/${id}`, body)
+export const deactivateCustomer = (id) => post(`/api/customers/${id}/deactivate`)
+export const activateCustomer = (id) => post(`/api/customers/${id}/activate`)
 
 export const fetchProducts = () => fetchAllPages('/api/products')

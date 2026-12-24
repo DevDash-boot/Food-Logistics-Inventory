@@ -6,6 +6,7 @@ import { sendAssistantMessage } from '../../api/assistant.js'
 import { applyChanges, clearMarks, hasApplied, undoChanges } from './applyChanges.js'
 import { collectFields } from './collectFields.js'
 import { findScreen } from './screens.js'
+import assistantIcon from '../../assets/ai-assistant.png'
 import './AssistantPanel.css'
 
 // 오류 code를 사용자에게 보여 줄 문구로 바꾼다
@@ -142,6 +143,7 @@ function AssistantPanel() {
     return (
       <div className="assistant">
         <button type="button" className="assistant-open" onClick={() => setOpen(true)}>
+          <img src={assistantIcon} alt="" />
           AI 도우미
         </button>
       </div>
@@ -151,7 +153,10 @@ function AssistantPanel() {
   return (
     <aside className="assistant assistant-panel" aria-label="AI 도우미">
       <div className="assistant-head">
-        <strong>AI 도우미</strong>
+        <strong>
+          <img src={assistantIcon} alt="" />
+          AI 도우미
+        </strong>
         <div>
           <button type="button" onClick={handleNewConversation} disabled={loading}>
             새 대화

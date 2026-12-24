@@ -11,6 +11,12 @@ export const STATUS_LABELS = {
   DONE: '처리 완료',
 }
 
+// 처리 상태 배지의 색
+export const STATUS_TONES = {
+  OPEN: 'warn',
+  DONE: 'ok',
+}
+
 // 2026-12-20T09:00:00 → 2026-12-20 09:00
 export function formatDateTime(value) {
   return value ? value.slice(0, 16).replace('T', ' ') : ''

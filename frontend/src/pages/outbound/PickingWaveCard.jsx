@@ -2,14 +2,14 @@ import { Fragment } from 'react'
 import { Link } from 'react-router'
 
 // 묶음 한 장. 위치·LOT별로 합친 순서대로 보여 주고 입력은 출고 요청별로 받는다.
-function PickingWaveCard({ wave, canWork, busy, pickOf, setPick, onStart, onComplete, onRemove }) {
+function PickingWaveCard({ wave, canWork, busy, failure, pickOf, setPick, onStart, onComplete, onRemove }) {
   const editing = wave.status === 'IN_PROGRESS' && canWork
 
   return (
     <article className="ob-card pk-task">
       <header className="pk-task-head">
         <h2>묶음 #{wave.id}</h2>
-        <span className="ob-badge">작업 {wave.tasks.length}건</span>
+        <span className="badge">작업 {wave.tasks.length}건</span>
       </header>
 
       <ul className="pk-wave-tasks">
@@ -101,6 +101,7 @@ function PickingWaveCard({ wave, canWork, busy, pickOf, setPick, onStart, onComp
 
       {canWork && wave.status !== 'COMPLETED' && (
         <div className="ob-actions">
+          {failure}
           <button
             type="button"
             className="ob-btn ob-btn-primary"

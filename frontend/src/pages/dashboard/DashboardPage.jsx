@@ -1,49 +1,184 @@
-// 대시보드: 출고 흐름, 업무 바로가기, 공지와 인수인계
+// 대시보드: 전체 요약, 영역별 현황, 확인할 일, 차트, 구독과 게시판
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/useAuth.js'
-import { STATUS_LABELS } from '../outbound/status.js'
-import { FLOW, today } from './flow.js'
+import { IN_PROGRESS, countOf } from '../outbound/status.js'
+import DashboardCharts from './DashboardCharts.jsx'
+import { SUBSCRIPTION_LABELS, inboundStages, outboundStages, returnStages, stockStages, today } from './flow.js'
 import { useDashboardData } from './useDashboardData.js'
 import './dashboard.css'
 
+const show = (value, unit = '') => (value == null ? '-' : `${value.toLocaleString('ko-KR')}${unit}`)
+const sum = (stages) => (stages.some((stage) => stage.value == null) ? null : stages.reduce((total, stage) => total + stage.value, 0))
+const day = (value) => value.slice(0, 10).replaceAll('-', '.')
+
+// 갈 화면이 있는 카드만 링크로 만든다
+function Kpi({ label, value, to, tone }) {
+  const Tag = to ? Link : 'div'
+  return (
+    <Tag to={to} className="kpi" data-tone={tone}>
+      <small>{label}</small>
+      <strong>{value}</strong>
+    </Tag>
+  )
+}
+
+// 한 영역의 단계별 값
+function AreaPanel({ title, unit, stages }) {
+  const total = sum(stages)
+  return (
+    <section className="cd-panel">
+      <div className="cd-panel-head">
+        <h2>{title}</h2>
+        <span>전체 {show(total, unit)}</span>
+      </div>
+      <div className="cd-stages">
+        {stages.map(({ label, value, notes, to, done }) => {
+          const Tag = to ? Link : 'div'
+          return (
+            <Tag key={label} to={to} className="cd-stage" data-done={done}>
+              <small>{label}</small>
+              <strong>{show(value)}</strong>
+              <i style={{ '--level': `${total ? (value / total) * 100 : 0}%` }} />
+              {notes?.map((note) => (
+                <span key={note}>{note}</span>
+              ))}
+            </Tag>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function SubscriptionPanel({ subscription }) {
+  return (
+    <section className="cd-panel">
+      <div className="cd-panel-head">
+        <h2>구독·결제</h2>
+        {subscription && <span>{SUBSCRIPTION_LABELS[subscription.status]}</span>}
+      </div>
+      {subscription ? (
+        <dl className="cd-facts">
+          <dt>요금제</dt>
+          <dd>{subscription.planName}</dd>
+          <dt>월 요금</dt>
+          <dd>{show(subscription.monthlyPrice, '원')}</dd>
+          <dt>이용 기간</dt>
+          <dd>{subscription.currentPeriodEnd ? `${day(subscription.currentPeriodStart)} ~ ${day(subscription.currentPeriodEnd)}` : '-'}</dd>
+          <dt>다음 결제일</dt>
+          <dd>{subscription.nextBillingAt ? day(subscription.nextBillingAt) : '-'}</dd>
+        </dl>
+      ) : (
+        <p className="cd-empty">{subscription === null ? '구독 중인 요금제가 없습니다.' : '구독 정보를 아직 읽지 못했습니다.'}</p>
+      )}
+    </section>
+  )
+}
+
 function DashboardPage() {
   const { user } = useAuth()
-  const { summary, pinned, open, failed, counts, sum, total } = useDashboardData()
-  const tasks = [
-    ['FEFO 할당 대기', sum('REQUESTED', 'WAITING_STOCK'), '/outbound/allocation', '01'],
-    ['피킹할 출고', sum('ALLOCATED', 'PICKING'), '/outbound/picking', '02'],
-    ['출고 검수 대기', sum('INSPECTING'), '/outbound/inspection', '03'],
-    ['처리 중인 인수인계', open?.totalElements ?? '-', '/board/handovers', '04'],
+  const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, canSeeStalled, failed } =
+    useDashboardData()
+
+  const kpis = [
+    { label: '전체 재고', value: show(stock?.total, '개') },
+    { label: '오늘 입고', value: show(received, '개'), tone: 'info' },
+    { label: '오늘 출고', value: show(shipped, '개'), tone: 'ok', to: '/outbound' },
+    { label: '처리 중 주문', value: show(summary && countOf(summary, IN_PROGRESS), '건'), to: '/outbound' },
+    { label: '처리할 반품', value: show(returns && returns.REQUESTED + returns.INSPECTING, '건'), tone: 'warn' },
+    { label: '구독', value: subscription === undefined ? '-' : (subscription?.planName ?? '없음') },
   ]
+
+  const alert = (count) => (count ? 'error' : undefined)
+  const checks = [
+    { label: '납기 지난 출고', count: summary?.overdue, to: '/outbound?due=OVERDUE', tone: alert(summary?.overdue) },
+    ...(canSeeStalled
+      ? [{ label: '1시간 넘게 방치된 피킹', count: stalled?.length, to: '/outbound/picking/manage', tone: alert(stalled?.length) }]
+      : []),
+    { label: '입고 격리 처리 대기', count: holds, tone: alert(holds) },
+    { label: '만료 재고', count: stock?.expiredRows, tone: alert(stock?.expiredRows) },
+    { label: '폐기 승인 대기', count: disposals, tone: disposals ? 'warn' : undefined },
+    { label: '처리 중인 인수인계', count: open?.totalElements, to: '/board/handovers' },
+  ]
+
   return (
     <div className="cd">
-      <header className="cd-hero">
-        <div><span>COLD CHAIN</span><h1>콜드체인 운영 현황</h1><p>{user.organizationName} · {today()} · 냉동·냉장 출고의 흐름을 한눈에 확인합니다.</p></div>
-        <div className="cd-date"><small>오늘 출고 예정</small><strong>{summary?.todayScheduled ?? '—'}</strong><span>건</span></div>
-      </header>
-      {failed.length > 0 && <p className="cd-error" role="alert">{failed.join(', ')} 데이터를 불러오지 못했습니다.</p>}
-      <section className="cd-flow">
-        <div className="cd-section-title"><div><small>OUTBOUND FLOW</small><h2>출고 흐름</h2></div><b>전체 {summary ? total : '—'}건</b></div>
-        <div className="cd-stages">
-          {FLOW.map(([code, to], i) => {
-            const count = counts[code] ?? 0
-            return <Link key={code} to={to} className="cd-stage">
-              <span>{String(i + 1).padStart(2, '0')}</span><strong>{count}</strong><small>{STATUS_LABELS[code]}</small><i style={{ '--level': `${Math.min(100, count * 12)}%` }} />
-            </Link>
-          })}
+      <header className="cd-head">
+        <div>
+          <h1>콜드체인 운영 현황</h1>
+          <p>
+            {user.organizationName} · {today()}
+          </p>
         </div>
+        <p className="cd-today">
+          오늘 출고 예정 <strong>{show(summary?.todayScheduled)}</strong>건
+          <span>
+            긴급 대기 {show(summary?.urgentPending)}건 · 오늘 피킹 완료 {show(summary?.todayPickingCompleted)}건
+          </span>
+        </p>
+      </header>
+
+      {failed.length > 0 && (
+        <p className="form-error cd-error" role="alert">
+          {failed.join(', ')} 데이터를 불러오지 못했습니다.
+        </p>
+      )}
+
+      <section className="kpis cd-kpis" aria-label="전체 요약">
+        {kpis.map((kpi) => (
+          <Kpi key={kpi.label} {...kpi} />
+        ))}
       </section>
+
       <div className="cd-grid">
-        <section className="cd-panel cd-work"><div className="cd-section-title"><div><small>YOUR NEXT ACTION</small><h2>업무 바로가기</h2></div></div>
-          {tasks.map(([label, count, href, no]) => <Link key={href} to={href} className="cd-task"><span>{no}</span><strong>{label}</strong><b>{summary ? count : '—'}</b><i>↗</i></Link>)}
+        <AreaPanel title="입고" unit="건" stages={inboundStages(inbound)} />
+        <AreaPanel title="출고" unit="건" stages={outboundStages(summary)} />
+        <AreaPanel title="재고" unit="개" stages={stockStages(stock)} />
+        <AreaPanel title="반품" unit="건" stages={returnStages(returns)} />
+      </div>
+
+      <h2 className="ch-title">확인할 일</h2>
+      <section className="kpis cd-kpis" aria-label="확인할 일">
+        {checks.map(({ count, ...check }) => (
+          <Kpi key={check.label} {...check} value={show(count, '건')} />
+        ))}
+      </section>
+
+      <DashboardCharts summary={summary} summaryFailed={failed.includes('출고 현황')} />
+
+      <div className="cd-grid cd-grid-3">
+        <SubscriptionPanel subscription={subscription} />
+        <section className="cd-panel">
+          <div className="cd-panel-head">
+            <h2>고정 공지</h2>
+            <Link to="/board/notices">전체 보기</Link>
+          </div>
+          <ul className="cd-list">
+            {pinned?.slice(0, 4).map((post) => (
+              <li key={post.id}>
+                <Link to={`/board/notices/${post.id}`}>{post.title}</Link>
+              </li>
+            ))}
+            {!pinned?.length && <li className="cd-empty">고정된 공지가 없습니다.</li>}
+          </ul>
         </section>
-        <section className="cd-panel cd-notices"><div className="cd-section-title"><div><small>NOTICE & HANDOVER</small><h2>센터 소식</h2></div><Link to="/board/notices">전체 보기 ↗</Link></div>
-          <ul>{pinned.slice(0, 3).map(post => <li key={post.id}><Link to={`/board/notices/${post.id}`}><small>공지</small><strong>{post.title}</strong></Link></li>)}
-          {open?.content.slice(0, 3).map(post => <li key={`h${post.id}`}><Link to={`/board/handovers/${post.id}`}><small>인수인계</small><strong>{post.title}</strong></Link></li>)}
-          {pinned.length === 0 && !open?.content.length && <li className="cd-empty">등록된 공지와 인수인계가 없습니다.</li>}</ul>
+        <section className="cd-panel">
+          <div className="cd-panel-head">
+            <h2>처리 중인 인수인계</h2>
+            <Link to="/board/handovers">전체 보기</Link>
+          </div>
+          <ul className="cd-list">
+            {open?.content.slice(0, 4).map((post) => (
+              <li key={post.id}>
+                <Link to={`/board/handovers/${post.id}`}>{post.title}</Link>
+              </li>
+            ))}
+            {!open?.content.length && <li className="cd-empty">처리 중인 인수인계가 없습니다.</li>}
+          </ul>
         </section>
       </div>
     </div>
   )
 }
+
 export default DashboardPage
