@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain;
 
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
+
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
@@ -30,8 +32,9 @@ class ProductServiceTest {
     private final ProductRepository productRepository = mock(ProductRepository.class);
     private final OrganizationRepository organizationRepository = mock(OrganizationRepository.class);
     private final ProductCategoryRepository categoryRepository = mock(ProductCategoryRepository.class);
+    private final InventoryBalanceRepository balances = mock(InventoryBalanceRepository.class);
     private final ProductService productService =
-            new ProductService(productRepository, organizationRepository, categoryRepository);
+            new ProductService(productRepository, organizationRepository, categoryRepository, balances);
 
     @Test
     void 공백을_제거한_SKU를_조회와_저장에_사용한다() {

@@ -749,7 +749,12 @@ erDiagram
 | `inventory_balance_tb` | `(inventory_lot_id, storage_location_id)` 조합이 유일하다. 가용·할당·격리 수량은 각각 기본 0이며 음수를 허용하지 않는다. 합계는 조회 시 계산한다. `version`은 낙관적 락에 사용한다. |
 | `inventory_transaction_tb` | `inventory_balance_id`로 LOT와 위치를 식별한다. 상태별 증감량, 거래 유형, 참조 업무 종류·ID, 처리자(`created_by` → `user_tb.id`)와 처리 시각을 기록한다. |
 
-**실사·조정 저장 기준 (#7)**
+**상품·보관 위치 삭제 기준 (#161)**
+
+- 상품은 `inventory_lot_tb.product_id`를 통해 연결된 모든 재고를, 보관 위치는 `inventory_balance_tb.storage_location_id`로 연결된 모든 재고를 확인한다.
+- 삭제 대상 행을 잠근 뒤 가용·할당·격리 수량 중 하나라도 양수인 재고 행이 있는지 잠금 조회한다. 해당 행이 없을 때만 `DELETED`로 변경한다. 수량이 모두 0인 재고 행은 유지한다.
+
+**실사·조정 저장 기준 (#7, #161)**
 
 | 테이블 | 저장 기준 |
 |---|---|
@@ -758,8 +763,9 @@ erDiagram
 | `inventory_adjustment_tb` | 실사 상세 한 건에 여러 부분 승인을 기록할 수 있다. `quantity_delta`는 0이 아닌 증감량이다. 사유 유형, 상세 사유(최대 255자), 승인자(`approver_id` → `user_tb.id`), 요청 ID가 필수다. `request_id`는 테이블 전체에서 유일한 VARCHAR(36)이다. 신규 요청은 UUID를 사용하며 기존 행은 `legacy-<id>`로 채운다. |
 
 1. 실사 시작 시 재고의 `version`을 `balance_version`과 `expected_balance_version`에 복사한다. 최초 버전은 보존하고, 부분 승인 후에는 갱신된 재고 버전을 다음 승인에 사용할 `expected_balance_version`에 저장한다. 실사 완료 또는 승인 시 기대 버전과 실제 버전이 다르면 처리를 중단한다.
-2. 승인 시 실사 작업 → 실사 상세 → 보관 위치 → 재고 순서로 잠근다. 남은 조정량은 `counted_quantity - system_quantity - adjusted_quantity`다. 가용 수량과 위치 사용량에 같은 증감량을 적용하고 할당·격리 수량은 유지한다.
+2. 승인 시 실사 작업 → 실사 상세 → 보관 위치 → 상품(증가 시) → 재고 순서로 잠근다. 남은 조정량은 `counted_quantity - system_quantity - adjusted_quantity`다. 가용 수량과 위치 사용량에 같은 증감량을 적용하고 할당·격리 수량은 유지한다.
 3. 승인 기록, 재고와 위치 변경, 실사 상태, 거래 이력과 감사 로그를 한 트랜잭션에서 처리한다. 거래 유형은 `ADJUSTMENT`이며 `reference_type`은 `INVENTORY_ADJUSTMENT`, `reference_id`는 승인 기록 ID다. 감사 로그의 `target_id`도 같은 ID를 가리킨다.
+4. 취소와 승인은 같은 실사 작업 행을 먼저 잠근다. 취소 시 해당 실사의 모든 상세에 연결된 조정 승인 이력을 잠금 조회한다. 한 건이라도 있으면 취소할 수 없다. 취소 시 `stocktake_tb.status`만 변경하고 `STOCKTAKE_CANCELLED` 감사 로그에 실사 ID를 기록한다. `completed_at`은 기존 값 또는 NULL을 유지한다.
 
 **적치 완료 시 재고 반영 (#5·#27)**
 
@@ -1305,6 +1311,7 @@ erDiagram
 - `PickingTask`는 출고 요청 1건당 1건이다. `assignee_id`는 작업을 시작한 사용자이고 시작 전에는 비어 있다. `PickingLine.quantity`는 실제 피킹 수량이며, 할당 수량보다 적으면 `short_reason`이 필수다.
 - `InventoryMovement`: `REQUESTED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`
 - `Stocktake.status`는 `IN_PROGRESS` → `COMPLETED` → `ADJUSTED` 순서다. 실측 완료 시 `COMPLETED`가 되며, 승인 후 모든 상세의 남은 조정량이 0이면 `ADJUSTED`가 된다. 처음부터 차이가 없으면 `COMPLETED`를 유지한다.
+- `IN_PROGRESS` 또는 승인 이력이 없는 `COMPLETED`에서 `CANCELLED`로 전환할 수 있다. `CANCELLED`는 종료 상태다. `V20261225_1`에서 `stocktake_tb.status`의 ENUM에 `CANCELLED`를 추가한다.
 - `InventoryAdjustment.reason_type`은 `DAMAGE`(파손), `LOSS`(분실), `COUNT_ERROR`(수량 착오), `RECEIVING_ERROR`(입고 오류), `SHIPPING_ERROR`(출고 오류), `OTHER`(기타) 중 하나다.
 - `QualityHold`: `HELD`, `RELEASED`, `RETURNED_TO_SUPPLIER`, `DISPOSED`
 - `QualityHold.source_type`: `INBOUND`(입고 불합격, #3), `RETURN`(반품, #12). 출처에 맞는 `inbound_order_id` 또는 `return_order_id` 하나만 채운다.

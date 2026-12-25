@@ -565,6 +565,10 @@ class SwaggerResponseSchemaTest {
         get("/api/inventory/expiring");
         get("/api/inventory/transactions");
 
+        long cancelledId = dataId(post("/api/stocktakes", 201, """
+                {"warehouseId":%d,"inventoryBalanceIds":[%d]}
+                """.formatted(warehouseId, balance.getId())));
+        post("/api/stocktakes/{id}/cancel", 200, null, cancelledId);
         long stocktakeId = dataId(post("/api/stocktakes", 201, """
                 {"warehouseId":%d,"inventoryBalanceIds":[%d]}
                 """.formatted(warehouseId, balance.getId())));

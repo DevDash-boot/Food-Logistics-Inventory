@@ -11,6 +11,7 @@ import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransaction;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.stocktake.*;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
@@ -37,6 +38,7 @@ public class InventoryAdjustmentService {
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
     private final InventoryBalanceRepository inventoryBalanceRepository;
+    private final ProductRepository productRepository;
 
     // 가용재고 및 보관 위치 사용량 변경
     private void changeInventoryQuantity(
@@ -156,6 +158,18 @@ public class InventoryAdjustmentService {
 
         // 상위 트랜잭션에서 미리 로딩된 위치 정보 갱신
         entityManager.refresh(location, LockModeType.PESSIMISTIC_WRITE);
+
+
+        // 8-1. 재고 증가 조정 시 상품 삭제 여부 검증
+        if (quantityDelta > 0) {
+            productRepository
+                    .findForUpdateByIdAndOrganizationIdAndStatusNot(
+                            balance.getInventoryLot().getProduct().getId(),
+                            organizationId,
+                            InventoryStatus.DELETED
+                    )
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        }
 
         // 9. 재고 잠금 및 최신 데이터 갱신
         entityManager.refresh(balance, LockModeType.PESSIMISTIC_WRITE);

@@ -85,4 +85,19 @@ public class StocktakeController {
                 )
         );
     }
+
+    // 실사 작업 취소
+    @PostMapping("/api/stocktakes/{id}/cancel")
+    public ResponseEntity<ApiResponse<StocktakeResponse.ListItem>> cancelStocktake(
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
+            @PathVariable("id") Long stocktakeId
+    ) {
+        return ApiResponse.ok(
+                stocktakeService.cancelStocktake(
+                        jwtPrincipal.organizationId(),
+                        jwtPrincipal.userId(),
+                        stocktakeId
+                )
+        );
+    }
 }

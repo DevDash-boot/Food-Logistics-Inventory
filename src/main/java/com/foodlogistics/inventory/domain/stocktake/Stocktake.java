@@ -74,6 +74,19 @@ public class Stocktake {
         this.status = StocktakeStatus.ADJUSTED;
     }
 
+    // 실사 취소 처리
+    public void cancel() {
 
+        // 진행 중이거나 실사 완료 상태에서만 취소 가능
+        if (this.status != StocktakeStatus.IN_PROGRESS
+                && this.status != StocktakeStatus.COMPLETED) {
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "취소할 수 없는 실사 상태입니다."
+            );
+        }
+
+        this.status = StocktakeStatus.CANCELLED;
+    }
 
 }
