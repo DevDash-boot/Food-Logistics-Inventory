@@ -102,6 +102,11 @@ class InventoryMovementVerificationTest {
     private final Map<String, String> tokens = new LinkedHashMap<>();
     private long orgId;
     private long foreignOrgId;
+    // Keep both sides of read-scope assertions independent of committed movement writes.
+    private final Map<String, Account> readAccounts = new LinkedHashMap<>();
+    private final Map<String, String> readTokens = new LinkedHashMap<>();
+    private long readOrgId;
+    private long readForeignOrgId;
     private String password;
 
     // Reuse the #7 standalone high-port database and actual login fixture pattern.
@@ -131,38 +136,54 @@ class InventoryMovementVerificationTest {
         tx.executeWithoutResult(status -> {
             var local = persist(new Organization("Movement " + suffix));
             var foreign = persist(new Organization("Foreign movement " + suffix));
+            var readLocal = persist(new Organization("Movement queries " + suffix));
+            var readForeign = persist(new Organization("Foreign queries " + suffix));
+            readOrgId = readLocal.getId();
+            readForeignOrgId = readForeign.getId();
             orgId = local.getId();
             foreignOrgId = foreign.getId();
             var plan = persist(SubscriptionPlan.create("MV-" + suffix, "Fixture", BigDecimal.TEN, "KRW"));
-            for (var org : List.of(local, foreign)) {
+            for (var org : List.of(local, foreign, readLocal, readForeign)) {
                 var key = persist(BillingKey.create(org, "fixture-" + org.getId() + "-" + suffix, "Fixture"));
                 var subscription = Subscription.create(org, plan, key);
                 subscription.activate(LocalDateTime.now());
                 persist(subscription);
             }
-            for (RoleCode role : RoleCode.values()) {
-                account(role.name(), role, local, encoded, suffix);
-            }
-            account(NO_ROLE, null, local, encoded, suffix);
-            account(FOREIGN, RoleCode.ORG_ADMIN, foreign, encoded, suffix);
+            createAccounts(accounts, local, foreign, encoded, suffix);
+            createAccounts(readAccounts, readLocal, readForeign, encoded, tag());
         });
-        for (var entry : accounts.entrySet()) {
+        loginAccounts(accounts, tokens);
+        loginAccounts(readAccounts, readTokens);
+    }
+
+    private void createAccounts(Map<String, Account> group, Organization local, Organization foreign,
+                                String encoded, String suffix) {
+        for (RoleCode role : RoleCode.values()) {
+            account(group, role.name(), role, local, encoded, suffix);
+        }
+        account(group, NO_ROLE, null, local, encoded, suffix);
+        account(group, FOREIGN, RoleCode.ORG_ADMIN, foreign, encoded, suffix);
+    }
+
+    private void loginAccounts(Map<String, Account> group, Map<String, String> headers) throws Exception {
+        for (var entry : group.entrySet()) {
             var login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                     .content(json.writeValueAsString(Map.of("loginId", entry.getValue().login, "password", password))))
                     .andReturn().getResponse();
             assertThat(login.getStatus()).as("fixture login for %s", entry.getKey()).isEqualTo(200);
-            tokens.put(entry.getKey(), login.getHeader(HttpHeaders.AUTHORIZATION));
-            assertThat(tokens.get(entry.getKey())).isNotBlank();
+            headers.put(entry.getKey(), login.getHeader(HttpHeaders.AUTHORIZATION));
+            assertThat(headers.get(entry.getKey())).isNotBlank();
         }
     }
 
-    private void account(String key, RoleCode role, Organization org, String encoded, String suffix) {
-        String login = "mv-" + accounts.size() + "-" + suffix;
+    private void account(Map<String, Account> group, String key, RoleCode role, Organization org,
+                         String encoded, String suffix) {
+        String login = "mv-" + group.size() + "-" + suffix;
         var user = persist(new User(null, login, encoded, "Movement fixture", org, UserStatus.ACTIVE));
         if (role != null) {
             persist(new UserRole(user, roles.findByRoleCode(role)));
         }
-        accounts.put(key, new Account(user.getId(), login));
+        group.put(key, new Account(user.getId(), login));
     }
 
     @ParameterizedTest
@@ -1196,11 +1217,14 @@ class InventoryMovementVerificationTest {
             }
             locationPairs++;
             Stock stock = attempt.getFirst().id == first ? a : b;
-            assertThat(positionLocks.stream().limit(2).map(LockQuery::id).toList())
-                    .containsExactly(Math.min(stock.from, stock.to), Math.max(stock.from, stock.to));
+            // Each location is locked, detached and locked again before balance locks.
+            long low = Math.min(stock.from, stock.to);
+            long high = Math.max(stock.from, stock.to);
+            assertThat(positionLocks.stream().map(LockQuery::id).toList())
+                    .containsExactly(low, low, high, high);
             var directBalances = attempt.stream().filter(q -> q.table.equals("inventory_balance_tb")).map(LockQuery::id).toList();
             assertThat(directBalances).isNotEmpty().isSorted();
-            assertThat(attempt.indexOf(positionLocks.get(1))).isLessThan(attempt.indexOf(
+            assertThat(attempt.lastIndexOf(positionLocks.getLast())).isLessThan(attempt.indexOf(
                     attempt.stream().filter(q -> q.table.equals("inventory_balance_tb")).findFirst().orElseThrow()));
             if (scenario == CompletionRace.OPPOSITE) {
                 assertThat(directBalances).containsExactly(Math.min(a.balance, b.balance), Math.max(a.balance, b.balance));
@@ -1385,7 +1409,7 @@ class InventoryMovementVerificationTest {
             }
         }
         for (String actor : List.of(INBOUND, WORKER, ADMIN, "QUALITY_STAFF")) {
-            long id = accounts.get(actor).id;
+            long id = readAccounts.get(actor).id;
             var ids = ordered.stream().filter(m -> m.hasActor(actor)).map(ReadMovement::id).toList();
             assertPage(query(ADMIN, PATH, "userId", Long.toString(id)), 0, 20, ids.size(),
                     (ids.size() + 19) / 20, "id", ids.subList(0, Math.min(20, ids.size())));
@@ -1400,11 +1424,11 @@ class InventoryMovementVerificationTest {
                 .map(ReadMovement::id).toList();
         assertPage(query(ADMIN, PATH, "requestedFrom", day, "requestedTo", day,
                         "productId", Long.toString(sample.lot.product), "lotNumber", "   " + sample.lot.lotNumber + "  ",
-                        "status", "COMPLETED", "userId", Long.toString(accounts.get(ADMIN).id)),
+                        "status", "COMPLETED", "userId", Long.toString(readAccounts.get(ADMIN).id)),
                 0, 20, combined.size(), 1, "id", combined);
         assertPage(query(ADMIN, PATH, "lotNumber", "  "), 0, 20, 24, 2, "id",
                 ordered.subList(0, 20).stream().map(ReadMovement::id).toList());
-        assertPage(query(ADMIN, PATH, "userId", Long.toString(accounts.get(FOREIGN).id)),
+        assertPage(query(ADMIN, PATH, "userId", Long.toString(readAccounts.get(FOREIGN).id)),
                 0, 20, 0, 0, "id", List.of());
         assertPage(query(ADMIN, PATH, "productId", Long.toString(f.foreignStock.product)),
                 0, 20, 0, 0, "id", List.of());
@@ -1452,7 +1476,7 @@ class InventoryMovementVerificationTest {
         if (actor == null) {
             assertNulls(dto, stage + "ById", stage + "ByName", stage + "At");
         } else {
-            assertThat(dto.get(stage + "ById").asLong()).isEqualTo(accounts.get(actor).id);
+            assertThat(dto.get(stage + "ById").asLong()).isEqualTo(readAccounts.get(actor).id);
             assertThat(dto.get(stage + "ByName").asString()).isEqualTo("Movement fixture");
             assertThat(LocalDateTime.parse(dto.get(stage + "At").asString())).isNotNull();
         }
@@ -1536,7 +1560,7 @@ class InventoryMovementVerificationTest {
     private Response query(String actor, String path, String... params) throws Exception {
         var request = get(path);
         if (actor != null) {
-            request.header(HttpHeaders.AUTHORIZATION, tokens.get(actor));
+            request.header(HttpHeaders.AUTHORIZATION, readTokens.get(actor));
         }
         for (int i = 0; i < params.length; i += 2) {
             request.param(params[i], params[i + 1]);
@@ -1561,10 +1585,10 @@ class InventoryMovementVerificationTest {
         }
         readFixture = tx.execute(status -> {
             var day = LocalDate.now(ZoneId.of("Asia/Seoul")).minusDays(2);
-            var main = readWarehouse(orgId, "READ-MAIN", InventoryStatus.ACTIVE);
-            var second = readWarehouse(orgId, "READ-PEER", InventoryStatus.INACTIVE);
-            var foreignWarehouse = readWarehouse(foreignOrgId, "READ-FOREIGN", InventoryStatus.ACTIVE);
-            var deletedWarehouse = readWarehouse(orgId, "READ-HISTORY", InventoryStatus.DELETED);
+            var main = readWarehouse(readOrgId, "READ-MAIN", InventoryStatus.ACTIVE);
+            var second = readWarehouse(readOrgId, "READ-PEER", InventoryStatus.INACTIVE);
+            var foreignWarehouse = readWarehouse(readForeignOrgId, "READ-FOREIGN", InventoryStatus.ACTIVE);
+            var deletedWarehouse = readWarehouse(readOrgId, "READ-HISTORY", InventoryStatus.DELETED);
             var source = readLocation(main, "A", StorageType.AMBIENT, InventoryStatus.ACTIVE, 150, 79);
             var chilled = readLocation(main, "B", StorageType.CHILLED, InventoryStatus.ACTIVE, 30, 0);
             var inactive = readLocation(main, "C", StorageType.CHILLED, InventoryStatus.INACTIVE, 40, 0);
@@ -1588,18 +1612,18 @@ class InventoryMovementVerificationTest {
                     default -> day.plusDays(1L + (i - 3) / 4);
                 };
                 StorageType type = i == 2 ? StorageType.CHILLED : StorageType.AMBIENT;
-                var lot = readLot(orgId, "READ-" + i, type, InventoryStatus.ACTIVE, expiry);
+                var lot = readLot(readOrgId, "READ-" + i, type, InventoryStatus.ACTIVE, expiry);
                 int available = i == 0 ? 0 : 7;
                 int allocated = i == 0 ? 0 : 3;
                 int quarantined = i == 0 ? 5 : 2;
                 rows.add(readBalance(lot, source, available, allocated, quarantined));
             }
-            var zeroLot = readLot(orgId, "READ-ZERO", StorageType.AMBIENT, InventoryStatus.ACTIVE, day);
+            var zeroLot = readLot(readOrgId, "READ-ZERO", StorageType.AMBIENT, InventoryStatus.ACTIVE, day);
             readBalance(zeroLot, source, 0, 0, 0);
-            var foreignLot = readLot(foreignOrgId, "READ-EXT", StorageType.AMBIENT, InventoryStatus.ACTIVE, day);
+            var foreignLot = readLot(readForeignOrgId, "READ-EXT", StorageType.AMBIENT, InventoryStatus.ACTIVE, day);
             readBalance(foreignLot, source, 8, 0, 0); // Cross-organization legacy row.
             var foreignStock = readBalance(foreignLot, foreign, 10, 0, 0);
-            var historyLot = readLot(orgId, "READ-OLD", StorageType.AMBIENT, InventoryStatus.DELETED, day);
+            var historyLot = readLot(readOrgId, "READ-OLD", StorageType.AMBIENT, InventoryStatus.DELETED, day);
             var historyStock = new ReadBalance(0, historyLot.getId(), historyLot.getProduct().getId(),
                     historyLot.getLotNumber(), day, StorageType.AMBIENT, 0, 0, 0);
 
@@ -1666,14 +1690,14 @@ class InventoryMovementVerificationTest {
         var movement = InventoryMovement.builder().inventoryLot(em.getReference(InventoryLot.class, balance.lot))
                 .fromLocation(em.getReference(StorageLocation.class, from.id))
                 .toLocation(em.getReference(StorageLocation.class, to.id))
-                .requestedBy(em.getReference(User.class, accounts.get(requester).id))
+                .requestedBy(em.getReference(User.class, readAccounts.get(requester).id))
                 .quantity(1).reason("Read fixture").build();
         if (phase != ReadPhase.REQUEST) {
-            movement.start(em.getReference(User.class, accounts.get(starter).id));
+            movement.start(em.getReference(User.class, readAccounts.get(starter).id));
         }
         switch (phase) {
-            case COMPLETE -> movement.complete(em.getReference(User.class, accounts.get(completer).id));
-            case MANUAL -> movement.cancel(em.getReference(User.class, accounts.get(canceller).id));
+            case COMPLETE -> movement.complete(em.getReference(User.class, readAccounts.get(completer).id));
+            case MANUAL -> movement.cancel(em.getReference(User.class, readAccounts.get(canceller).id));
             case AUTO -> movement.autoCancel(MovementCancelReason.INSUFFICIENT_CAPACITY);
             case REQUEST, START -> { }
         }
@@ -1718,8 +1742,8 @@ class InventoryMovementVerificationTest {
         var vars = new LinkedHashMap<String, Object>();
         vars.put("port", port);
         vars.put("password", password);
-        vars.put(ADMIN, accounts.get(ADMIN).login);
-        vars.put(NO_ROLE, accounts.get(NO_ROLE).login);
+        vars.put(ADMIN, readAccounts.get(ADMIN).login);
+        vars.put(NO_ROLE, readAccounts.get(NO_ROLE).login);
         vars.put("read_warehouse", f.source.warehouse);
         vars.put("read_source", f.source.id);
         vars.put("read_chilled", f.chilled.id);
@@ -1735,14 +1759,14 @@ class InventoryMovementVerificationTest {
         vars.put("read_product", sample.product);
         vars.put("read_lot", sample.lot);
         vars.put("read_lot_number", sample.lotNumber);
-        vars.put("read_complete_actor", accounts.get(ADMIN).id);
+        vars.put("read_complete_actor", readAccounts.get(ADMIN).id);
         var complete = f.movements.get(2);
         vars.put("read_complete", complete.id);
         vars.put("read_complete_product", complete.lot.product);
         vars.put("read_complete_lot", complete.lot.lotNumber);
         vars.put("read_historical_product", f.movements.getLast().lot.product);
         vars.put("read_historical_move", f.movements.getLast().id);
-        vars.put("read_foreign_actor", accounts.get(FOREIGN).id);
+        vars.put("read_foreign_actor", readAccounts.get(FOREIGN).id);
         vars.put("read_foreign_product", f.foreignStock.product);
         runPostman("Read queries", vars);
         assertThat(readSnapshot()).isEqualTo(before);
