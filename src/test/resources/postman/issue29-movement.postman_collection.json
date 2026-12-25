@@ -1,0 +1,2330 @@
+{
+    "info":  {
+                 "name":  "WMS Issue #29 movement lifecycle",
+                 "schema":  "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+             },
+    "event":  [
+                  {
+                      "listen":  "prerequest",
+                      "script":  {
+                                     "type":  "text/javascript",
+                                     "exec":  [
+                                                  "const port = Number(pm.variables.get(\"port\"));",
+                                                  "if (!Number.isInteger(port) || port \u003c 1 || port \u003e 65535) throw new Error(\"Set the isolated local server port\");"
+                                              ]
+                                 }
+                  }
+              ],
+    "item":  [
+                 {
+                     "name":  "Lifecycle",
+                     "item":  [
+                                  {
+                                      "name":  "LOGIN_ORG_ADMIN",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_ORG_ADMIN_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_ORG_ADMIN_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_ORG_ADMIN\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{ORG_ADMIN}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_INVENTORY_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_INVENTORY_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_INVENTORY_STAFF_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_INVENTORY_STAFF\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{INVENTORY_STAFF}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_INBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_INBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_INBOUND_STAFF_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_INBOUND_STAFF\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{INBOUND_STAFF}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_OUTBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_OUTBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_OUTBOUND_STAFF_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_OUTBOUND_STAFF\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{OUTBOUND_STAFF}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_QUALITY_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_QUALITY_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_QUALITY_STAFF_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_QUALITY_STAFF\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{QUALITY_STAFF}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_NO_ROLE_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_NO_ROLE\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{NO_ROLE}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "REQUEST_ANONYMOUS",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_REQUEST_ANONYMOUS_HTTP]\", () =\u003e pm.response.to.have.status(401));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "REQUEST_OUTBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_REQUEST_OUTBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_OUTBOUND_STAFF}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "REQUEST_QUALITY_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_REQUEST_QUALITY_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_QUALITY_STAFF}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "REQUEST_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_REQUEST_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_NO_ROLE}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "SAME_LOCATION",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_SAME_LOCATION_HTTP]\", () =\u003e pm.response.to.have.status(400));",
+                                                                                    "pm.test(\"[MV_SAME_LOCATION_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_REQUEST\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{from}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "ZERO_QUANTITY",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_ZERO_QUANTITY_HTTP]\", () =\u003e pm.response.to.have.status(400));",
+                                                                                    "pm.test(\"[MV_ZERO_QUANTITY_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"VALIDATION_FAILED\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":0,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "ALLOCATED_AND_QUARANTINED_EXCLUDED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_ALLOCATED_AND_QUARANTINED_EXCLUDED_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_ALLOCATED_AND_QUARANTINED_EXCLUDED_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INSUFFICIENT_STOCK\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":11,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "FOREIGN_LOT",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_FOREIGN_LOT_HTTP]\", () =\u003e pm.response.to.have.status(404));",
+                                                                                    "pm.test(\"[MV_FOREIGN_LOT_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"NOT_FOUND\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{foreign_lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "FOREIGN_LOCATION",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_FOREIGN_LOCATION_HTTP]\", () =\u003e pm.response.to.have.status(404));",
+                                                                                    "pm.test(\"[MV_FOREIGN_LOCATION_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"NOT_FOUND\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{foreign_location}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "FOREIGN_START",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_FOREIGN_START_HTTP]\", () =\u003e pm.response.to.have.status(404));",
+                                                                                    "pm.test(\"[MV_FOREIGN_START_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"NOT_FOUND\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{foreign_movement}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "FOREIGN_CANCEL",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_FOREIGN_CANCEL_HTTP]\", () =\u003e pm.response.to.have.status(404));",
+                                                                                    "pm.test(\"[MV_FOREIGN_CANCEL_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"NOT_FOUND\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{foreign_movement}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "REQUEST_INBOUND",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_REQUEST_INBOUND_HTTP]\", () =\u003e pm.response.to.have.status(201));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_REQUEST_INBOUND_DTO]\", () =\u003e {",
+                                                                                    "  pm.expect(data.status).to.equal(\"REQUESTED\");",
+                                                                                    "  pm.expect(data.inventoryLotId).to.equal(Number(pm.variables.get(\"lot\")));",
+                                                                                    "  pm.expect(data.fromLocationId).to.equal(Number(pm.variables.get(\"from\")));",
+                                                                                    "  pm.expect(data.toLocationId).to.equal(Number(pm.variables.get(\"to\")));",
+                                                                                    "  pm.expect(data.quantity).to.equal(10);",
+                                                                                    "  pm.expect(data.requestedById).to.equal(Number(pm.variables.get(\"INBOUND_STAFF_id\")));",
+                                                                                    "  pm.expect(data.requestedAt).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/);",
+                                                                                    "  pm.expect(data.reason).to.equal(pm.variables.get(\"reason\"));",
+                                                                                    "  pm.expect(data.id).to.be.a(\"number\").and.above(0);",
+                                                                                    "});",
+                                                                                    "if (pm.response.code === 201 \u0026\u0026 data \u0026\u0026 data.id) pm.collectionVariables.set(\"movement_started\", data.id);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INBOUND_STAFF}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START_ANONYMOUS",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_ANONYMOUS_HTTP]\", () =\u003e pm.response.to.have.status(401));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_ANONYMOUS",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_ANONYMOUS_HTTP]\", () =\u003e pm.response.to.have.status(401));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START_INBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_INBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INBOUND_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_INBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_INBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INBOUND_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START_OUTBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_OUTBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_OUTBOUND_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_OUTBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_OUTBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_OUTBOUND_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START_QUALITY_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_QUALITY_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_QUALITY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_QUALITY_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_QUALITY_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_QUALITY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_NO_ROLE}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_NO_ROLE}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_START_DTO]\", () =\u003e {",
+                                                                                    "  pm.expect(data.status).to.equal(\"IN_PROGRESS\");",
+                                                                                    "  pm.expect(data.inventoryLotId).to.equal(Number(pm.variables.get(\"lot\")));",
+                                                                                    "  pm.expect(data.fromLocationId).to.equal(Number(pm.variables.get(\"from\")));",
+                                                                                    "  pm.expect(data.toLocationId).to.equal(Number(pm.variables.get(\"to\")));",
+                                                                                    "  pm.expect(data.quantity).to.equal(10);",
+                                                                                    "  pm.expect(data.startedById).to.equal(Number(pm.variables.get(\"INVENTORY_STAFF_id\")));",
+                                                                                    "  pm.expect(data.startedAt).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/);",
+                                                                                    "  pm.expect(data.id).to.equal(Number(pm.collectionVariables.get(\"movement_started\")));",
+                                                                                    "  pm.expect(data.completedById).to.equal(null);",
+                                                                                    "  pm.expect(data.completedAt).to.equal(null);",
+                                                                                    "  pm.expect(data.cancelReason).to.equal(null);",
+                                                                                    "  pm.expect(data.cancelledById).to.equal(null);",
+                                                                                    "  pm.expect(data.cancelledAt).to.equal(null);",
+                                                                                    "});",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 data) pm.collectionVariables.set(\"startedAt\", data.startedAt);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INVENTORY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START_DUPLICATE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_DUPLICATE_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_START_DUPLICATE_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_STATE\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_STARTED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_STARTED_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_CANCEL_STARTED_DTO]\", () =\u003e {",
+                                                                                    "  pm.expect(data.status).to.equal(\"CANCELLED\");",
+                                                                                    "  pm.expect(data.inventoryLotId).to.equal(Number(pm.variables.get(\"lot\")));",
+                                                                                    "  pm.expect(data.fromLocationId).to.equal(Number(pm.variables.get(\"from\")));",
+                                                                                    "  pm.expect(data.toLocationId).to.equal(Number(pm.variables.get(\"to\")));",
+                                                                                    "  pm.expect(data.quantity).to.equal(10);",
+                                                                                    "  pm.expect(data.cancelledById).to.equal(Number(pm.variables.get(\"ORG_ADMIN_id\")));",
+                                                                                    "  pm.expect(data.cancelledAt).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/);",
+                                                                                    "  pm.expect(data.id).to.equal(Number(pm.collectionVariables.get(\"movement_started\")));",
+                                                                                    "  pm.expect(data.cancelReason).to.equal(\"MANUAL_CANCEL\");",
+                                                                                    "  pm.expect(data.completedById).to.equal(null);",
+                                                                                    "  pm.expect(data.completedAt).to.equal(null);",
+                                                                                    "  pm.expect(data.startedAt).to.equal(pm.collectionVariables.get(\"startedAt\"));",
+                                                                                    "  pm.expect(data.startedById).to.equal(Number(pm.variables.get(\"INVENTORY_STAFF_id\")));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_DUPLICATE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_DUPLICATE_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_CANCEL_DUPLICATE_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_STATE\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INVENTORY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/cancel"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "START_AFTER_CANCEL",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_START_AFTER_CANCEL_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_START_AFTER_CANCEL_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_STATE\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INVENTORY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_started}}/start"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "REQUEST_ADMIN",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_REQUEST_ADMIN_HTTP]\", () =\u003e pm.response.to.have.status(201));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_REQUEST_ADMIN_DTO]\", () =\u003e {",
+                                                                                    "  pm.expect(data.status).to.equal(\"REQUESTED\");",
+                                                                                    "  pm.expect(data.inventoryLotId).to.equal(Number(pm.variables.get(\"lot\")));",
+                                                                                    "  pm.expect(data.fromLocationId).to.equal(Number(pm.variables.get(\"from\")));",
+                                                                                    "  pm.expect(data.toLocationId).to.equal(Number(pm.variables.get(\"to\")));",
+                                                                                    "  pm.expect(data.quantity).to.equal(10);",
+                                                                                    "  pm.expect(data.requestedById).to.equal(Number(pm.variables.get(\"ORG_ADMIN_id\")));",
+                                                                                    "  pm.expect(data.requestedAt).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/);",
+                                                                                    "  pm.expect(data.reason).to.equal(pm.variables.get(\"reason\"));",
+                                                                                    "  pm.expect(data.id).to.be.a(\"number\").and.above(0);",
+                                                                                    "});",
+                                                                                    "if (pm.response.code === 201 \u0026\u0026 data \u0026\u0026 data.id) pm.collectionVariables.set(\"movement_requested\", data.id);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"inventoryLotId\":{{lot}},\"fromLocationId\":{{from}},\"toLocationId\":{{to}},\"quantity\":10,\"reason\":\"{{reason}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "CANCEL_REQUESTED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_CANCEL_REQUESTED_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_CANCEL_REQUESTED_DTO]\", () =\u003e {",
+                                                                                    "  pm.expect(data.status).to.equal(\"CANCELLED\");",
+                                                                                    "  pm.expect(data.inventoryLotId).to.equal(Number(pm.variables.get(\"lot\")));",
+                                                                                    "  pm.expect(data.fromLocationId).to.equal(Number(pm.variables.get(\"from\")));",
+                                                                                    "  pm.expect(data.toLocationId).to.equal(Number(pm.variables.get(\"to\")));",
+                                                                                    "  pm.expect(data.quantity).to.equal(10);",
+                                                                                    "  pm.expect(data.cancelledById).to.equal(Number(pm.variables.get(\"INVENTORY_STAFF_id\")));",
+                                                                                    "  pm.expect(data.cancelledAt).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/);",
+                                                                                    "  pm.expect(data.id).to.equal(Number(pm.collectionVariables.get(\"movement_requested\")));",
+                                                                                    "  pm.expect(data.cancelReason).to.equal(\"MANUAL_CANCEL\");",
+                                                                                    "  pm.expect(data.completedById).to.equal(null);",
+                                                                                    "  pm.expect(data.completedAt).to.equal(null);",
+                                                                                    "  pm.expect(data.startedById).to.equal(null);",
+                                                                                    "  pm.expect(data.startedAt).to.equal(null);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INVENTORY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{movement_requested}}/cancel"
+                                                  }
+                                  }
+                              ]
+                 },
+                 {
+                     "name":  "Completion",
+                     "item":  [
+                                  {
+                                      "name":  "LOGIN_ORG_ADMIN",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_ORG_ADMIN_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_ORG_ADMIN_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_ORG_ADMIN\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{ORG_ADMIN}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_INVENTORY_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_INVENTORY_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_INVENTORY_STAFF_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_INVENTORY_STAFF\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{INVENTORY_STAFF}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_INBOUND_STAFF",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_INBOUND_STAFF_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_INBOUND_STAFF_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_INBOUND_STAFF\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{INBOUND_STAFF}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_NO_ROLE_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_NO_ROLE\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{NO_ROLE}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "UNAUTHENTICATED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_UNAUTHENTICATED_HTTP]\", () =\u003e pm.response.to.have.status(401));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{complete_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "INBOUND_DENIED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_INBOUND_DENIED_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INBOUND_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{complete_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "NO_ROLE_DENIED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_NO_ROLE_DENIED_HTTP]\", () =\u003e pm.response.to.have.status(403));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_NO_ROLE}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{complete_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "FOREIGN",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_FOREIGN_HTTP]\", () =\u003e pm.response.to.have.status(404));",
+                                                                                    "pm.test(\"[MV_COMPLETE_FOREIGN_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"NOT_FOUND\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{foreign_movement}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "SUCCESS",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_SUCCESS_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_COMPLETE_SUCCESS_DTO]\", () =\u003e {",
+                                                                                    "  pm.expect(data.status).to.equal(\"COMPLETED\");",
+                                                                                    "  pm.expect(data.id).to.equal(Number(pm.variables.get(\"complete_id\")));",
+                                                                                    "  pm.expect(data.inventoryLotId).to.equal(Number(pm.variables.get(\"complete_lot\")));",
+                                                                                    "  pm.expect(data.fromLocationId).to.equal(Number(pm.variables.get(\"complete_from\")));",
+                                                                                    "  pm.expect(data.toLocationId).to.equal(Number(pm.variables.get(\"complete_to\")));",
+                                                                                    "  pm.expect(data.quantity).to.equal(10);",
+                                                                                    "  pm.expect(data.completedById).to.equal(Number(pm.variables.get(\"INVENTORY_STAFF_id\")));",
+                                                                                    "  pm.expect(data.completedAt).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/);",
+                                                                                    "  pm.expect(data.cancelReason).to.equal(null);",
+                                                                                    "  pm.expect(data.cancelledById).to.equal(null);",
+                                                                                    "  pm.expect(data.cancelledAt).to.equal(null);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INVENTORY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{complete_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "DUPLICATE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_DUPLICATE_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_COMPLETE_DUPLICATE_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_STATE\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{complete_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_SHORTAGE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_STOCK_SHORTAGE_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_COMPLETE_STOCK_SHORTAGE_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INSUFFICIENT_STOCK\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{stock_short_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "SPACE_SHORTAGE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_SPACE_SHORTAGE_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_COMPLETE_SPACE_SHORTAGE_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_STATE\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INVENTORY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{space_short_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_RETRY",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_STOCK_RETRY_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_COMPLETE_STOCK_RETRY_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_STATE\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_INVENTORY_STAFF}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{stock_short_id}}/complete"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "SPACE_RETRY",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_COMPLETE_SPACE_RETRY_HTTP]\", () =\u003e pm.response.to.have.status(409));",
+                                                                                    "pm.test(\"[MV_COMPLETE_SPACE_RETRY_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_STATE\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements/{{space_short_id}}/complete"
+                                                  }
+                                  }
+                              ]
+                 },
+                 {
+                     "name":  "Read queries",
+                     "item":  [
+                                  {
+                                      "name":  "LOGIN_ORG_ADMIN",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_ORG_ADMIN_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_ORG_ADMIN_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_ORG_ADMIN\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{ORG_ADMIN}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOGIN_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_LOGIN_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const token = pm.response.headers.get(\"Authorization\");",
+                                                                                    "pm.test(\"[MV_LOGIN_NO_ROLE_AUTH]\", () =\u003e pm.expect(typeof token === \"string\" \u0026\u0026 token.startsWith(\"Bearer \")).to.equal(true));",
+                                                                                    "if (pm.response.code === 200 \u0026\u0026 token) pm.collectionVariables.set(\"token_NO_ROLE\", token);"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "POST",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Content-Type",
+                                                                         "value":  "application/json"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/auth/login",
+                                                      "body":  {
+                                                                   "mode":  "raw",
+                                                                   "raw":  "{\"loginId\":\"{{NO_ROLE}}\",\"password\":\"{{password}}\"}"
+                                                               }
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_ANON",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_ANON_HTTP]\", () =\u003e pm.response.to.have.status(401));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_NO_ROLE_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_NO_ROLE}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_ANON",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_ANON_HTTP]\", () =\u003e pm.response.to.have.status(401));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_source}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_STOCK_NO_ROLE_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_NO_ROLE}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_source}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_ANON",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_ANON_HTTP]\", () =\u003e pm.response.to.have.status(401));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_NO_ROLE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_NO_ROLE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_NO_ROLE_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_NO_ROLE}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_FIRST",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_FIRST_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_FIRST_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "  pm.expect(data.totalPages).to.equal(2);",
+                                                                                    "  pm.expect(data.content.length).to.equal(20);",
+                                                                                    "  pm.collectionVariables.set(\"LOCATIONS_first\", JSON.stringify(data.content.map(row =\u003e row.id)));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?page=0"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_LAST",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_LAST_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_LAST_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "  pm.expect(data.page).to.equal(1);",
+                                                                                    "  pm.expect(data.content.length).to.equal(4);",
+                                                                                    "  const both = JSON.parse(pm.collectionVariables.get(\"LOCATIONS_first\")).concat(data.content.map(row =\u003e row.id));",
+                                                                                    "  pm.expect(new Set(both).size).to.equal(24);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?page=1"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_FIRST",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_FIRST_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_STOCK_FIRST_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "  pm.expect(data.totalPages).to.equal(2);",
+                                                                                    "  pm.expect(data.content.length).to.equal(20);",
+                                                                                    "  pm.collectionVariables.set(\"STOCK_first\", JSON.stringify(data.content.map(row =\u003e row.inventoryBalanceId)));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_source}}?page=0"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_LAST",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_LAST_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_STOCK_LAST_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "  pm.expect(data.page).to.equal(1);",
+                                                                                    "  pm.expect(data.content.length).to.equal(4);",
+                                                                                    "  const both = JSON.parse(pm.collectionVariables.get(\"STOCK_first\")).concat(data.content.map(row =\u003e row.inventoryBalanceId));",
+                                                                                    "  pm.expect(new Set(both).size).to.equal(24);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_source}}?page=1"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_FIRST",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_FIRST_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_FIRST_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "  pm.expect(data.totalPages).to.equal(2);",
+                                                                                    "  pm.expect(data.content.length).to.equal(20);",
+                                                                                    "  pm.collectionVariables.set(\"MOVEMENTS_first\", JSON.stringify(data.content.map(row =\u003e row.id)));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?page=0"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_LAST",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_LAST_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_LAST_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(24);",
+                                                                                    "  pm.expect(data.page).to.equal(1);",
+                                                                                    "  pm.expect(data.content.length).to.equal(4);",
+                                                                                    "  const both = JSON.parse(pm.collectionVariables.get(\"MOVEMENTS_first\")).concat(data.content.map(row =\u003e row.id));",
+                                                                                    "  pm.expect(new Set(both).size).to.equal(24);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?page=1"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_ACTIVE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_ACTIVE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_ACTIVE_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(1);",
+                                                                                    "  pm.expect(data.content[0].id).to.equal(Number(pm.variables.get(\u0027read_chilled\u0027)));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?warehouseId={{read_warehouse}}\u0026storageType=CHILLED\u0026status=ACTIVE"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_INACTIVE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_INACTIVE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_INACTIVE_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(1);",
+                                                                                    "  pm.expect(data.content[0].id).to.equal(Number(pm.variables.get(\u0027read_inactive\u0027)));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?warehouseId={{read_warehouse}}\u0026storageType=CHILLED\u0026status=INACTIVE"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_CAPACITY",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_CAPACITY_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_CAPACITY_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.content[0].id).to.equal(Number(pm.variables.get(\u0027read_source\u0027)));",
+                                                                                    "  pm.expect(data.content[0].remainingCapacity).to.equal(Number(pm.variables.get(\u0027read_source_remaining\u0027)));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?sort=usedCapacity,desc"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_DELETED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_DELETED_HTTP]\", () =\u003e pm.response.to.have.status(400));",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_DELETED_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_REQUEST\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?status=DELETED"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_SORT",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_SORT_HTTP]\", () =\u003e pm.response.to.have.status(400));",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_SORT_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"VALIDATION_FAILED\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?sort=warehouse.name,asc"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "LOCATIONS_FOREIGN",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_FOREIGN_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_LOCATIONS_FOREIGN_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(0);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/storage-locations?warehouseId={{read_foreign_warehouse}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_FILTER",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_FILTER_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_STOCK_FILTER_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(1);",
+                                                                                    "  const row = data.content[0];",
+                                                                                    "  pm.expect(row.inventoryBalanceId).to.equal(Number(pm.variables.get(\u0027read_balance\u0027)));",
+                                                                                    "  pm.expect(row.inventoryLotId).to.equal(Number(pm.variables.get(\u0027read_lot\u0027)));",
+                                                                                    "  pm.expect(row.locationId).to.equal(Number(pm.variables.get(\u0027read_source\u0027)));",
+                                                                                    "  pm.expect([row.availableQuantity, row.allocatedQuantity, row.quarantinedQuantity, row.totalQuantity]).to.eql([7, 3, 2, 12]);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_source}}?productId={{read_product}}\u0026lotNumber=%20{{read_lot_number}}%20\u0026expirationFrom={{read_date}}\u0026expirationTo={{read_date}}\u0026storageType=AMBIENT"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_EMPTY",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_EMPTY_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_STOCK_EMPTY_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(0);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_chilled}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_FOREIGN",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_FOREIGN_HTTP]\", () =\u003e pm.response.to.have.status(404));",
+                                                                                    "pm.test(\"[MV_READ_STOCK_FOREIGN_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"NOT_FOUND\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_foreign_location}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_DELETED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_DELETED_HTTP]\", () =\u003e pm.response.to.have.status(404));",
+                                                                                    "pm.test(\"[MV_READ_STOCK_DELETED_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"NOT_FOUND\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_deleted}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "STOCK_DATE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_STOCK_DATE_HTTP]\", () =\u003e pm.response.to.have.status(400));",
+                                                                                    "pm.test(\"[MV_READ_STOCK_DATE_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_REQUEST\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/locations/{{read_source}}?expirationFrom={{read_next_date}}\u0026expirationTo={{read_date}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_DATE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_DATE_HTTP]\", () =\u003e pm.response.to.have.status(400));",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_DATE_CODE]\", () =\u003e pm.expect(pm.response.json().code).to.equal(\"INVALID_REQUEST\"));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?requestedFrom={{read_next_date}}\u0026requestedTo={{read_date}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_COMPOSITE",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_COMPOSITE_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_COMPOSITE_DATA]\", () =\u003e {",
+                                                                                    "  const row = data.content.find(item =\u003e item.id === Number(pm.variables.get(\u0027read_complete\u0027)));",
+                                                                                    "  pm.expect(row.status).to.equal(\u0027COMPLETED\u0027);",
+                                                                                    "  pm.expect(row.completedById).to.equal(Number(pm.variables.get(\u0027read_complete_actor\u0027)));",
+                                                                                    "  pm.expect(row.cancelledById).to.equal(null);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?requestedFrom={{read_date}}\u0026requestedTo={{read_date}}\u0026productId={{read_complete_product}}\u0026lotNumber=%20{{read_complete_lot}}%20\u0026status=COMPLETED\u0026userId={{read_complete_actor}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_CANCELLED",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_CANCELLED_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_CANCELLED_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.content.some(item =\u003e item.cancelReason === \u0027MANUAL_CANCEL\u0027 \u0026\u0026 item.cancelledById !== null)).to.equal(true);",
+                                                                                    "  pm.expect(data.content.some(item =\u003e item.cancelReason === \u0027INSUFFICIENT_CAPACITY\u0027 \u0026\u0026 item.cancelledById === null \u0026\u0026 item.cancelledAt !== null)).to.equal(true);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?status=CANCELLED"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_HISTORICAL",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_HISTORICAL_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_HISTORICAL_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(1);",
+                                                                                    "  pm.expect(data.content[0].id).to.equal(Number(pm.variables.get(\u0027read_historical_move\u0027)));",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?productId={{read_historical_product}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_FOREIGN_ACTOR",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_FOREIGN_ACTOR_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_FOREIGN_ACTOR_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(0);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?userId={{read_foreign_actor}}"
+                                                  }
+                                  },
+                                  {
+                                      "name":  "MOVEMENTS_FOREIGN_PRODUCT",
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_FOREIGN_PRODUCT_HTTP]\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const data = pm.response.json().data;",
+                                                                                    "pm.test(\"[MV_READ_MOVEMENTS_FOREIGN_PRODUCT_DATA]\", () =\u003e {",
+                                                                                    "  pm.expect(data.totalElements).to.equal(0);",
+                                                                                    "});"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ],
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "header":  [
+                                                                     {
+                                                                         "key":  "Authorization",
+                                                                         "value":  "{{token_ORG_ADMIN}}"
+                                                                     }
+                                                                 ],
+                                                      "url":  "http://127.0.0.1:{{port}}/api/inventory/movements?productId={{read_foreign_product}}"
+                                                  }
+                                  }
+                              ]
+                 }
+             ]
+}

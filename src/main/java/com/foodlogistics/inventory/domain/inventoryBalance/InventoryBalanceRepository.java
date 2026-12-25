@@ -1,8 +1,11 @@
 package com.foodlogistics.inventory.domain.inventoryBalance;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -167,6 +170,63 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
             @Param("inventoryBalanceIds") List<Long> inventoryBalanceIds,
             @Param("organizationId") Long organizationId,
             @Param("warehouseId") Long warehouseId
+    );
+
+    // 이동 대상 LOT의 출발·도착 위치 재고 ID를 오름차순으로 조회
+    @Query("""
+        SELECT b.id
+        FROM InventoryBalance b
+        WHERE b.inventoryLot.id = :inventoryLotId
+          AND b.storageLocation.id IN :locationIds
+          AND b.inventoryLot.product.organization.id = :organizationId
+          AND b.storageLocation.warehouse.organization.id = :organizationId
+        ORDER BY b.id ASC
+        """)
+    List<Long> findBalanceIdsForMovement(
+            @Param("inventoryLotId") Long inventoryLotId,
+            @Param("locationIds") List<Long> locationIds,
+            @Param("organizationId") Long organizationId
+    );
+
+    // 보관 위치별 LOT 재고 조회
+    @EntityGraph(attributePaths = {
+            "inventoryLot",
+            "inventoryLot.product",
+            "storageLocation",
+            "storageLocation.warehouse"
+    })
+    @Query("""
+        SELECT b
+        FROM InventoryBalance b
+        JOIN b.inventoryLot l
+        JOIN l.product p
+        JOIN b.storageLocation s
+        JOIN s.warehouse w
+        WHERE p.organization.id = :organizationId
+          AND w.organization.id = :organizationId
+          AND s.id = :locationId
+          AND s.status <> :deletedStatus
+          AND w.status <> :deletedStatus
+          AND (:productId IS NULL OR p.id = :productId)
+          AND (:lotNumber IS NULL OR l.lotNumber = :lotNumber)
+          AND (:expirationFrom IS NULL OR l.expirationDate >= :expirationFrom)
+          AND (:expirationTo IS NULL OR l.expirationDate <= :expirationTo)
+          AND (:storageType IS NULL OR p.storageType = :storageType)
+          AND (b.availableQuantity > 0
+               OR b.allocatedQuantity > 0
+               OR b.quarantinedQuantity > 0)
+        ORDER BY l.expirationDate ASC, b.id ASC
+        """)
+    Page<InventoryBalance> findInventoryByLocation(
+            @Param("organizationId") Long organizationId,
+            @Param("locationId") Long locationId,
+            @Param("productId") Long productId,
+            @Param("lotNumber") String lotNumber,
+            @Param("expirationFrom") LocalDate expirationFrom,
+            @Param("expirationTo") LocalDate expirationTo,
+            @Param("storageType") StorageType storageType,
+            @Param("deletedStatus") InventoryStatus deletedStatus,
+            Pageable pageable
     );
 
 }
