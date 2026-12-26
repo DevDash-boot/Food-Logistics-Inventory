@@ -129,6 +129,13 @@ public class SecurityConfig {
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/inventory/adjustments")
                                 .hasRole("ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/inventory/movements")
+                                .hasAnyRole("INBOUND_STAFF", "INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST,
+                                        "/api/inventory/movements/{id}/start",
+                                        "/api/inventory/movements/{id}/complete",
+                                        "/api/inventory/movements/{id}/cancel")
+                                .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
 
                                 .requestMatchers(HttpMethod.POST , "/api/users")
                                 .hasRole("ORG_ADMIN")

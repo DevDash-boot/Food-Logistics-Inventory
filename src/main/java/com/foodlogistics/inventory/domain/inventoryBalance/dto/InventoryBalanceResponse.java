@@ -4,6 +4,7 @@ import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 
 import java.time.LocalDate;
@@ -112,6 +113,56 @@ public class InventoryBalanceResponse {
                     quarantinedQuantity,
                     availableQuantity + allocatedQuantity + quarantinedQuantity,
                     locations
+            );
+        }
+    }
+
+    // 보관 위치별 LOT 재고 조회 응답
+    public record LocationInventoryItem(
+            Long inventoryBalanceId,
+            Long inventoryLotId,
+            Long productId,
+            String sku,
+            String productName,
+            String lotNumber,
+            LocalDate expirationDate,
+            StorageType storageType,
+            Long warehouseId,
+            String warehouseName,
+            Long locationId,
+            String locationCode,
+            int availableQuantity,
+            int allocatedQuantity,
+            int quarantinedQuantity,
+            long totalQuantity
+    ) {
+        public static LocationInventoryItem from(InventoryBalance balance) {
+
+            InventoryLot lot = balance.getInventoryLot();
+            Product product = lot.getProduct();
+
+            StorageLocation location = balance.getStorageLocation();
+            Warehouse warehouse = location.getWarehouse();
+
+            return new LocationInventoryItem(
+                    balance.getId(),
+                    lot.getId(),
+                    product.getId(),
+                    product.getSku(),
+                    product.getName(),
+                    lot.getLotNumber(),
+                    lot.getExpirationDate(),
+                    product.getStorageType(),
+                    warehouse.getId(),
+                    warehouse.getName(),
+                    location.getId(),
+                    location.getCode(),
+                    balance.getAvailableQuantity(),
+                    balance.getAllocatedQuantity(),
+                    balance.getQuarantinedQuantity(),
+                    (long) balance.getAvailableQuantity()
+                            + balance.getAllocatedQuantity()
+                            + balance.getQuarantinedQuantity()
             );
         }
     }

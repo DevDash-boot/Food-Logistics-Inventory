@@ -63,6 +63,7 @@
 | `GET /api/customers` | `name`, `code`, `id` |
 | `GET /api/audit-logs` | `createdAt`, `id`, `action`, `targetType` |
 | `GET /api/warehouses/{id}/locations` | `code`(기본값), `id`, `storageType`, `capacity` |
+| `GET /api/storage-locations` | `code`(기본값), `id`, `storageType`, `capacity`, `usedCapacity`. 정렬에 `id`가 없으면 마지막에 `id,asc`를 추가한다. |
 | `GET /api/returns` | `id`, `status` |
 | `GET /api/payments` | `id`(기본값, 내림차순), `paidAt`, `amount`, `status` |
 
@@ -244,6 +245,8 @@
 | POST·PATCH·DELETE | `/api/notices/**` (공지 작성·수정·삭제) | `ORG_ADMIN` | 적용 |
 | POST·PATCH·DELETE | `/api/handovers/**` (인수인계·댓글) | 로그인 사용자. 글 수정·삭제와 댓글 삭제는 작성자 또는 `ORG_ADMIN` | 적용 |
 | POST | `/api/products`, `/api/suppliers`, `/api/warehouses`, `/api/warehouses/{id}/locations`, `/api/product-categories` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/inventory/movements` | `INBOUND_STAFF`, `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/inventory/movements/{id}/start`, `/api/inventory/movements/{id}/complete`, `/api/inventory/movements/{id}/cancel` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | DELETE | `/api/products/{id}`, `/api/suppliers/{id}`, `/api/warehouses/{id}`, `/api/storage-locations/{locationId}`, `/api/product-categories/{id}` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 
@@ -687,6 +690,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | GET | `/api/inventory/lots/{lotNumber}` | LOT 상세 재고 조회 |
 | GET | `/api/inventory/movements` | 재고 이동 이력 조회 |
 | POST | `/api/inventory/movements` | 위치 이동 요청 |
+| POST | `/api/inventory/movements/{id}/start` | 이동 시작 |
 | POST | `/api/inventory/movements/{id}/complete` | 위치 이동 완료 |
 | POST | `/api/inventory/movements/{id}/cancel` | 위치 이동 취소 |
 | POST | `/api/stocktakes` | 창고별 실사 생성 |
@@ -759,6 +763,76 @@ LOT 상세의 `data` 예시
 ```
 
 세 `Delta` 필드는 해당 거래의 상태별 증감량이다. 위 예시는 적치 상세 101번으로 가용 수량이 30개 증가한 거래다. 적치 완료 요청마다 내부 재고 서비스가 `referenceType=PUTAWAY_LINE`, `referenceId=lineId`로 거래를 기록한다. 별도 등록 API는 없다.
+
+#### 보관 위치별 재고와 이동 이력 (#29)
+
+로그인한 사용자는 자기 조직의 데이터만 조회한다. 아래 검색 조건은 선택 사항이며 응답 목록은 `data.content[]`에 담는다. 날짜는 `yyyy-MM-dd`로 입력한다. 시작일과 종료일을 모두 포함하며 시작일이 더 늦으면 `400 INVALID_REQUEST`다.
+
+| 요청 예시 | 검색 조건 및 응답 |
+|---|---|
+| `GET /api/storage-locations?warehouseId=1&storageType=CHILLED&status=ACTIVE` | 창고·보관 유형·위치 상태로 검색한다. 공통 `page`, `size`, `sort`를 지원한다. 삭제된 창고·위치는 제외하고 `status=DELETED`는 400이다. |
+| `GET /api/inventory/locations/5?productId=3&lotNumber=LOT-001&expirationFrom=2026-12-24&expirationTo=2027-01-31&storageType=CHILLED` | 위치 내 LOT를 상품 ID·LOT 번호·유통기한·상품 보관 유형으로 검색한다. 유통기한과 재고 ID 오름차순이다. |
+| `GET /api/inventory/movements?requestedFrom=2026-12-24&requestedTo=2026-12-24&productId=3&lotNumber=LOT-001&status=COMPLETED&userId=2` | 요청일·상품 ID·LOT 번호·상태·처리자로 검색한다. 요청·시작·완료·취소 중 한 단계라도 해당 사용자가 처리한 건을 반환한다. 요청 시각과 이동 ID 내림차순이다. |
+
+- 위치 검색은 `id`, `warehouseId`, `warehouseCode`, `warehouseName`, `code`, `storageType`, `capacity`, `usedCapacity`, `remainingCapacity`, `status`를 반환한다. 잔여 용량은 최대 용량에서 사용량을 뺀 값이다.
+- 위치별 LOT와 이동 이력은 `page` 기본값 0, 페이지당 20건이다. 음수 페이지는 400이다. LOT 번호는 앞뒤 공백을 제거하고 빈 값이면 필터를 적용하지 않는다.
+- 위치별 LOT는 `inventoryBalanceId`, `inventoryLotId`, 상품 ID·SKU·상품명, LOT 번호·유통기한·보관 유형, 창고 ID·이름, 위치 ID·코드, 가용·할당·격리 수량과 합계를 제공한다. 세 수량이 모두 0인 행은 제외한다. 만료·격리 재고도 조회할 수 있다. 재고가 없는 위치는 200과 빈 목록, 존재하지 않거나 삭제된 위치·창고 또는 다른 조직의 위치는 404다.
+- 이동 이력은 이동 ID, LOT·상품, 창고, 출발·도착 위치 ID와 코드, 이동 수량·사유·상태·취소 사유, 단계별 처리자 ID·이름과 시각을 제공한다. 아직 처리하지 않은 단계의 값은 null이다.
+
+**이동 요청** `POST /api/inventory/movements`
+
+```json
+{
+  "inventoryLotId": 15,
+  "fromLocationId": 5,
+  "toLocationId": 8,
+  "quantity": 30,
+  "reason": "보관 위치 재배치"
+}
+```
+
+요청 필드는 모두 필수다. ID와 수량은 양수이며 사유는 공백만 입력할 수 없고 최대 255자다. 같은 조직의 활성 창고 안에서 서로 다른 활성 위치를 지정한다. 두 위치의 보관 유형이 상품과 일치해야 한다. 서울 기준 오늘보다 유통기한이 이른 LOT는 이동할 수 없다.
+
+**등록 성공** `201 Created` 응답의 `data` 예시
+
+```json
+{
+  "id": 17, "inventoryLotId": 15, "fromLocationId": 5, "toLocationId": 8,
+  "quantity": 30, "reason": "보관 위치 재배치", "status": "REQUESTED",
+  "requestedById": 2, "requestedAt": "2026-12-24T10:00:00"
+}
+```
+
+**상태 변경** 아래 POST는 요청 본문 없이 호출한다. 정상 처리하면 200과 변경 결과를 반환한다.
+
+| 경로 | 허용 상태 | 처리 결과 |
+|---|---|---|
+| `/api/inventory/movements/{id}/start` | `REQUESTED` | 이동 조건을 다시 확인하고 `IN_PROGRESS`로 변경한다. |
+| `/api/inventory/movements/{id}/complete` | `IN_PROGRESS` | 위치와 재고를 잠그고 재검증한다. 이동 성공 시 `COMPLETED`로 변경한다. |
+| `/api/inventory/movements/{id}/cancel` | `REQUESTED`, `IN_PROGRESS` | 수량 변경 없이 `CANCELLED`와 `MANUAL_CANCEL`을 기록한다. |
+
+**완료 성공** `200 OK` 응답의 `data` 예시
+
+```json
+{
+  "id": 17, "inventoryLotId": 15, "fromLocationId": 5, "toLocationId": 8,
+  "quantity": 30, "status": "COMPLETED", "cancelReason": null,
+  "startedById": 2, "completedById": 2, "cancelledById": null,
+  "startedAt": "2026-12-24T10:05:00", "completedAt": "2026-12-24T10:15:00",
+  "cancelledAt": null
+}
+```
+
+- 요청과 시작 시 가용 재고와 잔여 공간을 확인하지만 예약하지 않는다. 완료 시 가용 수량과 위치 사용량을 출발지에서 빼고 도착지에 더한다. 할당·격리 수량은 그대로 유지한다.
+- 동일한 이동 ID로 `MOVE_OUT`과 `MOVE_IN`을 한 건씩 기록한다. 수량·사용량·거래 이력·완료 상태를 한 트랜잭션에서 반영한다. 요청·시작·완료·취소는 감사 로그에 기록한다.
+- 완료 직전의 부족으로 자동 취소되면 재고와 사용량은 바뀌지 않는다. 취소 상태와 사유를 저장한 뒤 409를 반환한다. 클라이언트는 이동 이력을 다시 조회해 최종 상태를 확인한다.
+
+| 완료 요청 실패 조건 | HTTP 및 오류 코드 | 이동 결과 |
+|---|---|---|
+| 출발지 가용 재고 부족 | `409 INSUFFICIENT_STOCK` | `CANCELLED`, 사유 `INSUFFICIENT_STOCK` |
+| 도착지 잔여 용량 부족 | `409 INVALID_STATE` | `CANCELLED`, 사유 `INSUFFICIENT_CAPACITY` |
+| 시작 전 또는 이미 완료·취소된 작업 | `409 INVALID_STATE` | 기존 상태 유지 |
+| 존재하지 않거나 타 조직의 이동 작업 | `404 NOT_FOUND` | 변경 없음 |
 
 #### 재고 실사·조정 (#7)
 

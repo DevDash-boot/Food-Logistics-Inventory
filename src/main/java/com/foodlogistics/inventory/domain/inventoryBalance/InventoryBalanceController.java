@@ -4,13 +4,17 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
 
 @RestController
 @RequiredArgsConstructor
@@ -48,6 +52,34 @@ public class InventoryBalanceController {
         return ApiResponse.ok(
                 inventoryBalanceService.getExpiringInventory(
                         jwtPrincipal.organizationId(), page)
+        );
+    }
+
+    // 보관 위치별 LOT 재고 조회
+    @GetMapping("/api/inventory/locations/{locationId}")
+    public ResponseEntity<ApiResponse<PageResponse<InventoryBalanceResponse.LocationInventoryItem>>> getInventoryByLocation(
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
+            @PathVariable("locationId") Long locationId,
+            @RequestParam(name = "productId", required = false) Long productId,
+            @RequestParam(name = "lotNumber", required = false) String lotNumber,
+            @RequestParam(name = "expirationFrom", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expirationFrom,
+            @RequestParam(name = "expirationTo", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expirationTo,
+            @RequestParam(name = "storageType", required = false) StorageType storageType,
+            @RequestParam(name = "page", defaultValue = "0") int page
+    ) {
+        return ApiResponse.ok(
+                inventoryBalanceService.getInventoryByLocation(
+                        jwtPrincipal.organizationId(),
+                        locationId,
+                        productId,
+                        lotNumber,
+                        expirationFrom,
+                        expirationTo,
+                        storageType,
+                        page
+                )
         );
     }
 }

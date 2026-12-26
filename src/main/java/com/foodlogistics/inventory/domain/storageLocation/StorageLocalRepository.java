@@ -45,4 +45,33 @@ public interface StorageLocalRepository extends JpaRepository<StorageLocation, L
             @Param("quantityDelta") int quantityDelta,
             @Param("status") InventoryStatus status
     );
+
+    // 이동 요청 및 시작 시 조직에 속한 보관 위치 조회
+    @EntityGraph(attributePaths = {"warehouse"})
+    Optional<StorageLocation> findByIdAndWarehouseOrganizationId(
+            Long id,
+            Long organizationId
+    );
+
+    // 조직별 보관 위치 목록 조회 및 조건별 검색
+    @EntityGraph(attributePaths = {"warehouse"})
+    @Query("""
+        SELECT s
+        FROM StorageLocation s
+        JOIN s.warehouse w
+        WHERE w.organization.id = :organizationId
+          AND w.status <> :deletedStatus
+          AND s.status <> :deletedStatus
+          AND (:warehouseId IS NULL OR w.id = :warehouseId)
+          AND (:storageType IS NULL OR s.storageType = :storageType)
+          AND (:status IS NULL OR s.status = :status)
+        """)
+    Page<StorageLocation> searchStorageLocations(
+            @Param("organizationId") Long organizationId,
+            @Param("warehouseId") Long warehouseId,
+            @Param("storageType") StorageType storageType,
+            @Param("status") InventoryStatus status,
+            @Param("deletedStatus") InventoryStatus deletedStatus,
+            Pageable pageable
+    );
 }
