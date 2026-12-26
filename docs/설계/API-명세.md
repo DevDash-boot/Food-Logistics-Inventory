@@ -217,7 +217,7 @@
 | POST | `/api/users` | `ORG_ADMIN` | 적용 |
 | GET | `/api/users` | `ORG_ADMIN` | 적용 |
 | PATCH | `/api/users/{id}/status`, `/api/users/{id}/roles` | `ORG_ADMIN` | 적용 |
-| POST | `/api/stocktakes`, `/api/stocktakes/{id}/complete` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/stocktakes`, `/api/stocktakes/{id}/complete`, `/api/stocktakes/{id}/cancel` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/inventory/adjustments` | `ORG_ADMIN` | 적용 |
 | POST | `/api/outbound-orders/**` (등록·취소·복사·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/outbound-orders/**` (수량 수정, 우선순위 변경, 요청일·출고처 변경) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
@@ -418,6 +418,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 - 보관 위치는 등록·조회·수정 응답에 `active`를 제공하고, PATCH에서 `{"active":false}` 또는 `{"active":true}`로 사용 여부를 바꾼다. 신규 보관 위치의 `active`는 `true`다.
 - 상품·거래처·창고·보관 위치의 DELETE는 요청 본문 없이 호출한다. 성공하면 저장된 행의 상태를 `DELETED`로 바꾸고 `204 No Content`를 반환한다. 보관 위치 삭제의 `warehouseId` 쿼리 파라미터는 필수다.
 - 일반 목록은 `DELETED`를 제외하고 `INACTIVE`는 포함한다. 삭제된 대상의 재삭제·수정, 삭제된 상품의 상세 조회, 삭제된 창고의 보관 위치 목록·등록은 `404`다.
+- 상품 삭제 시 해당 상품의 모든 LOT·보관 위치를, 보관 위치 삭제 시 해당 위치의 모든 LOT를 검사한다. 가용·할당·격리 수량 중 하나라도 양수이면 `409 CONFLICT`를 반환하고 상태를 유지한다. 재고 행이 없거나 모든 수량이 0이면 삭제할 수 있다. (#161)
 - 삭제되지 않은 보관 위치가 하나라도 있으면 창고 삭제는 `409`다. 논리 삭제한 행도 SKU·코드의 기존 중복 검사에 포함된다.
 
 #### 상품 카테고리 (#4)
@@ -696,6 +697,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | GET | `/api/stocktakes` | 조직별 실사 목록 조회 |
 | GET | `/api/stocktakes/{id}` | 실사 상세 및 LOT·위치별 조사 결과 조회 |
 | POST | `/api/stocktakes/{id}/complete` | 실사 완료 및 차이 계산 |
+| POST | `/api/stocktakes/{id}/cancel` | 조정 승인 전 실사 취소 |
 | POST | `/api/inventory/adjustments` | 실사 상세별 재고 조정 승인 및 반영 |
 | GET | `/api/inventory/transactions` | 재고 거래 이력 조회 |
 
@@ -893,6 +895,22 @@ LOT 상세의 `data` 예시
 }
 ```
 
+**실사 취소** `POST /api/stocktakes/9/cancel` (#161)
+
+- 요청 본문 없이 호출한다. 로그인 조직의 `INVENTORY_STAFF`와 `ORG_ADMIN`만 취소할 수 있다.
+- `IN_PROGRESS` 또는 `COMPLETED` 상태에서 조정 승인 이력이 한 건도 없어야 한다. 실사 등록 후 재고 버전이 바뀌어도 취소할 수 있다.
+- 취소하면 `CANCELLED`로 변경하고 감사 로그를 남긴다. 실측값과 기존 완료 시각은 유지한다. 재고 수량·위치 사용량은 바뀌지 않으며 재고 거래 이력도 생성하지 않는다.
+- 부분 승인 후 취소, `ADJUSTED` 상태의 취소, 중복 취소는 `409 INVALID_STATE`다. 취소한 실사는 완료하거나 조정 승인할 수 없다.
+
+진행 중 취소한 응답(`200`)의 `data` 예시
+
+```json
+{
+  "id": 9, "warehouseId": 3, "warehouseName": "서울 물류센터",
+  "status": "CANCELLED", "startedAt": "2026-12-22T10:00:00", "completedAt": null
+}
+```
+
 **재고 조정 승인** `POST /api/inventory/adjustments` 요청 예시
 
 ```json
@@ -922,8 +940,8 @@ LOT 상세의 `data` 예시
 | 상태 코드 | 주요 실패 조건 |
 |---|---|
 | 400 | 요청값 검증 실패, 음수 페이지, 조정량이 0이거나 남은 차이와 반대 방향 |
-| 404 | 대상이 없거나 다른 조직 소속, 요청한 실사에 속하지 않는 조정 대상 |
-| 409 | 실사 중복 완료, 완료 전 조정, 재고 버전 불일치, 중복 승인 요청, 남은 차이 초과, 가용 수량·위치 용량 부족, 조정 시 창고·위치가 비활성 또는 삭제 상태 |
+| 404 | 대상이 없거나 다른 조직 소속, 요청한 실사에 속하지 않는 조정 대상, 수량 증가 조정 시 삭제된 상품 |
+| 409 | 실사 중복 완료, 승인 이후 취소, 중복 취소, 취소한 실사의 완료·조정, 완료 전 조정, 재고 버전 불일치, 중복 승인 요청, 남은 차이 초과, 가용 수량·위치 용량 부족, 조정 시 창고·위치가 비활성 또는 삭제 상태 |
 
 ### 출고·FEFO·피킹
 

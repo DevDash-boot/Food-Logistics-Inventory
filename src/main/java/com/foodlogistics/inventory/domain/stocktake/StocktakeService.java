@@ -1,10 +1,12 @@
 package com.foodlogistics.inventory.domain.stocktake;
 
+import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.inventory.domain.InventoryStatus;
+import com.foodlogistics.inventory.domain.inventoryAdjustment.InventoryAdjustmentRepository;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
 import com.foodlogistics.inventory.domain.stocktake.dto.StocktakeRequest;
@@ -14,6 +16,7 @@ import com.foodlogistics.inventory.domain.warehouse.WarehouseRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -33,6 +36,8 @@ public class StocktakeService {
     private final WarehouseRepository warehouseRepository;
     private final InventoryBalanceRepository inventoryBalanceRepository;
     private final EntityManager entityManager;
+    private final InventoryAdjustmentRepository inventoryAdjustmentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public Stocktake addStocktake(
@@ -210,5 +215,59 @@ public class StocktakeService {
         return StocktakeResponse.Detail.from(stocktake, stocktakeLines);
     }
 
+    // 실사 작업 취소
+    @Transactional
+    public StocktakeResponse.ListItem cancelStocktake(
+            Long organizationId,
+            Long userId,
+            Long stocktakeId
+    ) {
+        // 1. 실사 잠금 조회 및 조직 검증
+        Stocktake lockedStocktake = stocktakeRepository
+                .findForUpdateByIdAndOrganizationId(
+                        stocktakeId,
+                        organizationId
+                )
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 2. 선로딩된 실사 객체 분리
+        entityManager.detach(lockedStocktake);
+
+        // 3. 최신 실사 상태 잠금 재조회
+        Stocktake stocktake = stocktakeRepository
+                .findForUpdateByIdAndOrganizationId(
+                        stocktakeId,
+                        organizationId
+                )
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 4. 기존 재고 조정 이력 검증
+        if (inventoryAdjustmentRepository
+                .findFirstByStocktakeLineStocktakeId(stocktakeId)
+                .isPresent()) {
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "이미 재고 조정이 진행된 실사는 취소할 수 없습니다."
+            );
+        }
+
+        // 5. 실사 취소 및 상태 검증
+        stocktake.cancel();
+
+        // 6. 실사 취소 감사 로그 기록
+        eventPublisher.publishEvent(
+                new AuditLogEvent(
+                        organizationId,
+                        userId,
+                        "STOCKTAKE_CANCELLED",
+                        "STOCKTAKE",
+                        stocktake.getId(),
+                        "실사 작업 취소 / 실사 ID: " + stocktake.getId()
+                )
+        );
+
+        // 7. 취소 결과 반환
+        return StocktakeResponse.ListItem.from(stocktake);
+    }
 
 }

@@ -172,6 +172,37 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
             @Param("warehouseId") Long warehouseId
     );
 
+    // 상품에 남아 있는 실물 재고 잠금 조회
+    @Query(value = """
+        SELECT b.id
+        FROM inventory_balance_tb b
+        JOIN inventory_lot_tb l
+          ON b.inventory_lot_id = l.id
+        WHERE l.product_id = :productId
+          AND (b.available_quantity > 0
+               OR b.allocated_quantity > 0
+               OR b.quarantined_quantity > 0)
+        LIMIT 1
+        FOR UPDATE
+        """, nativeQuery = true)
+    Optional<Long> findStockIdByProductIdForUpdate(
+            @Param("productId") Long productId
+    );
+
+    // 보관 위치에 남아 있는 실물 재고 잠금 조회
+    @Query(value = """
+        SELECT b.id
+        FROM inventory_balance_tb b
+        WHERE b.storage_location_id = :locationId
+          AND (b.available_quantity > 0
+               OR b.allocated_quantity > 0
+               OR b.quarantined_quantity > 0)
+        LIMIT 1
+        FOR UPDATE
+        """, nativeQuery = true)
+    Optional<Long> findStockIdByLocationIdForUpdate(
+            @Param("locationId") Long locationId);
+
     // 이동 대상 LOT의 출발·도착 위치 재고 ID를 오름차순으로 조회
     @Query("""
         SELECT b.id
@@ -185,8 +216,7 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
     List<Long> findBalanceIdsForMovement(
             @Param("inventoryLotId") Long inventoryLotId,
             @Param("locationIds") List<Long> locationIds,
-            @Param("organizationId") Long organizationId
-    );
+            @Param("organizationId") Long organizationId);
 
     // 보관 위치별 LOT 재고 조회
     @EntityGraph(attributePaths = {

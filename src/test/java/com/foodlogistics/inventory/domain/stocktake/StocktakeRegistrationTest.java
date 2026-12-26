@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain.stocktake;
 
+import com.foodlogistics.inventory.Issue161MysqlRace;
+
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.user.RoleCode;
 import com.foodlogistics.account.user.RoleRepository;
@@ -861,6 +863,97 @@ class StocktakeRegistrationTest {
 
     private static final String ADJUST = "/api/inventory/adjustments";
 
+    @ParameterizedTest(name = "{0}, repetition={1}")
+    @org.junit.jupiter.params.provider.CsvSource({
+            "E,1", "E,2", "E,3", "F,1", "F,2", "F,3",
+            "G,1", "G,2", "G,3", "H,1", "H,2", "H,3"
+    })
+    @EnabledIfEnvironmentVariable(named = "ISSUE161_MYSQL", matches = "true")
+    void issue161CancelVersusApproval(String scenario, int repetition) throws Exception {
+        assertThat(jdbc.queryForObject("select database()", String.class)).isEqualTo("wms_issue7_test");
+        boolean partial = scenario.equals("H");
+        boolean cancelFirst = scenario.equals("E") || scenario.equals("G");
+        var w = work(partial ? 2 : 1, 70, 20, 10, 300, partial ? 200 : 100);
+        complete(w, partial ? new Integer[]{90, 100} : new Integer[]{90});
+        String cancel = PATH + "/" + w.id + "/cancel";
+        int delta = partial ? -5 : -10;
+        UUID requestId = UUID.randomUUID();
+        String body = json.writeValueAsString(approval(w, w.line(), delta, requestId));
+        var before = snapshot();
+        long priorAdjustments = jdbc.queryForObject("select count(*) from inventory_adjustment_tb", Long.class);
+        long priorAudit = issue161AuditCount();
+        assertThat(jdbc.queryForObject("select status from stocktake_tb where id=?", String.class, w.id))
+                .isEqualTo("COMPLETED");
+
+        CheckedRequest cancellation = () -> postJson(authorization, cancel, "");
+        CheckedRequest approvalRequest = () -> postJson(authorization, ADJUST, body);
+        var race = Issue161MysqlRace.run(jdbc, cancelFirst ? cancellation::go : approvalRequest::go,
+                cancelFirst && !scenario.equals("G") ? approvalRequest::go : cancellation::go);
+        var after = tx.execute(s -> snapshot());
+        String state = jdbc.queryForObject("select status from stocktake_tb where id=?", String.class, w.id);
+        var adjustments = jdbc.queryForList("""
+                select a.id, a.stocktake_line_id, a.quantity_delta, a.request_id
+                from inventory_adjustment_tb a join stocktake_line_tb l on l.id=a.stocktake_line_id
+                where l.stocktake_id=?
+                """, w.id);
+        long cancellations = jdbc.queryForObject("""
+                select count(*) from audit_log_tb where action='STOCKTAKE_CANCELLED'
+                  and target_type='STOCKTAKE' and target_id=? and organization_id=? and user_id=?
+                """, Long.class, w.id, fixture.org, adminId());
+        System.out.printf("ISSUE161_CASE %s run=%d status=%s adjustments=%d cancelAudit=%d http=%d/%d%n",
+                scenario, repetition, state, adjustments.size(), cancellations,
+                race.leader().status, race.follower().status);
+        assertThat(race.lock()).isEqualTo("stocktake_tb:" + w.id);
+        assertThat(race.leader().status).isEqualTo(cancelFirst ? 200 : 201);
+        assertThat(race.follower().status).isEqualTo(409);
+        assertThat(race.follower().body.path("code").asString()).isEqualTo("INVALID_STATE");
+        assertThat(issue161AuditCount()).isEqualTo(priorAudit + 1);
+        assertThat(cancellations).isEqualTo(cancelFirst ? 1 : 0);
+        assertThat(jdbc.queryForObject("select count(*) from inventory_adjustment_tb", Long.class))
+                .isEqualTo(priorAdjustments + (cancelFirst ? 0 : 1));
+        if (cancelFirst) {
+            assertThat(state).isEqualTo("CANCELLED");
+            assertThat(adjustments).isEmpty();
+            assertThat(after).isEqualTo(before);
+        } else {
+            assertThat(state).isEqualTo(partial ? "COMPLETED" : "ADJUSTED");
+            assertThat(race.leader().body.path("data").path("remainingQuantity").asInt())
+                    .isEqualTo(partial ? -5 : 0);
+            long adjustmentId = race.leader().id();
+            assertThat(adjustments).containsExactly(Map.of("id", adjustmentId, "stocktake_line_id", w.line(),
+                    "quantity_delta", delta, "request_id", requestId.toString()));
+            assertThat(after.history).hasSize(before.history.size() + 1).containsAll(before.history);
+            assertThat(after.history.getLast()).containsAllEntriesOf(Map.of(
+                    "type", "ADJUSTMENT", "inventory_balance_id", w.balance(), "reference_id", adjustmentId,
+                    "reference_type", "INVENTORY_ADJUSTMENT", "available_delta", delta,
+                    "allocated_delta", 0, "quarantined_delta", 0));
+            assertThat(jdbc.queryForObject("""
+                    select count(*) from audit_log_tb where action='INVENTORY_ADJUSTMENT'
+                      and target_type='INVENTORY_ADJUSTMENT' and target_id=? and organization_id=? and user_id=?
+                    """, Long.class, adjustmentId, fixture.org, adminId())).isOne();
+            var expectedBalances = before.balances.stream().map(row -> {
+                var expected = new LinkedHashMap<>(row);
+                if (row.get("id").equals(w.balance())) {
+                    expected.put("available_quantity", 70 + delta);
+                    expected.put("version", 8L);
+                }
+                return expected;
+            }).toList();
+            assertThat(after.balances).isEqualTo(expectedBalances);
+            assertThat(after.locations).isEqualTo(before.locations.stream().map(row ->
+                    row.get("id").equals(w.location)
+                            ? Map.of("id", w.location, "used_capacity", (partial ? 200 : 100) + delta)
+                            : row).toList());
+        }
+    }
+
+    private long issue161AuditCount() {
+        return jdbc.queryForObject("""
+                select count(*) from audit_log_tb where organization_id=?
+                  and action in ('STOCKTAKE_CANCELLED','INVENTORY_ADJUSTMENT')
+                """, Long.class, fixture.org);
+    }
+
     private record Work(long id, List<Long> lines, List<Long> balances, long location) {
         long line() { return lines.getFirst(); }
         long balance() { return balances.getFirst(); }
@@ -888,6 +981,71 @@ class StocktakeRegistrationTest {
         return new Work(result.id(), lines.findAllByStocktakeIdAndOrganizationId(result.id(), fixture.org)
                 .stream().map(StocktakeLine::getId).toList(), balances, location);
     }
+
+    @Test
+    void cancelsStaleStocktakeWithoutChangingInventory() throws Exception {
+        var w = work(1, 10, 0, 0, 100, 10);
+        String path = PATH + "/" + w.id + "/cancel";
+        jdbc.update("update inventory_balance_tb set version=version+1 where id=?", w.balance());
+        rejectUnchanged(authorization, completePath(w), countBody(w, 9), 409);
+        rejectUnchanged(null, path, "", 401);
+        for (var role : List.of(RoleCode.INBOUND_STAFF, RoleCode.OUTBOUND_STAFF, RoleCode.QUALITY_STAFF)) {
+            rejectUnchanged(login(role), path, "", 403);
+        }
+        rejectUnchanged(authorization, PATH + "/9223372036854775807/cancel", "", 404);
+        var token = login(RoleCode.INVENTORY_STAFF);
+        var before = snapshot();
+        long audits = rowCount("audit_log_tb");
+        var response = postJson(token, path, "");
+        assertThat(response.status).isEqualTo(200);
+        assertThat(response.body.path("data").path("status").asString()).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("select status from stocktake_tb where id=?", String.class, w.id))
+                .isEqualTo("CANCELLED");
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(rowCount("audit_log_tb")).isEqualTo(audits + 1);
+        rejectUnchanged(authorization, path, "", 409);
+        rejectUnchanged(authorization, completePath(w), countBody(w, 9), 409);
+        assertThat(registerWork(w.balances, w.location).id).isNotEqualTo(w.id);
+    }
+
+    @Test
+    void cancelsCompletedWorkOnlyBeforeFirstApproval() throws Exception {
+        var w = work(1, 10, 0, 0, 100, 10);
+        complete(w, 8);
+        var before = snapshot();
+        assertThat(postJson(authorization, PATH + "/" + w.id + "/cancel", "").status).isEqualTo(200);
+        assertThat(snapshot()).isEqualTo(before);
+        rejectUnchanged(authorization, ADJUST, json.writeValueAsString(
+                approval(w, w.line(), -1, UUID.randomUUID())), 409);
+
+        var next = registerWork(w.balances, w.location);
+        complete(next, 8);
+        for (int i = 0; i < 2; i++) {
+            var body = json.writeValueAsString(approval(next, next.line(), -1, UUID.randomUUID()));
+            assertThat(postJson(authorization, ADJUST, body).status).isEqualTo(201);
+            rejectUnchanged(authorization, PATH + "/" + next.id + "/cancel", "", 409);
+        }
+    }
+
+    @Test
+    void deletionRequiresAllThreeStockQuantitiesToBeZero() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            var w = work(1, i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0, 100, i == 3 ? 0 : 1);
+            Long product = jdbc.queryForObject("""
+                    select l.product_id from inventory_balance_tb b
+                    join inventory_lot_tb l on l.id=b.inventory_lot_id where b.id=?
+                    """, Long.class, w.balance());
+            var before = snapshot();
+            for (var path : List.of("/api/products/" + product,
+                    "/api/storage-locations/" + w.location + "?warehouseId=" + fixture.warehouse)) {
+                var result = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path)
+                        .header(HttpHeaders.AUTHORIZATION, authorization)).andReturn().getResponse();
+                assertThat(result.getStatus()).as("%s case %s", path, i).isEqualTo(i == 3 ? 204 : 409);
+            }
+            assertThat(snapshot()).isEqualTo(before);
+        }
+    }
+
 
     private String completePath(Work w) { return PATH + "/" + w.id + "/complete"; }
 
@@ -2109,6 +2267,7 @@ class StocktakeRegistrationTest {
 
         @Override
         public String inspect(String sql) {
+            Issue161MysqlRace.inspect(sql);
             var hook = beforeExecute.get();
             if (hook != null) hook.accept(sql.toLowerCase(Locale.ROOT).strip());
             var collected = statements.get();

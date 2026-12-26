@@ -41,4 +41,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Optional<Product> findForUpdateByIdAndOrganizationId(Long id, Long organizationId);
 
     boolean existsByCategoryId(Long categoryId);
+
+    // 적치 시 삭제되지 않은 상품 잠금 조회
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Product> findForUpdateByIdAndOrganizationIdAndStatusNot(
+            Long id,
+            Long organizationId,
+            InventoryStatus status
+    );
 }

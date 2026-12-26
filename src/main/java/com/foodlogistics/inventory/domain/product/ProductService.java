@@ -10,6 +10,7 @@ import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.inventory.domain.category.ProductCategory;
 import com.foodlogistics.inventory.domain.category.ProductCategoryGroup;
 import com.foodlogistics.inventory.domain.category.ProductCategoryRepository;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
 import com.foodlogistics.inventory.domain.product.dto.ProductRequest;
 import com.foodlogistics.inventory.domain.product.dto.ProductResponse;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final OrganizationRepository organizationRepository;
     private final ProductCategoryRepository productCategoryRepository;
+    private final InventoryBalanceRepository inventoryBalanceRepository;
 
     private Organization findOrganizationById(Long organizationId) {
         return organizationRepository.findById(organizationId)
@@ -172,7 +174,25 @@ public class ProductService {
 
     @Transactional
     public void deleteProduct(Long id, Long organizationId) {
-        Product product = requireVisibleProduct(productRepository.findForUpdateByIdAndOrganizationId(id, organizationId));
+        // 1. 상품 잠금 조회 및 조직 검증
+        Product product = requireVisibleProduct(
+                productRepository.findForUpdateByIdAndOrganizationId(
+                        id,
+                        organizationId
+                )
+        );
+
+        // 2. 상품에 연결된 전체 LOT 잔여 재고 검증
+        if (inventoryBalanceRepository
+                .findStockIdByProductIdForUpdate(id)
+                .isPresent()) {
+            throw new ApiException(
+                    ErrorCode.CONFLICT,
+                    "재고가 남아 있는 상품은 삭제할 수 없습니다."
+            );
+        }
+
+        // 3. 상품 논리 삭제
         product.changeStatus(InventoryStatus.DELETED);
     }
 

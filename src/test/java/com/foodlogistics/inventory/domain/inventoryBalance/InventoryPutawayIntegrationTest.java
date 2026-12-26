@@ -5,12 +5,15 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
+import com.foodlogistics.inventory.Issue161MysqlRace;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransaction;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
 import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductService;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocationService;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.persistence.EntityManager;
@@ -50,6 +53,8 @@ import static org.mockito.Mockito.doAnswer;
         + "com.foodlogistics.inventory.domain.inventoryBalance.InventoryPutawayIntegrationTest$SqlTrace")
 class InventoryPutawayIntegrationTest {
     @Autowired InventoryChangeService service;
+    @Autowired ProductService issue161Products;
+    @Autowired StorageLocationService issue161Locations;
     @Autowired EntityManager em;
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate tx;
@@ -275,6 +280,64 @@ class InventoryPutawayIntegrationTest {
         assertThat(targetErrors).as("MySQL requested outcomes that failed across ten repetitions").isEmpty();
     }
 
+    @ParameterizedTest(name = "{0}, existing zero row={1}, repetition={2}")
+    @org.junit.jupiter.params.provider.CsvSource({
+            "A,false,1", "A,false,2", "A,false,3", "A,true,1", "A,true,2", "A,true,3",
+            "B,false,1", "B,false,2", "B,false,3", "B,true,1", "B,true,2", "B,true,3",
+            "C,false,1", "C,false,2", "C,false,3", "C,true,1", "C,true,2", "C,true,3",
+            "D,false,1", "D,false,2", "D,false,3", "D,true,1", "D,true,2", "D,true,3"
+    })
+    @EnabledIfEnvironmentVariable(named = "ISSUE161_MYSQL", matches = "true")
+    void issue161DeleteVersusPutaway(String scenario, boolean existing, int repetition) throws Exception {
+        assertThat(jdbc.queryForObject("select database()", String.class)).isEqualTo("wms_issue161_test");
+        var f = fixture(100);
+        long product = jdbc.queryForObject("select product_id from inventory_lot_tb where id=?", Long.class, f.lotA());
+        tx.executeWithoutResult(s -> {
+            em.find(Product.class, product).changeStatus(InventoryStatus.ACTIVE);
+            if (existing) {
+                save(InventoryBalance.builder()
+                        .inventoryLot(em.getReference(InventoryLot.class, f.lotA()))
+                        .storageLocation(em.getReference(StorageLocation.class, f.locationA())).build());
+            }
+        });
+        var before = read(f.locationA());
+        assertStock(before, 0, 0, 0);
+        assertThat(before.balances()).hasSize(existing ? 1 : 0);
+        boolean productDeletion = scenario.equals("A") || scenario.equals("B");
+        boolean deleteFirst = scenario.equals("A") || scenario.equals("C");
+        Runnable deletion = productDeletion
+                ? () -> issue161Products.deleteProduct(product, f.org())
+                : () -> issue161Locations.deleteStorageLocation(f.org(), f.warehouse(), f.locationA());
+        Runnable putaway = () -> put(f, f.lotA(), f.locationA(), 10, 161L);
+        var race = Issue161MysqlRace.run(jdbc,
+                () -> traced(deleteFirst ? deletion : putaway).code(),
+                () -> traced(deleteFirst ? putaway : deletion).code());
+        var after = read(f.locationA());
+        String productStatus = jdbc.queryForObject("select status from product where id=?", String.class, product);
+        String locationStatus = jdbc.queryForObject("select status from storage_location where id=?",
+                String.class, f.locationA());
+        System.out.printf("ISSUE161_CASE %s existing=%s run=%d product=%s location=%s stock=%s%n",
+                scenario, existing, repetition, productStatus, locationStatus, after);
+        assertThat(race.lock()).matches(productDeletion ? "product:.*" : "(storage_location|warehouse):.*");
+        assertThat(race.leader()).isEqualTo("SUCCESS");
+        assertThat(race.follower()).isEqualTo(deleteFirst ? "API_NOT_FOUND" : "API_CONFLICT");
+        assertThat(productStatus).isEqualTo(deleteFirst && productDeletion ? "DELETED" : "ACTIVE");
+        assertThat(locationStatus).isEqualTo(deleteFirst && !productDeletion ? "DELETED" : "ACTIVE");
+        if (deleteFirst) {
+            assertThat(after).isEqualTo(before);
+        } else {
+            assertStock(after, 10, 10, 1);
+            assertThat(after.balances()).hasSize(1);
+            var balance = after.balances().getFirst();
+            assertThat(balance.lot()).isEqualTo(f.lotA());
+            if (existing) {
+                assertThat(balance.id()).isEqualTo(before.balances().getFirst().id());
+                assertThat(balance.version()).isEqualTo(before.balances().getFirst().version() + 1);
+            }
+            assertHistory(after.history().getFirst(), balance, 10, 161L, f.actor());
+        }
+    }
+
     private RaceResult runOverlapping(Fixture f, int aUnits, int bUnits, long bLot) throws Exception {
         var winnerHasWritten = new CountDownLatch(1);
         var releaseWinner = new CountDownLatch(1);
@@ -377,6 +440,7 @@ class InventoryPutawayIntegrationTest {
 
         @Override
         public String inspect(String sql) {
+            Issue161MysqlRace.inspect(sql);
             if (lockingLocationRead.get() != null && sql.contains("storage_location") && sql.contains("for update")) {
                 lockingLocationRead.set(true);
             }

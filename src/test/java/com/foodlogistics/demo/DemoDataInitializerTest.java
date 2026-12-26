@@ -173,7 +173,8 @@ class DemoDataInitializerTest {
                 + "where cast(o.shipped_at as date) = ?", Integer.class, TODAY);
 
         assertThat(received).isBetween(300, 700);
-        assertThat(shipped).isBetween(150, 700);
+        int minShipped = TODAY.getDayOfWeek().getValue() >= 6 ? 100 : 150;
+        assertThat(shipped).isBetween(minShipped, 700);
     }
 
     private List<LocalDate> days(String sql) {

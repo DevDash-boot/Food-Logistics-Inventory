@@ -10,6 +10,7 @@ import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransaction;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
 import jakarta.persistence.EntityManager;
@@ -33,6 +34,7 @@ public class InventoryChangeService {
     private final UserRepository userRepository;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
+    private final ProductRepository productRepository;
 
     @Transactional
     public void putaway(
@@ -59,10 +61,19 @@ public class InventoryChangeService {
                 .findByIdAndProductOrganizationId(inventoryLotId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
-//        4. 보관 위치 조회 및 비관적 락
+        // 4. 보관 위치 조회 및 비관적 락
         StorageLocation location = storageLocalRepository
-                .findForUpdateByIdAndWarehouseOrganizationId(storageLocationId, organizationId)
+                .findForUpdateByIdAndWarehouseOrganizationId(
+                        storageLocationId,
+                        organizationId
+                )
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 4-1. 상품 삭제와 적치 간 동시 변경 방지
+        validateProductForUpdate(
+                lot.getProduct().getId(),
+                organizationId
+        );
 
 //        5. 삭제된 창고 및 위치 검증
         if (location.getStatus() == InventoryStatus.DELETED ||
@@ -124,17 +135,32 @@ public class InventoryChangeService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         InventoryLot lot = inventoryLotRepository.findByIdAndProductOrganizationId(inventoryLotId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
         if (lot.getExpirationDate().isBefore(LocalDate.now())) {
             throw new ApiException(ErrorCode.INVALID_STATE, "만료된 LOT는 재입고할 수 없습니다");
         }
+
         StorageLocation location = storageLocalRepository
-                .findForUpdateByIdAndWarehouseOrganizationId(storageLocationId, organizationId)
+                .findForUpdateByIdAndWarehouseOrganizationId(
+                        storageLocationId,
+                        organizationId
+                )
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 반품 재입고 시 상품 삭제 여부 검증
+        validateProductForUpdate(
+                lot.getProduct().getId(),
+                organizationId
+        );
+
+        // 창고 활성 상태 검증 (복구)
         if (location.getWarehouse().getStatus() != InventoryStatus.ACTIVE) {
             throw new ApiException(ErrorCode.INVALID_STATE);
         }
+
         location.validatePutaway(lot.getProduct().getStorageType());
         location.increaseUsedCapacity(quantity);
+
         InventoryBalance balance = findOrCreateBalanceForUpdate(lot, location);
         InventoryBalance savedBalance = inventoryBalanceRepository.save(balance);
         savedBalance.increaseAvailable(quantity);
@@ -173,15 +199,28 @@ public class InventoryChangeService {
                 .filter(u -> u.getOrganization() != null && organizationId
                         .equals(u.getOrganization().getId()))
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
         InventoryLot lot = inventoryLotRepository
                 .findByIdAndProductOrganizationId(inventoryLotId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
         StorageLocation location = storageLocalRepository
-                .findForUpdateByIdAndWarehouseOrganizationId(storageLocationId, organizationId)
+                .findForUpdateByIdAndWarehouseOrganizationId(
+                        storageLocationId,
+                        organizationId
+                )
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 반품 격리 입고 시 상품 삭제 여부 검증
+        validateProductForUpdate(
+                lot.getProduct().getId(),
+                organizationId
+        );
+
         if (location.getWarehouse().getStatus() != InventoryStatus.ACTIVE) {
             throw new ApiException(ErrorCode.INVALID_STATE);
         }
+
         location.validatePutaway(lot.getProduct().getStorageType());
         location.increaseUsedCapacity(quantity);
         InventoryBalance balance = findOrCreateBalanceForUpdate(lot, location);
@@ -342,5 +381,19 @@ public class InventoryChangeService {
                 inventoryBalanceId,
                 summary
         ));
+    }
+
+    // 재고 증가 전 상품 잠금 및 삭제 상태 검증
+    private void validateProductForUpdate(
+            Long productId,
+            Long organizationId
+    ) {
+        productRepository
+                .findForUpdateByIdAndOrganizationIdAndStatusNot(
+                        productId,
+                        organizationId,
+                        InventoryStatus.DELETED
+                )
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
 }
