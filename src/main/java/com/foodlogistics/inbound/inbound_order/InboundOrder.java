@@ -50,6 +50,8 @@ public class InboundOrder {
         this.status = InboundStatus.REQUESTED;
     }
 
+    /// ------------------------------------------ 편의 메서드 ------------------------------------------
+
     public void startInspection(){
         if (status != InboundStatus.REQUESTED) {
             String message = switch (status) {
@@ -62,17 +64,11 @@ public class InboundOrder {
         this.status = InboundStatus.INSPECTING;
     }
 
-    public void setPassed(){
-        finishInspection(InboundStatus.PASSED);
-    }
+    public void setPassed() {finishInspection(InboundStatus.PASSED);}
 
-    public void setPartialPassed(){
-        finishInspection(InboundStatus.PARTIAL_PASSED);
-    }
+    public void setPartialPassed() {finishInspection(InboundStatus.PARTIAL_PASSED);}
 
-    public void setFailed(){
-        finishInspection(InboundStatus.FAILED);
-    }
+    public void setFailed() {finishInspection(InboundStatus.FAILED);}
 
     private void finishInspection(InboundStatus result) {
         if (status != InboundStatus.INSPECTING) {
@@ -93,4 +89,23 @@ public class InboundOrder {
             case CANCELLED -> throw new ApiException(ErrorCode.INVALID_STATE, "취소된 입고 건은 확정할 수 없습니다.");
         }
     }
+
+    // 거래처 , 입고예정일 수정.
+    public void update(Supplier supplier , LocalDate expectedDate) {
+        validateForUpdate();
+        if(supplier != null) this.supplier = supplier;
+        if(expectedDate != null) this.expectedDate = expectedDate;
+    }
+
+    // 입고 요청 자체를 취소.
+    public void cancel() {
+        validateForUpdate();
+        this.status = InboundStatus.CANCELLED;
+    }
+
+    public void validateForUpdate() {
+        if (this.status != InboundStatus.REQUESTED) throw new ApiException(ErrorCode.INVALID_STATE ,
+                "검수가 이미 시작된 입고건은 수정 및 삭제 불가합니다");
+    }
+
 }

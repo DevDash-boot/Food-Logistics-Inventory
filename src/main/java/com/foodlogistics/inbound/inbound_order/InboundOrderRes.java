@@ -7,6 +7,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/*
+ from : 원하는 필드들만 골라서 원하는 DTO들만 응답할 때.
+ of : 여러 객체들을 조합해서 함께 보낼때 사용.
+ */
 public class InboundOrderRes {
 
     // 입고 등록시

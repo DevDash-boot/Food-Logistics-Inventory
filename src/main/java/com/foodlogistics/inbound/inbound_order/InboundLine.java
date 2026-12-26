@@ -38,5 +38,13 @@ public class InboundLine {
         this.expectedQuantity = expectedQuantity;
     }
 
+    /// ------------------------------------------ 편의 메서드 ------------------------------------------
+
     public void recordReceivedQuantity(int receivedQuantity) {this.receivedQuantity = receivedQuantity;}
+
+    public void updateProduct(Product product , Integer expectedQuantity) {
+        inboundOrder.validateForUpdate();
+        if(product != null) this.product = product;
+        if(expectedQuantity != null) this.expectedQuantity = expectedQuantity;
+    }
 }

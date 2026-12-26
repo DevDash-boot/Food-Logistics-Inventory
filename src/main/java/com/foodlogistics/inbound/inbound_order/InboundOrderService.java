@@ -24,11 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -61,7 +60,8 @@ public class InboundOrderService {
 
         List<Product> products = inboundRepository.findProductsByProductIds(productIds, orgId);
 
-        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND, "등록되어있지 않은 상품이 존재합니다");
+        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.NOT_FOUND ,
+                "등록되어있지 않은 상품이 존재합니다. 신규 상품 먼저 등록해주세요");
 
         for (Product product : products) {
             if (product.getStatus() == InventoryStatus.ACTIVE) continue;
@@ -72,6 +72,7 @@ public class InboundOrderService {
         }
 
         // 상품들을 map으로 변환. --> for문으로 id로 상품 하나씩 꺼낼필요없이 바로 쓰려고
+        // Function.identity --> 현재 stream하고 있는 주체 자체를 넣음. 여기선 products 자체인 Product.
         Map<Long , Product> productMap = products.stream()
                 .collect(Collectors.toMap(Product::getId , Function.identity()));
 
@@ -95,6 +96,108 @@ public class InboundOrderService {
 
         return InboundOrderRes.InboundRes.of(inboundOrder , inboundLines);
     }
+
+
+    /// 입고 요청 수정. (검수 전까지만 수정 허용)
+    @Transactional
+    public InboundOrderRes.InboundRes update(JwtPrincipal jwtPrincipal , Long orderId , InboundOrderReq.UpdateOrderReq req){
+        Long orgId = jwtPrincipal.organizationId();
+
+        // 기존 입고서 , 기존 상세목록들.
+        InboundOrder order = inboundRepository.findWithLockByIdAndOrganizationId(orderId , orgId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        List<InboundLine> inboundLines = inboundLineRepository.findWithLockByIdWithProducts(orderId);
+
+        List<InboundOrderReq.UpdateLineReq> updateLines = req.updateLines().isEmpty() ? List.of() : req.updateLines();
+        List<InboundOrderReq.LineReq> addLines = req.addLines().isEmpty() ? List.of() : req.addLines();
+        List<Long> deleteLineIds = req.deleteLineIds().isEmpty() ? List.of() : req.deleteLineIds();
+
+        if(req.supplierId() == null && req.expectedDate() == null && updateLines.isEmpty() &&
+            addLines.isEmpty() && deleteLineIds.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED);
+        }
+
+        Supplier supplier = null;
+        if(req.supplierId() != null) {
+            supplier = supplierRepository.findForUpdateByIdAndOrganizationId(req.supplierId() , orgId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.VALIDATION_FAILED));
+            if(supplier.getStatus() != InventoryStatus.ACTIVE) throw new ApiException(ErrorCode.INVALID_STATE);
+        }
+
+        List<Long> inboundLineIds = inboundLines.stream().map(InboundLine::getId).toList();
+        Map<Long , InboundLine> inboundLineMap = inboundLines.stream()
+                .collect(Collectors.toMap(InboundLine::getId , Function.identity()));
+
+        if(inboundLineIds.size() != inboundLines.size()) throw new ApiException(ErrorCode.VALIDATION_FAILED);
+
+        order.update(supplier , req.expectedDate());
+
+        Set<Long> updateIds = updateLines.stream().map(InboundOrderReq.UpdateLineReq::inboundLineId)
+                .collect(Collectors.toSet());
+        Set<Long> deleteIds = new HashSet<>(deleteLineIds);
+
+        if(updateIds.size() != updateLines.size()) throw new ApiException(ErrorCode.VALIDATION_FAILED);
+        if(deleteIds.size() != deleteLineIds.size()) throw new ApiException(ErrorCode.VALIDATION_FAILED);
+        if(!inboundLineMap.keySet().containsAll(updateIds)) throw new ApiException(ErrorCode.VALIDATION_FAILED);
+        if(Collections.disjoint(updateIds , deleteIds)) throw new ApiException(ErrorCode.VALIDATION_FAILED);
+        if(inboundLineIds.size() - (deleteLineIds.size() + addLines.size()) < 1) throw new ApiException(ErrorCode.VALIDATION_FAILED);
+
+        /// 상품추가 , 상품삭제 , 상품수정 , 상품수량수정 모두 일부 , 전체 가능. (삭제는 따로)
+        /// LineReq(상품Id , 예정수량)  UpdateLineReq(상세항목 , 상품Id , 예정수량)
+        // 바꾸려는 상품
+        List<Long> productIds =  Stream.concat(updateLines.stream().map(InboundOrderReq.UpdateLineReq::productId) ,
+                addLines.stream().map(InboundOrderReq.LineReq::productId))
+                .filter(Objects::nonNull).distinct().toList();
+
+        List<Product> products = productIds.isEmpty() ? null : inboundRepository.findProductsByProductIds(productIds , orgId);
+
+        Map<Long , Product> productMap = products.stream().collect(Collectors.toMap(Product::getId , Function.identity()));
+
+        if(productIds.size() != products.size()) throw new ApiException(ErrorCode.VALIDATION_FAILED);
+
+        for(Product p : products) {
+            if(p.getStatus() != InventoryStatus.ACTIVE) continue;
+            String msg = p.getStatus() == InventoryStatus.DELETED ?
+                    "삭제" : "비활성화";
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, msg.formatted(p.getSku()));
+        }
+
+        for(InboundOrderReq.UpdateLineReq line : updateLines) {
+            if(line.productId() == null && line.expectedQuantity() == null) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED);
+            }
+
+            InboundLine inboundLine = inboundLineMap.get(line.inboundLineId());
+            Product product = productMap.get(line.productId());
+
+            inboundLine.updateProduct(product , line.expectedQuantity());
+        }
+
+        List<InboundLine> deleteLines = inboundLines.stream()
+                .filter(l -> deleteIds.contains(l.getId())).toList();
+
+        inboundLineRepository.deleteAll(deleteLines);
+
+        List<InboundLine> newLines = addLines.stream()
+                .map(l -> InboundLine.builder()
+                        .inboundOrder(order)
+                        .product(productMap.get(l.productId()))
+                        .expectedQuantity(l.expectedQuantity())
+                        .build()).toList();
+
+        List<InboundLine> savedLines = inboundLineRepository.saveAll(newLines);
+
+        List<InboundLine> resultLines = new ArrayList<>(savedLines);
+
+        resultLines.removeAll(deleteLines);
+        resultLines.addAll(savedLines);
+
+        return InboundOrderRes.InboundRes.of(order , resultLines);
+    }
+
+
+    /// 입고 요청 취소. (검수 전까지만 수정 허용)
 
 
     /// 검수 + 확정/거절/부분 확정.
