@@ -10,6 +10,7 @@ import BoardFormPage from './pages/board/BoardFormPage.jsx'
 import BoardPage from './pages/board/BoardPage.jsx'
 import DashboardPage from './pages/dashboard/DashboardPage.jsx'
 import HubPage from './pages/hub/HubPage.jsx'
+import InboundPage from './pages/inbound/InboundPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
@@ -35,6 +36,8 @@ function App() {
           <Route path="forbidden" element={<ForbiddenPage />} />
           {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}
 
+          {/* 입고관리(A) */}
+          <Route path="inbound" element={<InboundPage />} />
 
           {/* 출고관리(C) */}
           <Route path="outbound">
