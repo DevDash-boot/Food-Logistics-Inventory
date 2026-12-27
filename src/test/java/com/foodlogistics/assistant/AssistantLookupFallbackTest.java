@@ -3,7 +3,9 @@ package com.foodlogistics.assistant;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRes;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 import org.junit.jupiter.params.provider.CsvSource;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.time.LocalDate;
 import com.foodlogistics.inventory.domain.inventoryBalance.dto.InventoryBalanceResponse;
 import com.foodlogistics.common.response.PageResponse;
@@ -87,6 +89,16 @@ class AssistantLookupFallbackTest {
         assertThat(AssistantLookupFallback.plainLotNumber("LOT-20261201-1 수량 바꿔줘")).isNull();
         assertThat(AssistantLookupFallback.plainLotNumber("LOT-20261201-1 칸에 적용해 보여줘")).isNull();
         assertThat(AssistantLookupFallback.plainLotNumber("재고 알려줘")).isNull();
+    }
+
+    @Test
+    void 출고_현황의_상태를_화면과_같은_이름으로_보여_준다() {
+        var summary = new OutboundOrderRes.SummaryDto(new EnumMap<>(Map.of(OutboundStatus.REQUESTED, 3L,
+                OutboundStatus.WAITING_STOCK, 1L)), 2, 1, 4, 0);
+
+        assertThat(AssistantLookupFallback.describeStatus(LookupKind.SUMMARY, summary))
+                .contains("상태별: 요청됨 3건, 재고 대기 1건")
+                .doesNotContain("REQUESTED", "WAITING_STOCK");
     }
 
     @Test

@@ -54,7 +54,6 @@ final class AssistantLookupFallback {
         return orderIdAskedFor(message);
     }
 
-    // "1번 출고 요청 수량 고쳐줘"처럼 고쳐 달라면서 무슨 값인지 말하지 않았는지 본다.
     // "1번 출고 요청 삭제해 줘"처럼 출고 요청을 지워 달라는 말인지 본다
     static boolean isDeleteRequest(String message) {
         return ORDER_NUMBER.matcher(message).find()
@@ -62,6 +61,7 @@ final class AssistantLookupFallback {
                 && HOW_TO_WORDS.stream().noneMatch(message::contains);
     }
 
+    // "1번 출고 요청 수량 고쳐줘"처럼 고쳐 달라면서 무슨 값인지 말하지 않았는지 본다
     static boolean isEditWithoutValue(String message) {
         Matcher matcher = ORDER_NUMBER.matcher(message);
         if (!matcher.find() || EDIT_WORDS.stream().noneMatch(message::contains)
@@ -136,7 +136,7 @@ final class AssistantLookupFallback {
 
     private static String describeSummary(OutboundOrderRes.SummaryDto summaryDto) {
         String counts = summaryDto.statusCounts().entrySet().stream()
-                .map(entry -> entry.getKey() + " " + entry.getValue() + "건")
+                .map(entry -> statusLabel(entry.getKey()) + " " + entry.getValue() + "건")
                 .collect(Collectors.joining(", "));
         return """
                 출고 현황입니다.

@@ -40,6 +40,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Method;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -242,6 +243,13 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void DB에_저장할_수_없는_값은_400_VALIDATION_FAILED를_반환한다() throws Exception {
+        mockMvc.perform(get("/test/too-long"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     void ApiException에_직접_쓴_문구를_넘기면_응답_message에_그대로_담긴다() throws Exception {
         mockMvc.perform(get("/test/custom-message"))
                 .andExpect(status().isConflict())
@@ -433,7 +441,14 @@ class GlobalExceptionHandlerTest {
 
         @GetMapping("/test/integrity")
         void integrity() {
-            throw new DataIntegrityViolationException("유니크 키 중복");
+            throw new DataIntegrityViolationException("유니크 키 중복",
+                    new SQLException("Duplicate entry", "23000"));
+        }
+
+        @GetMapping("/test/too-long")
+        void tooLong() {
+            throw new DataIntegrityViolationException("길이 초과",
+                    new SQLException("Data too long for column", "22001"));
         }
 
         @GetMapping("/test/custom-message")

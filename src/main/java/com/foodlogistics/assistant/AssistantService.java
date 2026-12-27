@@ -98,103 +98,113 @@ public class AssistantService {
     public AssistantRes.MessageDto ask(Long userId, Long organizationId, AssistantReq.MessageDto req) {
         // 1. 대화 ID를 정한다 (없으면 발급, 있으면 본인 것인지 확인)
         String conversationId = resolveConversationId(userId, req.conversationId());
-        // 직전에 "어느 입력란인가요?"라고 되물었고 이번 답으로 정해지면, 모델을 부르지 않고 바로 변경안을 만든다
+        // 2. 직전에 "어느 입력란인가요?"라고 되물었고 이번 답으로 정해지면, 모델을 부르지 않고 바로 변경안을 만든다
         AssistantRes.MessageDto resolved = resolvePending(conversationId, req);
         if (resolved != null) {
             return resolved;
         }
-        // 조회만 하는 말과, 값 없이 고쳐 달라는 말은 모델을 부르지 않고 서버가 답한다
-        Long plainOrderId = AssistantLookupFallback.plainLookupOrderId(req.message());
-        if (plainOrderId != null) {
-            Map<String, Object> context = new HashMap<>();
-            if (organizationId != null) {
-                context.put("organizationId", organizationId);
-            }
+        // 3. 서버가 바로 답할 수 있는 말이면 모델을 부르지 않는다
+        Map<String, Object> toolContext = createToolContext(organizationId);
+        AssistantRes.MessageDto direct = answerWithoutModel(conversationId, req.message(), new ToolContext(toolContext));
+        if (direct != null) {
+            return direct;
+        }
+        // 4. 참고 문서를 찾아 AI를 호출한다 (실패하면 503)
+        List<Document> documents = searchDocuments(req.message());
+        AtomicInteger toolCalls = new AtomicInteger();
+        toolContext.put(AssistantOutboundTools.CALL_COUNT, toolCalls);
+        AssistantDraft draft = askModel(conversationId, req, documents, toolContext, toolCalls);
+        // 5. 출고 요청을 물었는데 모델이 조회 도구를 부르지 않았으면, 모델의 말 대신 서버가 조회해서 답한다
+        Long askedOrderId = AssistantLookupFallback.orderIdAskedFor(req.message());
+        if (askedOrderId != null && toolCalls.get() == 0 && draft.type() != AssistantResponseType.CHANGE) {
+            log.info("모델이 조회 도구를 부르지 않아 서버가 출고 요청 {}번을 조회한다", askedOrderId);
             String answer = AssistantLookupFallback.describe(
-                    assistantOutboundTools.getOutboundOrder(plainOrderId, new ToolContext(context)));
-            remember(conversationId, req.message(), answer);
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.ANSWER,
-                    List.of(), answer, List.of(), null);
+                    assistantOutboundTools.getOutboundOrder(askedOrderId, new ToolContext(toolContext)));
+            // 다음 지시("그 수량으로 바꿔줘")에서 모델이 알 수 있게 대화에 남긴다
+            sessionService.appendMessage(conversationId, new AssistantMessage(answer));
+            return textReply(conversationId, AssistantResponseType.ANSWER, answer);
         }
-        if (AssistantLookupFallback.isDeleteRequest(req.message())) {
-            String answer = "저는 삭제를 하지 않습니다. 출고 요청 화면에서 직접 처리해 주세요.";
-            remember(conversationId, req.message(), answer);
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.ANSWER,
-                    List.of(), answer, List.of(), null);
-        }
-        if (AssistantLookupFallback.isEditWithoutValue(req.message())) {
-            String question = "무엇을 어떤 값으로 바꿀까요? 예: 수량 20으로 바꿔줘";
-            remember(conversationId, req.message(), question);
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.CLARIFY,
-                    List.of(), question, List.of(), null);
-        }
+        // 6. AI의 답을 그대로 믿지 않고 검증한 뒤 반환한다
+        return verify(conversationId, draft, req, documents, toolCalls.get());
+    }
 
-        // 피킹 현황은 업무 API와 같은 역할만 조회한다
+    // 조회 도구에 넘길 조직과 권한. 피킹 현황은 업무 API와 같은 역할만 조회한다
+    private Map<String, Object> createToolContext(Long organizationId) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         boolean canViewPicking = authentication != null && authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .anyMatch(a -> a.equals("ROLE_OUTBOUND_STAFF") || a.equals("ROLE_ORG_ADMIN"));
-        LookupKind kind = AssistantLookupFallback.plainStatusQuestion(req.message());
-        if (kind != null) {
-            Map<String, Object> context = new HashMap<>();
-            if (organizationId != null) {
-                context.put("organizationId", organizationId);
-            }
-            context.put(AssistantOutboundTools.CAN_VIEW_PICKING, canViewPicking);
-            ToolContext lookupContext = new ToolContext(context);
-            Object result = switch (kind) {
-                case SUMMARY -> assistantOutboundTools.getOutboundSummary(lookupContext);
-                case STALLED -> assistantOutboundTools.getStalledPickingTasks(lookupContext);
-                case SHORT_REASONS -> assistantOutboundTools.getShortReasons(lookupContext);
-                case EXPIRING -> assistantOutboundTools.getExpiringInventory(lookupContext);
-            };
-            String answer = AssistantLookupFallback.describeStatus(kind, result);
-            remember(conversationId, req.message(), answer);
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.ANSWER,
-                    List.of(), answer, List.of(), null);
-        }
-        // LOT 번호 재고 질문의 직접 답변
-        String lotNumber = AssistantLookupFallback.plainLotNumber(req.message());
-        if (lotNumber != null) {
-            Map<String, Object> context = new HashMap<>();
-            if (organizationId != null) {
-                context.put("organizationId", organizationId);
-            }
-            String answer = AssistantLookupFallback.describeLot(
-                    assistantOutboundTools.getLotStock(lotNumber, new ToolContext(context)));
-            remember(conversationId, req.message(), answer);
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.ANSWER,
-                    List.of(), answer, List.of(), null);
-        }
-        // 2. 화면의 입력란 목록을 AI가 읽을 수 있게 JSON 문자열로 바꾼다
-        String fieldsJson = objectMapper.writeValueAsString(req.fields());
-
-        List<Document> documents;
-        String systemExtra;
-        Map<String, Object> toolContext = new HashMap<>();
+        Map<String, Object> context = new HashMap<>();
         if (organizationId != null) {
-            toolContext.put("organizationId", organizationId);
+            context.put("organizationId", organizationId);
         }
+        context.put(AssistantOutboundTools.CAN_VIEW_PICKING, canViewPicking);
+        return context;
+    }
+
+    // 조회만 하는 말, 삭제해 달라는 말, 값 없이 고쳐 달라는 말은 서버가 답한다. 해당하지 않으면 null
+    private AssistantRes.MessageDto answerWithoutModel(String conversationId, String message, ToolContext context) {
+        Long orderId = AssistantLookupFallback.plainLookupOrderId(message);
+        if (orderId != null) {
+            return rememberedReply(conversationId, message, AssistantResponseType.ANSWER,
+                    AssistantLookupFallback.describe(assistantOutboundTools.getOutboundOrder(orderId, context)));
+        }
+        if (AssistantLookupFallback.isDeleteRequest(message)) {
+            return rememberedReply(conversationId, message, AssistantResponseType.ANSWER,
+                    "저는 삭제를 하지 않습니다. 출고 요청 화면에서 직접 처리해 주세요.");
+        }
+        if (AssistantLookupFallback.isEditWithoutValue(message)) {
+            return rememberedReply(conversationId, message, AssistantResponseType.CLARIFY,
+                    "무엇을 어떤 값으로 바꿀까요? 예: 수량 20으로 바꿔줘");
+        }
+        LookupKind kind = AssistantLookupFallback.plainStatusQuestion(message);
+        if (kind != null) {
+            Object result = switch (kind) {
+                case SUMMARY -> assistantOutboundTools.getOutboundSummary(context);
+                case STALLED -> assistantOutboundTools.getStalledPickingTasks(context);
+                case SHORT_REASONS -> assistantOutboundTools.getShortReasons(context);
+                case EXPIRING -> assistantOutboundTools.getExpiringInventory(context);
+            };
+            return rememberedReply(conversationId, message, AssistantResponseType.ANSWER,
+                    AssistantLookupFallback.describeStatus(kind, result));
+        }
+        String lotNumber = AssistantLookupFallback.plainLotNumber(message);
+        if (lotNumber != null) {
+            return rememberedReply(conversationId, message, AssistantResponseType.ANSWER,
+                    AssistantLookupFallback.describeLot(assistantOutboundTools.getLotStock(lotNumber, context)));
+        }
+        return null;
+    }
+
+    // 모델을 거치지 않은 답을 대화에 남기고 돌려준다
+    private AssistantRes.MessageDto rememberedReply(String conversationId, String message,
+                                                    AssistantResponseType type, String answer) {
+        remember(conversationId, message, answer);
+        return textReply(conversationId, type, answer);
+    }
+
+    private List<Document> searchDocuments(String message) {
         try {
-            documents = assistantDocSearch.search(req.message());
+            return assistantDocSearch.search(message);
         } catch (Exception e) {
             log.error("문서 검색 실패", e);
             throw new ApiException(ErrorCode.AI_UNAVAILABLE);
         }
-        toolContext.put(AssistantOutboundTools.CAN_VIEW_PICKING, canViewPicking);
-        systemExtra = "\n- 오늘은 " + LocalDate.now(clock)
+    }
+
+    // AI를 호출해 답을 객체로 받는다. 형식이 깨진 답이면 대화를 되돌리고 한 번만 다시 부른다
+    private AssistantDraft askModel(String conversationId, AssistantReq.MessageDto req, List<Document> documents,
+                                    Map<String, Object> toolContext, AtomicInteger toolCalls) {
+        // 화면의 입력란 목록을 AI가 읽을 수 있게 JSON 문자열로 바꾼다
+        String fieldsJson = objectMapper.writeValueAsString(req.fields());
+        String systemExtra = "\n- 오늘은 " + LocalDate.now(clock)
                 + "이다. DATE 입력란의 after는 yyyy-MM-dd, DATETIME 입력란의 after는 yyyy-MM-ddTHH:mm 형식으로 쓴다."
                 + " 시각을 말하지 않으면 09:00으로 한다.\n"
                 + toSystemExtra(documents);
-
-        AtomicInteger toolCalls = new AtomicInteger();
-        toolContext.put(AssistantOutboundTools.CALL_COUNT, toolCalls);
-        // 3. AI를 호출해 답을 객체로 받는다 (실패하면 503)
-        AssistantDraft draft;
         // 재시도 때 되돌릴 대화 기록
         List<SessionEvent> history = sessionService.getEvents(conversationId);
         try {
-            draft = callModel(systemExtra, fieldsJson, req.message(), toolContext, conversationId, true);
+            return callModel(systemExtra, fieldsJson, req.message(), toolContext, conversationId, true);
         } catch (Exception e) {
             if (!isRetryable(e)) {
                 log.error("AI 호출 실패", e);
@@ -205,26 +215,19 @@ public class AssistantService {
             toolCalls.set(0);
             restoreHistory(conversationId, history);
             try {
-                draft = callModel(systemExtra, fieldsJson, req.message(), toolContext, conversationId, !calledTypeAsTool(e));
+                return callModel(systemExtra, fieldsJson, req.message(), toolContext, conversationId, !calledTypeAsTool(e));
             } catch (Exception retryFailure) {
                 log.error("AI 재호출 실패", retryFailure);
                 throw new ApiException(ErrorCode.AI_UNAVAILABLE,
                         "답을 만들지 못했습니다. 조회와 변경을 두 문장으로 나눠 다시 말해 주세요.");
             }
         }
-        // 출고 요청을 물었는데 모델이 조회 도구를 부르지 않았으면, 모델의 말 대신 서버가 조회해서 답한다
-        Long askedOrderId = AssistantLookupFallback.orderIdAskedFor(req.message());
-        if (askedOrderId != null && toolCalls.get() == 0 && draft.type() != AssistantResponseType.CHANGE) {
-            log.info("모델이 조회 도구를 부르지 않아 서버가 출고 요청 {}번을 조회한다", askedOrderId);
-            String answer = AssistantLookupFallback.describe(
-                    assistantOutboundTools.getOutboundOrder(askedOrderId, new ToolContext(toolContext)));
-            // 다음 지시("그 수량으로 바꿔줘")에서 모델이 알 수 있게 대화에 남긴다
-            sessionService.appendMessage(conversationId, new AssistantMessage(answer));
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.ANSWER,
-                    List.of(), answer, List.of(), null);
-        }
-        // 4. AI의 답을 그대로 믿지 않고 검증한 뒤 반환한다
-        boolean fromDocuments = AssistantSourcePolicy.isFromDocuments(draft.answer(), req.fields(), toolCalls.get());
+    }
+
+    // 없는 입력란이나 모호한 지시를 걸러 내고, 되물을 때는 넣으려던 값을 적어 둔다
+    private AssistantRes.MessageDto verify(String conversationId, AssistantDraft draft, AssistantReq.MessageDto req,
+                                           List<Document> documents, int toolCalls) {
+        boolean fromDocuments = AssistantSourcePolicy.isFromDocuments(draft.answer(), req.fields(), toolCalls);
         List<String> sources = !fromDocuments ? List.of() : documents.stream()
                 .map(document -> String.valueOf(document.getMetadata().get("source")))
                 .distinct()
@@ -237,10 +240,14 @@ public class AssistantService {
         // 입력란 없는 화면의 되묻기 문구 고정
         if (req.fields().isEmpty() && guarded.getType() == AssistantResponseType.CLARIFY
                 && guarded.getAnswer() != null && guarded.getAnswer().contains("입력란")) {
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.CLARIFY,
-                    List.of(), "이 화면에는 바꿀 입력란이 없습니다.", List.of(), null);
+            return textReply(conversationId, AssistantResponseType.CLARIFY, "이 화면에는 바꿀 입력란이 없습니다.");
         }
         return guarded;
+    }
+
+    // 변경안 없이 글만 있는 응답
+    private static AssistantRes.MessageDto textReply(String conversationId, AssistantResponseType type, String answer) {
+        return new AssistantRes.MessageDto(conversationId, type, List.of(), answer, List.of(), null);
     }
 
     // 되묻기 전에 모델이 넣으려던 값이 하나로 같으면, 다음 답을 위해 세션에 적어 둔다
@@ -264,9 +271,7 @@ public class AssistantService {
         // "입고 말고"처럼 고르지 않은 답이면 적어 둔 값을 그대로 두고 다시 묻는다
         if (AssistantAmbiguityGuard.rejects(req.message(), req.fields())) {
             String question = "알겠습니다. 그럼 어느 입력란을 바꿀까요? 입력란 이름을 말해 주세요.";
-            remember(conversationId, req.message(), question);
-            return new AssistantRes.MessageDto(conversationId, AssistantResponseType.CLARIFY,
-                    List.of(), question, List.of(), null);
+            return rememberedReply(conversationId, req.message(), AssistantResponseType.CLARIFY, question);
         }
         Map<String, Object> metadata = new HashMap<>(session.metadata());
         String value = String.valueOf(metadata.remove(PENDING_VALUE_KEY));
