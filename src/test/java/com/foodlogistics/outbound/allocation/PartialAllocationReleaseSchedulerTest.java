@@ -25,6 +25,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -132,7 +133,7 @@ class PartialAllocationReleaseSchedulerTest {
         milk.increaseAvailable(4);
         Long id = allocate(order(10, 0));
 
-        assertThat(allocationService.releaseExpiredPartial(organization.getId(), id, LocalDateTime.now().minusHours(48)))
+        assertThat(allocationService.releaseExpiredPartial(organization.getId(), id, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusHours(48)))
                 .isEmpty();
         assertThat(held(id)).isEqualTo(4);
     }
@@ -186,7 +187,7 @@ class PartialAllocationReleaseSchedulerTest {
     private void allocatedAgo(Long orderId, Duration ago) {
         em.flush();
         em.createNativeQuery("update allocation_tb set created_at = :at where outbound_order_id = :id")
-                .setParameter("at", LocalDateTime.now().minus(ago)).setParameter("id", orderId).executeUpdate();
+                .setParameter("at", LocalDateTime.now(ZoneId.of("Asia/Seoul")).minus(ago)).setParameter("id", orderId).executeUpdate();
         em.clear();
         milk = em.find(InventoryBalance.class, milk.getId());
         rice = em.find(InventoryBalance.class, rice.getId());

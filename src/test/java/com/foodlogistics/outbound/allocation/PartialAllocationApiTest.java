@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -57,9 +58,9 @@ class PartialAllocationApiTest {
 
     @Test
     void 하루_넘게_재고_일부만_잡고_있는_요청을_오래된_순으로_준다() throws Exception {
-        Long newer = order(organization, false, LocalDateTime.now().minusDays(2), 3);
+        Long newer = order(organization, false, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusDays(2), 3);
         // DB가 시각을 마이크로초로 반올림하므로 정확히 3일 전으로 잡으면 경과 시간이 1분 모자랄 수 있다
-        Long older = order(organization, false, LocalDateTime.now().minusDays(3).minusSeconds(30), 4, 6);
+        Long older = order(organization, false, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusDays(3).minusSeconds(30), 4, 6);
 
         mockMvc.perform(get(URL))
                 .andExpect(status().isOk())
@@ -75,7 +76,7 @@ class PartialAllocationApiTest {
 
     @Test
     void 기준_시간이_지나지_않은_요청은_빠지고_기준을_줄이면_나온다() throws Exception {
-        order(organization, false, LocalDateTime.now().minusHours(2), 3);
+        order(organization, false, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusHours(2), 3);
 
         mockMvc.perform(get(URL)).andExpect(jsonPath("$.data.length()").value(0));
         mockMvc.perform(get(URL).param("minutes", "60")).andExpect(jsonPath("$.data.length()").value(1));
@@ -83,15 +84,15 @@ class PartialAllocationApiTest {
 
     @Test
     void 전부_할당된_요청과_재고를_잡지_않은_요청은_나오지_않는다() throws Exception {
-        order(organization, true, LocalDateTime.now().minusDays(2), 3);
-        order(organization, false, LocalDateTime.now().minusDays(2));
+        order(organization, true, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusDays(2), 3);
+        order(organization, false, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusDays(2));
 
         mockMvc.perform(get(URL)).andExpect(jsonPath("$.data.length()").value(0));
     }
 
     @Test
     void 해제한_할당은_세지_않는다() throws Exception {
-        Long id = order(organization, false, LocalDateTime.now().minusDays(2), 3);
+        Long id = order(organization, false, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusDays(2), 3);
         em.createQuery("update Allocation a set a.allocationStatus = :status where a.outboundOrder.id = :id")
                 .setParameter("status", AllocationStatus.RELEASED).setParameter("id", id).executeUpdate();
 
@@ -100,7 +101,7 @@ class PartialAllocationApiTest {
 
     @Test
     void 다른_조직의_요청은_나오지_않는다() throws Exception {
-        order(save(new Organization("다른 조직 " + UUID.randomUUID())), false, LocalDateTime.now().minusDays(2), 3);
+        order(save(new Organization("다른 조직 " + UUID.randomUUID())), false, LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusDays(2), 3);
 
         mockMvc.perform(get(URL)).andExpect(jsonPath("$.data.length()").value(0));
     }
