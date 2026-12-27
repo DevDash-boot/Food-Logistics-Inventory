@@ -4,6 +4,7 @@ import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserStatus;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryChangeService;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryMovement.InventoryMovementService;
 import com.foodlogistics.inventory.domain.inventoryMovement.InventoryMovementStatus;
@@ -26,6 +27,7 @@ import jakarta.persistence.EntityManager;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -47,7 +49,7 @@ import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 재고 이동 완료와 출고 확정이 같은 재고·보관 위치를 두고 겹쳐도 교착 없이 둘 다 끝나는지 확인한다.
+// 재고 이동·적치·반품 재입고가 출고 확정과 같은 재고·보관 위치를 두고 겹쳐도 교착 없이 둘 다 끝나는지 확인한다.
 // 잠금 순서와 REPEATABLE READ는 MySQL에서만 확인할 수 있다. `./gradlew mysqlMigrationTest`로 돌린다.
 @Tag("mysql")
 @ActiveProfiles("prod")
@@ -62,6 +64,7 @@ class ShipmentMovementMysqlConcurrencyTest {
     @Autowired ShippingInspectionService shippingInspectionService;
     @Autowired ShipmentService shipmentService;
     @Autowired InventoryMovementService movementService;
+    @Autowired InventoryChangeService inventoryChangeService;
     @Autowired EntityManager em;
     @Autowired TransactionTemplate tx;
 
@@ -87,6 +90,37 @@ class ShipmentMovementMysqlConcurrencyTest {
             assertThat(em.createQuery("select count(t) from InventoryTransaction t "
                             + "where t.inventoryBalance.inventoryLot.id = :lot", Long.class)
                     .setParameter("lot", f.lot()).getSingleResult()).isEqualTo(4);
+        });
+    }
+
+    @ParameterizedTest(name = "{0}, 재고 증가 선행 {1}")
+    @CsvSource({"적치,true", "적치,false", "재입고,true", "재입고,false"})
+    void 적치나_재입고와_출고_확정이_겹쳐도_둘_다_끝난다(String kind, boolean increaseFirst) throws Exception {
+        Fixture f = fixture();
+        // 적치 라인·반품 번호는 거래 이력에 숫자로만 남아 임의의 값을 쓴다
+        Callable<Object> increase = () -> {
+            if (kind.equals("적치")) {
+                inventoryChangeService.putaway(f.org(), f.lot(), f.from(), 5, 1L, f.user());
+            } else {
+                inventoryChangeService.returnRestock(f.org(), f.lot(), f.from(), 5, 1L, f.user());
+            }
+            return kind;
+        };
+        Callable<Object> ship = () -> shipmentService.confirm(f.org(), f.user(), f.order()).status();
+
+        List<Object> results = overlap(increaseFirst ? increase : ship, increaseFirst ? ship : increase);
+
+        assertThat(results).containsExactlyInAnyOrder(kind, OutboundStatus.SHIPPED);
+        tx.executeWithoutResult(status -> {
+            // 100개에서 10개가 나가고 5개가 들어온다
+            InventoryBalance balance = em.find(InventoryBalance.class, f.balance());
+            assertThat(balance.getAvailableQuantity()).isEqualTo(95);
+            assertThat(balance.getAllocatedQuantity()).isZero();
+            assertThat(em.find(StorageLocation.class, f.from()).getUsedCapacity()).isEqualTo(95);
+            // 할당 1건, 출고 1건, 재고 증가 1건
+            assertThat(em.createQuery("select count(t) from InventoryTransaction t "
+                            + "where t.inventoryBalance.inventoryLot.id = :lot", Long.class)
+                    .setParameter("lot", f.lot()).getSingleResult()).isEqualTo(3);
         });
     }
 
