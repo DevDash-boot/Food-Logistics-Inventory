@@ -26,6 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
+        // local 프로필의 시작 문장은 MySQL 전용이라 H2에서는 바꾼다
+        "spring.datasource.hikari.connection-init-sql=SELECT 1",
         "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.demo-data.enabled=true"
