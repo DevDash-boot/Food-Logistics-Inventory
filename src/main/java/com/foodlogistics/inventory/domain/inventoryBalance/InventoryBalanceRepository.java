@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -171,6 +172,16 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
             @Param("organizationId") Long organizationId,
             @Param("warehouseId") Long warehouseId
     );
+
+    // 재고가 놓인 보관 위치 ID를 오름차순으로 조회. 재고 엔티티는 읽지 않는다.
+    @Query("""
+        SELECT DISTINCT b.storageLocation.id
+        FROM InventoryBalance b
+        WHERE b.id IN :inventoryBalanceIds
+        ORDER BY b.storageLocation.id
+        """)
+    List<Long> findStorageLocationIds(
+            @Param("inventoryBalanceIds") Collection<Long> inventoryBalanceIds);
 
     // 상품에 남아 있는 실물 재고 잠금 조회
     @Query(value = """

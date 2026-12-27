@@ -11,12 +11,12 @@ import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransact
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Collection;
 
 @Component
 @RequiredArgsConstructor
@@ -26,7 +26,15 @@ public class InventoryShipmentStockAdapter implements ShipmentStockPort {
     private final InventoryTransactionRepository inventoryTransactionRepository;
     private final UserRepository userRepository;
     private final StorageLocalRepository storageLocalRepository;
-    private final EntityManager entityManager;
+
+    // 적치·이동·실사 조정과 같이 보관 위치를 재고보다 먼저 잠근다.
+    // 재고 엔티티를 먼저 읽으면 뒤의 잠금 조회가 옛 상태를 그대로 쓰므로 위치 ID만 조회한다.
+    @Override
+    public void lockLocations(Long organizationId, Collection<Long> inventoryBalanceIds) {
+        for (Long locationId : inventoryBalanceRepository.findStorageLocationIds(inventoryBalanceIds)) {
+            lockLocation(organizationId, locationId);
+        }
+    }
 
     // 재고를 잠그며 LOT 유통기한과 상품의 출고 기준 일수를 읽는다.
     @Override
@@ -44,10 +52,7 @@ public class InventoryShipmentStockAdapter implements ShipmentStockPort {
         balance.ship(allocatedQuantity, shippedQuantity);
         if (shippedQuantity > 0) {
             // 실출고 수량만큼 보관 위치 사용량 차감
-            StorageLocation location = storageLocalRepository.findForUpdateByIdAndWarehouseOrganizationId(
-                            balance.getStorageLocation().getId(), organizationId)
-                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-            entityManager.refresh(location, LockModeType.PESSIMISTIC_WRITE);
+            StorageLocation location = lockLocation(organizationId, balance.getStorageLocation().getId());
             location.decreaseUsedCapacity(shippedQuantity);
             inventoryTransactionRepository.save(
                     InventoryTransaction.shipment(balance, shippedQuantity, outboundOrderId, user));
@@ -56,6 +61,12 @@ public class InventoryShipmentStockAdapter implements ShipmentStockPort {
             inventoryTransactionRepository.save(InventoryTransaction.release(
                     balance, allocatedQuantity - shippedQuantity, outboundOrderId, user));
         }
+    }
+
+    // 보관 위치를 잠그며 읽는다.
+    private StorageLocation lockLocation(Long organizationId, Long locationId) {
+        return storageLocalRepository.findForUpdateByIdAndWarehouseOrganizationId(locationId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
 
     // 재고를 잠그며 읽고 조직 소속을 확인
