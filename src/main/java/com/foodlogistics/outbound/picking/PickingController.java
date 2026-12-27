@@ -79,6 +79,13 @@ public class PickingController {
         return ApiResponse.ok(res);
     }
 
+    // 덜 담은 뒤 아직 실사하지 않은 재고
+    @GetMapping("/api/picking-tasks/short-stocks")
+    public ResponseEntity<ApiResponse<List<PickingRes.ShortStockDto>>> shortStocks(
+            @AuthenticationPrincipal JwtPrincipal principal) {
+        return ApiResponse.ok(pickingService.shortStocks(principal.organizationId()));
+    }
+
     // 담당자 선택
     @GetMapping("/api/picking-tasks/assignees")
     public ResponseEntity<ApiResponse<List<PickingRes.AssigneeDto>>> assignees(

@@ -417,6 +417,20 @@ class SwaggerResponseSchemaTest {
         post("/api/outbound-orders/{id}/inspection", 201, "{\"result\":\"PASSED\"}", heldOrderId);
         post("/api/outbound-orders/{id}/confirm", 200, null, heldOrderId);
         get("/api/outbound-orders/{id}/shipment", heldOrderId);
+
+        // 덜 담은 재고, 재고 일부만 잡고 오래 기다리는 요청
+        PickingTask shortPicked = startedTask(2);
+        post("/api/picking-tasks/{id}/complete", 200,
+                "{\"lines\":[" + lineJson(shortPicked.getLines().iterator().next(), 1, "파손") + "]}", shortPicked.getId());
+        get("/api/picking-tasks/short-stocks");
+        long waitingId = newOrder(1000).path("id").asLong();
+        post("/api/outbound-orders/{id}/allocate", 200, null, waitingId);
+        entityManager.flush();
+        entityManager.createNativeQuery("update allocation_tb set created_at = :at where outbound_order_id = :id")
+                .setParameter("at", LocalDateTime.now().minusDays(2)).setParameter("id", waitingId).executeUpdate();
+        getAt("/api/outbound-orders/partial-allocations", "/api/outbound-orders/partial-allocations");
+        post("/api/outbound-orders/{id}/release", 200, null, waitingId);
+
         String range = "?from=" + LocalDate.now().minusDays(1) + "&to=" + LocalDate.now().plusDays(1);
         getAt("/api/outbound-orders/performance" + range, "/api/outbound-orders/performance");
         getAt("/api/shipping-inspections/fail-reasons" + range, "/api/shipping-inspections/fail-reasons");
