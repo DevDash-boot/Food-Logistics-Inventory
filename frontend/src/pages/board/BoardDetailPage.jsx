@@ -114,7 +114,7 @@ function BoardDetailPage({ kind }) {
           </div>
           <h1>{post.title}</h1>
           <div className="bd-meta">
-            <span>작성자 #{post.writerId}</span>
+            <span>작성자 {post.writerName}</span>
             <span>{formatDateTime(post.createdAt)}</span>
             {post.updatedAt !== post.createdAt && <span>수정 {formatDateTime(post.updatedAt)}</span>}
           </div>
@@ -152,7 +152,7 @@ function BoardDetailPage({ kind }) {
                       <div>
                         <p>{c.content}</p>
                         <span className="bd-sub">
-                          작성자 #{c.writerId} {formatDateTime(c.createdAt)}
+                          작성자 {c.writerName} {formatDateTime(c.createdAt)}
                         </span>
                       </div>
                       {(isAdmin || c.writerId === user.id) && (

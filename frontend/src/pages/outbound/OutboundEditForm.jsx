@@ -4,7 +4,7 @@ import { ErrorText } from './PageState.jsx'
 import { PRIORITY_LABELS } from './status.js'
 
 // 출고 요청 변경. 할당 뒤에는 우선순위만 바꿀 수 있고, 달라진 값만 서버에 보낸다
-function OutboundEditForm({ order, priorityOnly, productName, busy, serverError, onSave, onClose }) {
+function OutboundEditForm({ order, priorityOnly, busy, serverError, onSave, onClose }) {
   const [customers, setCustomers] = useState([])
   const [error, setError] = useState('')
   const [requestedDate, setRequestedDate] = useState(order.requestedDate.slice(0, 16))
@@ -28,27 +28,23 @@ function OutboundEditForm({ order, priorityOnly, productName, busy, serverError,
 
   function handleSubmit(event) {
     event.preventDefault()
-    const steps = []
+    const changes = {}
+    if (priority !== order.priority) changes.priority = priority
     if (!priorityOnly) {
-      const info = {}
-      if (requestedDate !== order.requestedDate.slice(0, 16)) info.requestedDate = requestedDate
-      if (Number(customerId) !== order.customerId) info.customerId = Number(customerId)
-      if (Object.keys(info).length > 0) steps.push(() => api.updateOrder(order.id, info))
-      order.lines
+      if (requestedDate !== order.requestedDate.slice(0, 16)) changes.requestedDate = requestedDate
+      if (Number(customerId) !== order.customerId) changes.customerId = Number(customerId)
+      const lines = order.lines
         .filter((line) => Number(quantities[line.id]) !== line.requestedQuantity)
-        .forEach((line) => steps.push(() => api.changeLineQuantity(order.id, line.id, Number(quantities[line.id]))))
+        .map((line) => ({ lineId: line.id, requestedQuantity: Number(quantities[line.id]) }))
+      if (lines.length > 0) changes.lines = lines
     }
-    if (priority !== order.priority) steps.push(() => api.changePriority(order.id, priority))
-    if (steps.length === 0) {
+    if (Object.keys(changes).length === 0) {
       setError('바뀐 내용이 없습니다.')
       return
     }
     setError('')
-    onSave(async () => {
-      for (const step of steps) {
-        await step()
-      }
-    })
+    // 할당한 뒤에는 우선순위 전용 API만 쓸 수 있다
+    onSave(() => (priorityOnly ? api.changePriority(order.id, priority) : api.updateOrder(order.id, changes)))
   }
 
   // 사용 중지된 출고처는 목록에 없어 지금 값을 따로 넣는다
@@ -99,7 +95,7 @@ function OutboundEditForm({ order, priorityOnly, productName, busy, serverError,
         {!priorityOnly &&
           order.lines.map((line) => (
             <div key={line.id} className="ob-field">
-              <label htmlFor={`edit-line-${line.id}`}>{productName(line.productId)} 수량</label>
+              <label htmlFor={`edit-line-${line.id}`}>{line.productName} 수량</label>
               <input
                 id={`edit-line-${line.id}`}
                 className="ob-input"
