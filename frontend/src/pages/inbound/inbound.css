@@ -1,0 +1,156 @@
+.inbound h1 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.5rem;
+}
+
+.inbound h1 + p {
+  margin: 0 0 var(--space-4);
+  color: var(--color-muted);
+}
+
+.inbound-filters,
+.inbound-message,
+.inbound table {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+}
+
+.inbound-filters,
+.inbound-filters [role='group'],
+.inbound form,
+.inbound label,
+.inbound-toolbar,
+.inbound-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.inbound-filters {
+  padding: var(--space-3);
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.inbound-toolbar {
+  justify-content: space-between;
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.inbound :is(input, select, button) {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: inherit;
+  font: inherit;
+}
+
+.inbound input {
+  width: 10rem;
+  max-width: 100%;
+}
+
+.inbound button {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.inbound button[aria-pressed] {
+  background: var(--color-surface);
+  padding-block: var(--space-1);
+}
+
+.inbound button:is([aria-pressed='true'], [type='submit']) {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.inbound button:enabled:hover {
+  border-color: var(--color-primary-text);
+}
+
+.inbound button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.inbound table {
+  width: 100%;
+  border-spacing: 0;
+  overflow: hidden;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.inbound :is(th, td) {
+  padding: calc(var(--space-1) + var(--space-2)) var(--space-3);
+}
+
+.inbound th {
+  background: var(--color-surface);
+  font-size: 0.8125rem;
+}
+
+.inbound td {
+  border-top: 1px solid var(--color-border);
+}
+
+.inbound td:not(:nth-child(2)) {
+  white-space: nowrap;
+}
+
+.inbound-pages,
+.inbound-message {
+  justify-content: center;
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.inbound-message button {
+  margin-top: var(--space-2);
+}
+
+/* 좁은 화면에서는 입고 한 건씩 항목 이름과 값을 나란히 보여 준다. */
+@media (max-width: 1050px) {
+  .inbound table,
+  .inbound tbody,
+  .inbound tr {
+    display: block;
+  }
+
+  .inbound thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .inbound tr + tr {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .inbound tr {
+    padding: var(--space-2) 0;
+  }
+
+  .inbound td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block: var(--space-1);
+    border: 0;
+    text-align: right;
+  }
+
+  .inbound td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--color-muted);
+  }
+}
