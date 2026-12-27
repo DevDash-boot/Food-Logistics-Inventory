@@ -588,7 +588,7 @@ class OutboundOrderServiceTest {
         LocalDateTime newDate = futureAt(10);
 
         OrderDto res = outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(newDate, newCustomerId));
+                new OutboundOrderReq.UpdateDto(newDate, newCustomerId, null, null));
 
         assertThat(res.requestedDate()).isEqualTo(newDate);
         OutboundOrder saved = outboundOrderRepository.findById(created.id()).orElseThrow();
@@ -601,7 +601,7 @@ class OutboundOrderServiceTest {
         OrderDto created = create(orgId, 20);
 
         outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(futureAt(9), null));
+                new OutboundOrderReq.UpdateDto(futureAt(9), null, null, null));
 
         OutboundOrder saved = outboundOrderRepository.findById(created.id()).orElseThrow();
         assertThat(saved.getRequestedDate()).isEqualTo(futureAt(9));
@@ -613,7 +613,7 @@ class OutboundOrderServiceTest {
         OrderDto created = create(orgId, 20);
 
         assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(null, null)), ErrorCode.VALIDATION_FAILED);
+                new OutboundOrderReq.UpdateDto(null, null, null, null)), ErrorCode.VALIDATION_FAILED);
     }
 
     @Test
@@ -621,7 +621,7 @@ class OutboundOrderServiceTest {
         OrderDto created = create(orgId, 20);
 
         assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(futureAt(-1), null)), ErrorCode.VALIDATION_FAILED);
+                new OutboundOrderReq.UpdateDto(futureAt(-1), null, null, null)), ErrorCode.VALIDATION_FAILED);
         assertThat(outboundOrderRepository.findById(created.id()).orElseThrow().getRequestedDate())
                 .isEqualTo(futureAt(7));
     }
@@ -631,9 +631,9 @@ class OutboundOrderServiceTest {
         OrderDto created = create(orgId, 20);
 
         assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(null, Long.MAX_VALUE)), ErrorCode.NOT_FOUND);
+                new OutboundOrderReq.UpdateDto(null, Long.MAX_VALUE, null, null)), ErrorCode.NOT_FOUND);
         assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(null, otherCustomerId)), ErrorCode.NOT_FOUND);
+                new OutboundOrderReq.UpdateDto(null, otherCustomerId, null, null)), ErrorCode.NOT_FOUND);
     }
 
     @Test
@@ -643,7 +643,7 @@ class OutboundOrderServiceTest {
         customerRepository.findById(inactiveId).orElseThrow().deactivate();
 
         assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(null, inactiveId)), ErrorCode.VALIDATION_FAILED);
+                new OutboundOrderReq.UpdateDto(null, inactiveId, null, null)), ErrorCode.VALIDATION_FAILED);
         assertThat(outboundOrderRepository.findById(created.id()).orElseThrow().getCustomer().getId())
                 .isEqualTo(customerId);
     }
@@ -653,7 +653,7 @@ class OutboundOrderServiceTest {
         OrderDto created = create(orgId, 20);
 
         assertApiError(() -> outboundOrderService.update(otherOrgId, otherUserId, created.id(),
-                new OutboundOrderReq.UpdateDto(futureAt(9), null)), ErrorCode.NOT_FOUND);
+                new OutboundOrderReq.UpdateDto(futureAt(9), null, null, null)), ErrorCode.NOT_FOUND);
     }
 
     @Test
@@ -662,7 +662,7 @@ class OutboundOrderServiceTest {
         outboundOrderService.cancel(orgId, userId, created.id());
 
         assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(futureAt(9), null)), ErrorCode.INVALID_STATE);
+                new OutboundOrderReq.UpdateDto(futureAt(9), null, null, null)), ErrorCode.INVALID_STATE);
     }
 
     @Test
@@ -672,7 +672,7 @@ class OutboundOrderServiceTest {
                 "status", OutboundStatus.WAITING_STOCK);
 
         OrderDto res = outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(futureAt(9), null));
+                new OutboundOrderReq.UpdateDto(futureAt(9), null, null, null));
 
         assertThat(res.status()).isEqualTo(OutboundStatus.REQUESTED);
     }
@@ -683,7 +683,7 @@ class OutboundOrderServiceTest {
         Long newCustomerId = secondCustomerId();
 
         outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(futureAt(10), newCustomerId));
+                new OutboundOrderReq.UpdateDto(futureAt(10), newCustomerId, null, null));
 
         List<AuditLog> logs = logsForAction("OUTBOUND_UPDATED");
         assertThat(logs).hasSize(1);
@@ -700,9 +700,64 @@ class OutboundOrderServiceTest {
         OrderDto created = create(orgId, 20);
 
         assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(),
-                new OutboundOrderReq.UpdateDto(null, null)), ErrorCode.VALIDATION_FAILED);
+                new OutboundOrderReq.UpdateDto(null, null, null, null)), ErrorCode.VALIDATION_FAILED);
 
         assertThat(logsForAction("OUTBOUND_UPDATED")).isEmpty();
+    }
+
+    @Test
+    void 요청일과_수량과_우선순위를_한_번에_바꾸고_각각_감사_로그를_남긴다() {
+        OrderDto created = create(orgId, 20);
+        Long lineId = created.lines().getFirst().id();
+
+        OrderDto res = outboundOrderService.update(orgId, userId, created.id(), new OutboundOrderReq.UpdateDto(
+                futureAt(9), null, OutboundPriority.HIGH, List.of(new OutboundOrderReq.UpdateLineDto(lineId, 30))));
+
+        assertThat(res.requestedDate()).isEqualTo(futureAt(9));
+        assertThat(res.priority()).isEqualTo(OutboundPriority.HIGH);
+        assertThat(res.lines().getFirst().requestedQuantity()).isEqualTo(30);
+        assertThat(res.status()).isEqualTo(OutboundStatus.REQUESTED);
+        assertThat(logsForAction("OUTBOUND_UPDATED")).hasSize(1);
+        assertThat(logsForAction("OUTBOUND_LINE_QUANTITY_CHANGED")).singleElement()
+                .satisfies(log -> assertThat(log.getChangeSummary()).contains("20 -> 30"));
+        assertThat(logsForAction("OUTBOUND_PRIORITY_CHANGED")).singleElement()
+                .satisfies(log -> assertThat(log.getChangeSummary()).contains("NORMAL -> HIGH"));
+    }
+
+    @Test
+    void 우선순위만_보내면_우선순위만_바꾼다() {
+        OrderDto created = create(orgId, 20);
+
+        OrderDto res = outboundOrderService.update(orgId, userId, created.id(),
+                new OutboundOrderReq.UpdateDto(null, null, OutboundPriority.LOW, null));
+
+        assertThat(res.priority()).isEqualTo(OutboundPriority.LOW);
+        assertThat(res.requestedDate()).isEqualTo(created.requestedDate());
+        assertThat(logsForAction("OUTBOUND_UPDATED")).isEmpty();
+    }
+
+    @Test
+    void 수량을_가용_재고보다_늘리면_재고_대기가_된다() {
+        OrderDto created = create(orgId, 20);
+        Long lineId = created.lines().getFirst().id();
+
+        OrderDto res = outboundOrderService.update(orgId, userId, created.id(), new OutboundOrderReq.UpdateDto(
+                null, null, null, List.of(new OutboundOrderReq.UpdateLineDto(lineId, STUB_AVAILABLE + 1))));
+
+        assertThat(res.status()).isEqualTo(OutboundStatus.WAITING_STOCK);
+    }
+
+    @Test
+    void 같은_라인을_두_번_보내거나_다른_요청의_라인을_보내면_거부한다() {
+        OrderDto created = create(orgId, 20);
+        Long lineId = created.lines().getFirst().id();
+        Long otherLineId = create(orgId, 10).lines().getFirst().id();
+
+        assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(), new OutboundOrderReq.UpdateDto(
+                null, null, null, List.of(new OutboundOrderReq.UpdateLineDto(lineId, 30),
+                        new OutboundOrderReq.UpdateLineDto(lineId, 40)))), ErrorCode.VALIDATION_FAILED);
+        assertApiError(() -> outboundOrderService.update(orgId, userId, created.id(), new OutboundOrderReq.UpdateDto(
+                null, null, null, List.of(new OutboundOrderReq.UpdateLineDto(otherLineId, 30)))), ErrorCode.NOT_FOUND);
     }
 
     // ---------- 복사 ----------

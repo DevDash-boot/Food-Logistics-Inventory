@@ -40,6 +40,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -271,27 +272,11 @@ public class OutboundOrderService {
     public OutboundOrderRes.OrderDto changeQuantity(Long organizationId, Long userId, Long id, Long lineId,
                                                     OutboundOrderReq.ChangeQuantityDto req) {
         OutboundOrder order = findOrderForModify(organizationId, id);
-        // 감사 로그에 남길 변경 전 수량. 상태·라인 검증은 changeLineQuantity가 한다.
-        Integer previousQuantity = order.getLines().stream()
-                .filter(item -> item.getId().equals(lineId))
-                .map(OutboundLine::getRequestedQuantity)
-                .findFirst()
-                .orElse(null);
         OutboundStatus previousStatus = order.getStatus();
+        Integer previousQuantity = requestedQuantityOf(order, lineId);
         order.changeLineQuantity(lineId, req.requestedQuantity());
         order.applyStockCheck(hasEnoughStock(organizationId, order));
-        eventPublisher.publishEvent(new AuditLogEvent(
-                organizationId,
-                userId,
-                "OUTBOUND_LINE_QUANTITY_CHANGED",
-                "OutboundOrder",
-                order.getId(),
-                "출고 라인 " + lineId
-                        + " 요청 수량: " + previousQuantity
-                        + " -> " + req.requestedQuantity()
-                        + ", 상태: " + previousStatus
-                        + " -> " + order.getStatus()
-        ));
+        publishQuantityChanged(organizationId, userId, order, lineId, previousQuantity, previousStatus);
         return new OutboundOrderRes.OrderDto(order);
     }
 
@@ -322,32 +307,60 @@ public class OutboundOrderService {
         return new OutboundOrderRes.OrderDto(order);
     }
 
-    // 출고 요청일·출고처 변경
+    // 출고 요청 변경: 요청일·출고처·상품 수량·우선순위를 한 트랜잭션에서 바꾸므로 하나라도 실패하면 모두 되돌아간다
     @Transactional
     public OutboundOrderRes.OrderDto update(Long organizationId, Long userId, Long id,
                                             OutboundOrderReq.UpdateDto req) {
         OutboundOrder order = findOrderForModify(organizationId, id);
+        List<OutboundOrderReq.UpdateLineDto> lines = req.lines() == null ? List.of() : req.lines();
+        boolean infoChanged = req.requestedDate() != null || req.customerId() != null;
+        if (!infoChanged && req.priority() == null && lines.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "변경할 값을 하나 이상 보내야 합니다.");
+        }
         // 감사 로그에 남길 변경 전 값
         LocalDateTime previousDate = order.getRequestedDate();
         Customer previousCustomer = order.getCustomer();
         OutboundStatus previousStatus = order.getStatus();
-        if (req.requestedDate() != null) {
-            validateRequestedDate(organizationId, req.requestedDate());
+        OutboundPriority previousPriority = order.getPriority();
+        Map<Long, Integer> previousQuantities = new LinkedHashMap<>();
+
+        if (infoChanged) {
+            if (req.requestedDate() != null) {
+                validateRequestedDate(organizationId, req.requestedDate());
+            }
+            Customer customer = req.customerId() == null ? null
+                    : customerService.getActiveCustomer(organizationId, req.customerId());
+            order.changeRequestInfo(req.requestedDate(), customer);
         }
-        Customer customer = req.customerId() == null ? null
-                : customerService.getActiveCustomer(organizationId, req.customerId());
-        order.changeRequestInfo(req.requestedDate(), customer);
+        for (OutboundOrderReq.UpdateLineDto line : lines) {
+            if (previousQuantities.containsKey(line.lineId())) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "같은 출고 라인을 두 번 보낼 수 없습니다.");
+            }
+            previousQuantities.put(line.lineId(), requestedQuantityOf(order, line.lineId()));
+            order.changeLineQuantity(line.lineId(), line.requestedQuantity());
+        }
+        if (req.priority() != null) {
+            order.changePriority(req.priority());
+        }
         order.applyStockCheck(hasEnoughStock(organizationId, order));
-        eventPublisher.publishEvent(new AuditLogEvent(
-                organizationId,
-                userId,
-                "OUTBOUND_UPDATED",
-                "OutboundOrder",
-                order.getId(),
-                "요청일: " + previousDate + " -> " + order.getRequestedDate()
-                        + ", 출고처: " + previousCustomer.getId() + " -> " + order.getCustomer().getId()
-                        + ", 상태: " + previousStatus + " -> " + order.getStatus()
-        ));
+
+        if (infoChanged) {
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    organizationId,
+                    userId,
+                    "OUTBOUND_UPDATED",
+                    "OutboundOrder",
+                    order.getId(),
+                    "요청일: " + previousDate + " -> " + order.getRequestedDate()
+                            + ", 출고처: " + previousCustomer.getId() + " -> " + order.getCustomer().getId()
+                            + ", 상태: " + previousStatus + " -> " + order.getStatus()
+            ));
+        }
+        previousQuantities.forEach((lineId, previousQuantity) ->
+                publishQuantityChanged(organizationId, userId, order, lineId, previousQuantity, previousStatus));
+        if (req.priority() != null) {
+            publishPriorityChanged(organizationId, userId, order, previousPriority);
+        }
         return new OutboundOrderRes.OrderDto(order);
     }
 
@@ -359,6 +372,39 @@ public class OutboundOrderService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "출고 요청을 찾을 수 없습니다."));
         OutboundPriority previousPriority = order.getPriority();
         order.changePriority(priority);
+        publishPriorityChanged(organizationId, userId, order, previousPriority);
+        return new OutboundOrderRes.OrderDto(order);
+    }
+
+    // 라인의 지금 요청 수량, 없는 라인은 null (없는 라인 검증은 changeLineQuantity가 한다)
+    private Integer requestedQuantityOf(OutboundOrder order, Long lineId) {
+        return order.getLines().stream()
+                .filter(line -> line.getId().equals(lineId))
+                .map(OutboundLine::getRequestedQuantity)
+                .findFirst()
+                .orElse(null);
+    }
+
+    // 요청 수량 변경 감사 로그
+    private void publishQuantityChanged(Long organizationId, Long userId, OutboundOrder order, Long lineId,
+                                        Integer previousQuantity, OutboundStatus previousStatus) {
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "OUTBOUND_LINE_QUANTITY_CHANGED",
+                "OutboundOrder",
+                order.getId(),
+                "출고 라인 " + lineId
+                        + " 요청 수량: " + previousQuantity
+                        + " -> " + requestedQuantityOf(order, lineId)
+                        + ", 상태: " + previousStatus
+                        + " -> " + order.getStatus()
+        ));
+    }
+
+    // 우선순위 변경 감사 로그
+    private void publishPriorityChanged(Long organizationId, Long userId, OutboundOrder order,
+                                        OutboundPriority previousPriority) {
         eventPublisher.publishEvent(new AuditLogEvent(
                 organizationId,
                 userId,
@@ -367,7 +413,6 @@ public class OutboundOrderService {
                 order.getId(),
                 "출고 우선순위: " + previousPriority + " -> " + order.getPriority()
         ));
-        return new OutboundOrderRes.OrderDto(order);
     }
 
     // 출고 요청일은 신청 시각 기준 가장 이른 출고일 이후여야 한다(마감 시각 전 오늘, 이후 내일)

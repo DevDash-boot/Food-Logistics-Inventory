@@ -136,6 +136,22 @@ class AllocationApiContractTest {
         stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), quantity);
     }
 
+    // 전부 할당되지 않으면 피킹 작업이 없어 LOT 번호를 할당 응답에서만 볼 수 있다
+    @Test
+    void 재고가_모자라_대기_중이어도_할당_결과에_LOT_번호가_있다() throws Exception {
+        lot(4);
+
+        mockMvc.perform(post(BASE + "/allocate", orderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("WAITING_STOCK"))
+                .andExpect(jsonPath("$.data.allocations[0].lotNumber").value("LOT-1"));
+
+        mockMvc.perform(get(BASE + "/allocations", orderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].quantity").value(4))
+                .andExpect(jsonPath("$.data[0].lotNumber").value("LOT-1"));
+    }
+
     @Test
     void 할당하고_조회하고_해제하면_모두_200이다() throws Exception {
         lot(10);

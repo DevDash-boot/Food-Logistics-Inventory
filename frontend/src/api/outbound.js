@@ -9,9 +9,8 @@ export const fetchSummary = () => get(`${ORDERS}/summary`)
 export const fetchOrder = (id) => get(`${ORDERS}/${id}`)
 export const fetchStockCheck = (id) => get(`${ORDERS}/${id}/stock-check`)
 export const createOrder = (body) => post(ORDERS, body)
+// 출고일·출고처·우선순위·상품 수량 중 보낸 값만 한 번에 바꾼다
 export const updateOrder = (id, body) => patch(`${ORDERS}/${id}`, body)
-export const changeLineQuantity = (id, lineId, requestedQuantity) =>
-  patch(`${ORDERS}/${id}/lines/${lineId}`, { requestedQuantity })
 export const changePriority = (id, priority) => patch(`${ORDERS}/${id}/priority`, { priority })
 // 출고일을 보내지 않으면 서버가 가장 이른 출고일로 정한다
 export const copyOrder = (id) => post(`${ORDERS}/${id}/copy`, {})
@@ -30,6 +29,8 @@ export const fetchShippedOn = async (date) => {
 // FEFO 할당
 export const fetchAllocations = (id) => get(`${ORDERS}/${id}/allocations`)
 export const allocateOrder = (id) => post(`${ORDERS}/${id}/allocate`)
+// 재고 일부만 잡은 채 minutes분 넘게 기다리는 요청 (기본 하루)
+export const fetchPartialAllocations = (minutes = 1440) => get(`${ORDERS}/partial-allocations`, { minutes })
 export const releaseOrder = (id) => post(`${ORDERS}/${id}/release`)
 
 // 피킹 작업 목록. 응답 lines[]에 위치 코드, LOT 번호, 할당 수량, 피킹 수량이 있다. sort는 id만 허용된다.
@@ -43,6 +44,9 @@ export const fetchStalledTasks = (minutes = 60) => get('/api/picking-tasks/stall
 export const fetchSlowTasks = (from, to, factor = 2.0) =>
   get('/api/picking-tasks/slow', { from, to, factor })
 export const fetchShortReasons = (from, to) => get('/api/picking-tasks/short-reasons', { from, to })
+
+// 덜 담은 뒤 아직 실사하지 않은 재고
+export const fetchShortStocks = () => get('/api/picking-tasks/short-stocks')
 
 // 피킹 담당자 변경 (조직 관리자만)
 export const reassignPicking = (taskId, assigneeId) =>

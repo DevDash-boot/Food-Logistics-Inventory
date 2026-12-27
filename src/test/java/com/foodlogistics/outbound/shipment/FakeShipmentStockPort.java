@@ -2,6 +2,7 @@ package com.foodlogistics.outbound.shipment;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,11 @@ public class FakeShipmentStockPort implements ShipmentStockPort {
 
     public synchronized List<ShipCall> shipCalls() {
         return List.copyOf(shipCalls);
+    }
+
+    // 가짜 재고에는 보관 위치가 없어 잠글 것이 없다.
+    @Override
+    public void lockLocations(Long organizationId, Collection<Long> inventoryBalanceIds) {
     }
 
     @Override

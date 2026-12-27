@@ -23,16 +23,15 @@ const STEP_OF = {
 }
 
 async function load(id) {
-  const [order, allocations, task, products, history] = await Promise.all([
+  const [order, allocations, task, history] = await Promise.all([
     api.fetchOrder(id),
     api.fetchAllocations(id),
     api.fetchPickingTask(id),
-    api.fetchProducts(),
     // 이력을 못 읽어도 나머지는 보여 준다
     api.fetchHistory(id).catch(() => null),
   ])
   const shipment = order.status === 'SHIPPED' ? await api.fetchShipment(id).catch(() => null) : null
-  return { order, allocations, task, products, history, shipment }
+  return { order, allocations, task, history, shipment }
 }
 
 function OutboundDetailPage() {
@@ -113,11 +112,9 @@ function OutboundDetailPage() {
     return error ? <ErrorText>{error}</ErrorText> : <Loading />
   }
 
-  const { order, allocations, task, products, history, shipment } = data
+  const { order, allocations, task, history, shipment } = data
   const { status } = order
   const step = STEP_OF[status]
-  const productName = (productId) =>
-    products.find((product) => product.id === productId)?.name ?? `상품 ${productId}`
   const activeAllocations = allocations.filter((a) => a.status !== 'RELEASED')
   const hasAllocated = allocations.some((a) => a.status === 'ALLOCATED')
   const beforeAllocation = status === 'REQUESTED' || status === 'WAITING_STOCK'
@@ -126,8 +123,6 @@ function OutboundDetailPage() {
   const pickedTotal = task ? task.lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : 0
   const shortTotal = allocatedTotal - pickedTotal
 
-  // 할당·확정 결과에는 LOT 번호가 없어 피킹 라인에서 찾는다.
-  const lotLabel = (matches, lotId) => task?.lines.find(matches)?.lotNumber ?? `LOT ${lotId}`
   // 같은 LOT의 줄 구분용 입력란 이름
   const lotName = (line) => {
     const duplicated = task.lines.filter((l) => l.inventoryLotId === line.inventoryLotId).length > 1
@@ -208,7 +203,6 @@ function OutboundDetailPage() {
         <OutboundEditForm
           order={order}
           priorityOnly={!beforeAllocation || hasAllocated}
-          productName={productName}
           busy={busy}
           serverError={editError}
           onSave={saveEdit}
@@ -233,7 +227,7 @@ function OutboundDetailPage() {
             <tbody>
               {order.lines.map((line) => (
                 <tr key={line.id}>
-                  <td>{productName(line.productId)}</td>
+                  <td>{line.productName}</td>
                   <td className="ob-num">{line.requestedQuantity}</td>
                   {beforeAllocation && <td className="ob-num">{line.availableQuantity ?? '-'}</td>}
                 </tr>
@@ -258,10 +252,8 @@ function OutboundDetailPage() {
               <tbody>
                 {activeAllocations.map((allocation) => (
                   <tr key={allocation.id}>
-                    <td>
-                      {productName(order.lines.find((line) => line.id === allocation.outboundLineId)?.productId)}
-                    </td>
-                    <td>{lotLabel((l) => l.allocationId === allocation.id, allocation.inventoryLotId)}</td>
+                    <td>{order.lines.find((line) => line.id === allocation.outboundLineId)?.productName ?? '-'}</td>
+                    <td>{allocation.lotNumber ?? `LOT ${allocation.inventoryLotId}`}</td>
                     <td className="ob-num">{allocation.quantity}</td>
                   </tr>
                 ))}
@@ -431,7 +423,7 @@ function OutboundDetailPage() {
               <>
                 <p>
                   실출고 <b>{pickedTotal}</b>개 (할당 {allocatedTotal}개)
-                  {shortTotal > 0 && ` · 덜 담은 ${shortTotal}개는 출고 가능 재고로 돌아갑니다`}
+                  {shortTotal > 0 && ` · 덜 담은 ${shortTotal}개는 출고 가능 재고로 돌아가고 실사할 재고에 표시됩니다`}
                 </p>
                 <p className="ob-muted">
                   검수에 합격한 요청만 확정할 수 있고, 합격 여부는 서버가 확인합니다. 확정하면 재고가 차감되며 되돌릴 수

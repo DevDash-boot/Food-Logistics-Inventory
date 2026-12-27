@@ -16,7 +16,7 @@
 |---|---|
 | `AssistantChangeValidatorTest` | 화면에 없는 입력란, 숫자·날짜·날짜+시각 형식, 선택지에 없는 값, 민감한 입력란 거절, 되묻기 전환 |
 | `AssistantAmbiguityGuardTest` | 이름이 비슷한 입력란의 되묻기, 한쪽만 말했을 때 그 입력란만 유지, 둘 다 말했을 때 통과, 이름에 숫자가 있는 입력란을 짧은 답으로 고르기 |
-| `AssistantLookupFallbackTest` | 서버가 직접 조회할 질문의 판별, 값 없이 고쳐 달라는 말의 판별, 삭제 요청의 판별, 조회하지 못했을 때의 안내 문구 |
+| `AssistantLookupFallbackTest` | 서버가 직접 조회할 질문의 판별, 값 없이 고쳐 달라는 말의 판별, 삭제 요청의 판별, 출고 현황의 한글 상태 이름, 조회하지 못했을 때의 안내 문구 |
 | `AssistantDraftConverterTest` | 뒤에 붙은 빈 중복 키가 앞의 답을 지우지 않음 |
 | `AssistantSourcePolicyTest` | 문서 답변에만 출처 표시, DB 조회·화면 값·답하지 못한 경우 출처 없음 |
 | `AssistantControllerTest` | 지시 API의 정상 흐름과 `400`·`401`·`403`·`503`, 대화 이어가기, 되물은 뒤 답하기(`말고` 포함), 재시작 후 대화 유지, 재색인 권한 |

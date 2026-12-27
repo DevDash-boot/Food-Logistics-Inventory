@@ -32,7 +32,7 @@ function HandoverTable({ items, userId }) {
               <td className="bd-title">
                 <Link to={to(post)}>{post.title}</Link> {mine(post)}
               </td>
-              <td>#{post.writerId}</td>
+              <td>{post.writerName}</td>
               <td className="bd-num">{day(post.createdAt)}</td>
             </tr>
           ))}

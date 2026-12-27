@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -188,15 +190,43 @@ public class AllocationService {
         } else {
             pickingService.removeNotStarted(outboundOrder);
         }
-        // 재고를 되돌리고 RELEASED로 변경
+        // 4. 재고와 출고 요청 상태를 되돌림
+        returnStock(organizationId, userId, outboundOrder, allocations, "할당 해제");
+        return resultOf(organizationId, outboundOrder, allocations);
+    }
+
+    // 재고를 되돌려 할당을 RELEASED로, 출고 요청을 REQUESTED로 바꾸고 감사 로그를 남긴다.
+    private void returnStock(Long organizationId, Long userId, OutboundOrder outboundOrder,
+                             List<Allocation> allocations, String label) {
         for (Allocation allocation : allocations) {
-            allocationStockPort.release(organizationId, userId, outboundOrderId, allocation.getInventoryBalanceId(), allocation.getQuantity());
+            allocationStockPort.release(organizationId, userId, outboundOrder.getId(),
+                    allocation.getInventoryBalanceId(), allocation.getQuantity());
             allocation.release();
         }
-        // 4. 출고 요청 상태를 REQUESTED로 되돌림
         outboundOrder.releaseAllocation();
-        publishAudit(organizationId, userId, "OUTBOUND_ALLOCATION_RELEASED", outboundOrder, "할당 해제", allocations);
-        return resultOf(organizationId, outboundOrder, allocations);
+        publishAudit(organizationId, userId, "OUTBOUND_ALLOCATION_RELEASED", outboundOrder, label, allocations);
+    }
+
+    // 기준 시각보다 먼저 재고 일부만 잡은 요청의 할당을 푼다. 풀었으면 원래 할당한 사용자를 돌려준다.
+    // 잠금을 얻은 뒤 다시 확인하므로, 그사이 사람이 풀었거나 다시 할당한 요청은 건드리지 않는다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Optional<Long> releaseExpiredPartial(Long organizationId, Long outboundOrderId, LocalDateTime allocatedBefore) {
+        OutboundOrder outboundOrder = outboundOrderRepository.findForUpdate(outboundOrderId, organizationId).orElse(null);
+        if (outboundOrder == null || outboundOrder.getStatus() != OutboundStatus.WAITING_STOCK) {
+            return Optional.empty();
+        }
+        List<Allocation> allocations = allocationRepository
+                .findByOutboundOrderIdAndAllocationStatus(outboundOrderId, AllocationStatus.ALLOCATED).stream()
+                .sorted(Allocation.STOCK_LOCK_ORDER).toList();
+        if (allocations.stream().noneMatch(allocation -> allocation.getCreatedAt().isBefore(allocatedBefore))) {
+            return Optional.empty();
+        }
+        // 거래 이력과 감사 로그에는 사용자가 꼭 있어야 해서, 할당한 사용자로 남기고 자동 해제임을 적는다.
+        Long userId = allocationRepository
+                .findLastAllocatorId(allocations.getFirst().getInventoryBalanceId(), outboundOrderId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "할당한 사용자를 찾을 수 없습니다."));
+        returnStock(organizationId, userId, outboundOrder, allocations, "오래된 부분 할당 자동 해제");
+        return Optional.of(userId);
     }
 
     // 할당·해제 감사 로그: 같은 트랜잭션에서 남아 작업이 롤백되면 함께 사라진다.
@@ -218,13 +248,14 @@ public class AllocationService {
         return new AllocationRes.ResultDto(order.getId(), order.getStatus(), toDtos(organizationId, order, allocations));
     }
 
-    // 할당마다 유통기한, 유통기한 순번, 출고 요청일 기준 잔여 일수를 채운다.
+    // 할당마다 유통기한, 유통기한 순번, 출고 요청일 기준 잔여 일수, LOT 번호를 채운다.
     private List<AllocationRes.AllocationDto> toDtos(Long organizationId, OutboundOrder order, List<Allocation> allocations) {
         if (allocations.isEmpty()) {
             return List.of();
         }
         Set<Long> lotIds = allocations.stream().map(Allocation::getInventoryLotId).collect(Collectors.toSet());
         Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
+        Map<Long, String> lotNumbers = allocationStockPort.getLotNumbers(organizationId, lotIds);
         LocalDate baseDate = baseDate(order);
 
         Map<Allocation, Integer> ranks = new IdentityHashMap<>();
@@ -248,8 +279,22 @@ public class AllocationService {
                 return new AllocationRes.AllocationDto(allocation);
             }
             return new AllocationRes.AllocationDto(allocation, expirationDate, ranks.get(allocation),
-                    FefoAllocator.remainingDays(baseDate, expirationDate));
+                    FefoAllocator.remainingDays(baseDate, expirationDate),
+                    lotNumbers.get(allocation.getInventoryLotId()));
         }).toList();
+    }
+
+    // 재고 일부만 잡은 채 오래 기다리는 출고 요청. 서로 필요한 재고를 나눠 잡고 멈춘 요청을 찾는 데 쓴다.
+    public List<AllocationRes.PartialAllocationDto> partialAllocations(Long organizationId, int minutes) {
+        if (minutes < 1) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "대기 기준은 1분 이상이어야 합니다.");
+        }
+        LocalDateTime now = LocalDateTime.now(outboundClock);
+        return allocationRepository.findPartialAllocations(organizationId, now.minusMinutes(minutes)).stream()
+                .map(row -> new AllocationRes.PartialAllocationDto(row.outboundOrderId(), row.customerName(),
+                        row.requestedDate(), row.allocatedQuantity(), row.allocatedAt(),
+                        Duration.between(row.allocatedAt(), now).toMinutes()))
+                .toList();
     }
 
     // 할당 결과 조회: 없거나 다른 조직의 요청이면 404, 할당이 없으면 빈 목록
