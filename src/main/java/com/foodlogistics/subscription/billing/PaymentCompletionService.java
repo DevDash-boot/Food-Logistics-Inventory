@@ -41,7 +41,7 @@ public class PaymentCompletionService {
 
         Subscription subscription = payment.getSubscription();
 
-        // 웹훅 트랜잭션에서 앞선 읽기가 만든 스냅샷 대신 최신 구독 상태를 잠금과 함께 읽는다.
+
         entityManager.refresh(subscription, LockModeType.PESSIMISTIC_WRITE);
 
         if (payment.getStatus() == PaymentStatus.PAID) {
@@ -55,8 +55,22 @@ public class PaymentCompletionService {
                         subscription.getId(),
                         "구독 상태: PENDING → ACTIVE"
                 ));
+            } else if ((subscription.getStatus() == SubscriptionStatus.ACTIVE
+                    || subscription.getStatus() == SubscriptionStatus.PAST_DUE)
+                    && subscription.getCurrentPeriodEnd() != null
+                    && !subscription.getCurrentPeriodEnd().isAfter(verifiedPayment.paidAt())) {
+                SubscriptionStatus previousStatus = subscription.getStatus();
+                subscription.completeRenewal(verifiedPayment.paidAt());
+                eventPublisher.publishEvent(new AuditLogEvent(
+                        subscription.getOrganization().getId(),
+                        payment.getCreatedBy().getId(),
+                        "SUBSCRIPTION_RENEWED",
+                        "Subscription",
+                        subscription.getId(),
+                        "구독 갱신: " + previousStatus + " → " + subscription.getStatus()
+                ));
             }
-            // 이미 결제 완료된 건은 구독 상태가 후속 전이됐더라도 재처리하지 않는다.
+
             return subscription;
         }
 
@@ -65,9 +79,15 @@ public class PaymentCompletionService {
                     "포트원은 결제 완료지만 DB 결제 상태는 " + payment.getStatus() + "입니다"
             );
         }
-        if (subscription.getStatus() != SubscriptionStatus.PENDING) {
+
+        SubscriptionStatus previousStatus = subscription.getStatus();
+        boolean initialPayment = previousStatus == SubscriptionStatus.PENDING;
+        boolean renewalPayment = previousStatus == SubscriptionStatus.ACTIVE
+                || previousStatus == SubscriptionStatus.PAST_DUE;
+
+        if (!initialPayment && !renewalPayment) {
             throw new PaymentVerificationMismatchException(
-                    "결제 완료를 반영할 수 없는 구독 상태입니다: " + subscription.getStatus()
+                    "결제 완료를 반영할 수 없는 구독 상태입니다: " + previousStatus
             );
         }
 
@@ -82,15 +102,19 @@ public class PaymentCompletionService {
                 "구독 결제 완료: " + verifiedPayment.amount()
         ));
 
-        subscription.activate(verifiedPayment.paidAt());
+        if (initialPayment) {
+            subscription.activate(verifiedPayment.paidAt());
+        } else {
+            subscription.completeRenewal(verifiedPayment.paidAt());
+        }
 
         eventPublisher.publishEvent(new AuditLogEvent(
                 subscription.getOrganization().getId(),
                 payment.getCreatedBy().getId(),
-                "SUBSCRIPTION_ACTIVATED",
+                initialPayment ? "SUBSCRIPTION_ACTIVATED" : "SUBSCRIPTION_RENEWED",
                 "Subscription",
                 subscription.getId(),
-                "구독 상태: PENDING → ACTIVE"
+                "구독 상태: " + previousStatus + " → " + subscription.getStatus()
         ));
 
         return subscription;

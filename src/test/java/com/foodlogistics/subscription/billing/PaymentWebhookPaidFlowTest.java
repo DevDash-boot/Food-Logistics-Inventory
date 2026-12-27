@@ -406,6 +406,81 @@ class PaymentWebhookPaidFlowTest {
     }
 
     @Test
+    void cancelledWebhookCompletesPendingRefundExactlyOnce() {
+        String suffix = UUID.randomUUID().toString();
+        BigDecimal amount = new BigDecimal("200000");
+        LocalDateTime paidAt = LocalDateTime.now();
+
+        Organization organization = organizationRepository.save(
+                new Organization("webhook-refund-test-" + suffix)
+        );
+        User createdBy = createTestUser(organization, suffix);
+        SubscriptionPlan plan = subscriptionPlanRepository.save(
+                SubscriptionPlan.create(
+                        "WHR-" + suffix,
+                        "환불 웹훅 테스트 플랜",
+                        amount,
+                        "KRW"
+                )
+        );
+        BillingKey billingKey = billingKeyRepository.save(
+                BillingKey.create(organization, "billing-refund-" + suffix, "카드")
+        );
+        Subscription subscription = subscriptionRepository.save(
+                Subscription.create(organization, plan, billingKey)
+        );
+
+        String paymentId = "webhook-refund-payment-" + suffix;
+        Payment payment = Payment.create(subscription, createdBy, paymentId, amount);
+        payment.markPaid(amount, paidAt);
+        payment.markRefundPending();
+        subscription.activate(paidAt);
+        paymentRepository.saveAndFlush(payment);
+        subscriptionRepository.saveAndFlush(subscription);
+
+        given(portOnePaymentGateway.getPayment(paymentId))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        paymentId,
+                        "CANCELLED",
+                        amount,
+                        paidAt
+                ));
+
+        String eventId = "event-refund-" + suffix;
+        PortOneWebhookPayload payload = new PortOneWebhookPayload(
+                "Transaction.Cancelled",
+                OffsetDateTime.now(),
+                new PortOneWebhookPayload.Data(
+                        "store-test",
+                        paymentId,
+                        "transaction-refund-" + suffix,
+                        null
+                )
+        );
+
+        paymentWebhookService.process(eventId, payload);
+        paymentWebhookService.process(eventId, payload);
+
+        Payment savedPayment = paymentRepository.findByPaymentId(paymentId).orElseThrow();
+        Subscription savedSubscription =
+                subscriptionRepository.findById(subscription.getId()).orElseThrow();
+
+        assertThat(savedPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(savedPayment.getRefundedAmount()).isEqualByComparingTo(amount);
+        assertThat(savedPayment.getRefundedAt()).isNotNull();
+        assertThat(savedSubscription.getStatus()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(webhookEventRepository.existsByEventId(eventId)).isTrue();
+
+        var logs = auditLogRepository
+                .searchByOrganization(organization.getId(), PageRequest.of(0, 20))
+                .getContent();
+
+        assertThat(logs)
+                .extracting(AuditLog::getAction)
+                .containsExactlyInAnyOrder("PAYMENT_REFUNDED", "SUBSCRIPTION_CANCELLED");
+    }
+
+    @Test
     void failedWebhookMarksPaymentFailedAndRecordsAuditLog() {
         String suffix = UUID.randomUUID().toString();
         BigDecimal amount = new BigDecimal("200000");

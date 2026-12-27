@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain.product;
 
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -33,10 +35,10 @@ public class Product {
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false, length = 50)
     private String sku; // 	재고의 종류. 상품코드
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false, length = 100)
     private String name; // 상품 표시명
 
     @Enumerated(EnumType.STRING)
@@ -57,6 +59,14 @@ public class Product {
     @JoinColumn(name = "product_category_id")
     private ProductCategory category;
 
+    @Builder.Default
+    @Column(name = "imminent_days", nullable = false)
+    private int imminentDays = 7; //유통기한 일박 기준 일 수
+
+    @Builder.Default
+    @Column(name = "min_shippable_days", nullable = false)
+    private int minShippableDays = 1; // 출고 허용 최소 잔여 일수
+
     public void changeCategory(ProductCategoryGroup categoryGroup, ProductCategory category) {
         this.categoryGroup = categoryGroup;
         this.category = category;
@@ -68,5 +78,21 @@ public class Product {
 
     public void changeStatus(InventoryStatus status) {
         this.status = status;
+    }
+
+    public void changeImminentDays(int imminentDays) {
+        if (imminentDays < 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        this.imminentDays = imminentDays;
+    }
+
+    public void changeMinShippableDays(int minShippableDays) {
+        if (minShippableDays < 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        this.minShippableDays = minShippableDays;
     }
 }

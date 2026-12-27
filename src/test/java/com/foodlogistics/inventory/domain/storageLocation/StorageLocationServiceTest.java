@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain.storageLocation;
 
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
+
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.InventoryStatus;
@@ -22,7 +24,8 @@ import static org.mockito.Mockito.when;
 class StorageLocationServiceTest {
     private final StorageLocalRepository locations = mock(StorageLocalRepository.class);
     private final WarehouseRepository warehouses = mock(WarehouseRepository.class);
-    private final StorageLocationService service = new StorageLocationService(locations, warehouses);
+    private final InventoryBalanceRepository balances = mock(InventoryBalanceRepository.class);
+    private final StorageLocationService service = new StorageLocationService(locations, warehouses, balances);
 
     @Test
     void deletesLocationAndPreventsReactivation() {

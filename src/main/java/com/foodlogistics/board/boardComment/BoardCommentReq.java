@@ -14,4 +14,11 @@ public class BoardCommentReq {
             @NotBlank(message = "내용은 필수입니다.")
             @Size(max = 1000, message = "내용은 1000자 이하입니다.") String content) {
     }
+
+    // 댓글 수정
+    @Schema(name = "CommentUpdateDto")
+    public record UpdateCommentDto(
+            @NotBlank(message = "내용은 필수입니다.")
+            @Size(max = 1000, message = "내용은 1000자 이하입니다.") String content) {
+    }
 }

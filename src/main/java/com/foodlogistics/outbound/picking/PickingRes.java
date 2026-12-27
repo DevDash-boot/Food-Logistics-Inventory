@@ -1,53 +1,72 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
-import lombok.Getter;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 
 public class PickingRes {
 
     // 피킹 작업 응답
-    @Getter
-    public static class PickingTaskDto {
-        private final Long id;
-        private final Long outboundOrderId;
-        private final OutboundStatus outboundStatus;
-        private final PickingStatus pickingStatus;
-        private final Long assigneeId;    // 시작 전에는 null
-        private final List<PickingLineDto> lines;
-
-        public PickingTaskDto(PickingTask pickingTask) {
-            this.id = pickingTask.getId();
-            this.outboundOrderId = pickingTask.getOutboundOrder().getId();
-            this.outboundStatus = pickingTask.getOutboundOrder().getStatus();
-            this.pickingStatus = pickingTask.getStatus();
-            this.assigneeId = pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId();
-            this.lines = pickingTask.getLines().stream()
-                    .map(PickingLineDto::new)
+    public record PickingTaskDto(Long id, Long outboundOrderId, OutboundStatus outboundStatus,
+                                 PickingStatus pickingStatus, Long assigneeId, List<PickingLineDto> lines,
+                                 OutboundPriority priority, Long waveId) {
+        public PickingTaskDto(PickingTask pickingTask, List<PickingLine> sortedLines,
+                              Map<Long, String> locationCodes, Map<Long, String> lotNumbers,
+                              Map<Long, LocalDate> expirations) {
+            this(pickingTask.getId(), pickingTask.getOutboundOrder().getId(),
+                    pickingTask.getOutboundOrder().getStatus(), pickingTask.getStatus(),
+                    pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId(),
+                    toLineDtos(sortedLines, locationCodes, lotNumbers, expirations), pickingTask.getOutboundOrder().getPriority(),
+                    pickingTask.getWave() == null ? null : pickingTask.getWave().getId());
+        }
+        private static List<PickingLineDto> toLineDtos(List<PickingLine> lines, Map<Long, String> locationCodes,
+                                                       Map<Long, String> lotNumbers,
+                                                       Map<Long, LocalDate> expirations) {
+            return IntStream.range(0, lines.size())
+                    .mapToObj(i -> new PickingLineDto(lines.get(i),
+                            locationCodes.get(lines.get(i).getAllocation().getInventoryBalanceId()),
+                            lotNumbers.get(lines.get(i).getAllocation().getInventoryLotId()),
+                            expirations.get(lines.get(i).getAllocation().getInventoryLotId()), i + 1))
                     .toList();
         }
     }
 
-    // 피킹 라인 응답
-    @Getter
-    public static class PickingLineDto {
-        private final Long id;
-        private final Long allocationId;
-        private final Long inventoryBalanceId;    // todo - 인벤토리 구현 후 수정
-        private final Long inventoryLotId;        // todo - 인벤토리 구현 후 수정
-        private final int allocatedQuantity;
-        private final Integer quantity;           // 피킹 전에는 null
-        private final String shortReason;
+    // 작업자별 피킹 생산성
+    public record ProductivityDto(Long assigneeId, String assigneeName, long completedCount,
+                                  long averageSeconds, double shortRate) {}
 
-        public PickingLineDto(PickingLine pickingLine) {
-            this.id = pickingLine.getId();
-            this.allocationId = pickingLine.getAllocation().getId();
-            this.inventoryBalanceId = pickingLine.getAllocation().getInventoryBalanceId();
-            this.inventoryLotId = pickingLine.getAllocation().getInventoryLotId();
-            this.allocatedQuantity = pickingLine.getAllocation().getQuantity();
-            this.quantity = pickingLine.getQuantity();
-            this.shortReason = pickingLine.getShortReason();
+    // 생산성 일자별 추이
+    public record DailyProductivityDto(LocalDate date, long completedCount, long averageSeconds, double shortRate) {}
+
+    // 오래 방치된 진행 중 작업
+    public record StalledTaskDto(Long taskId, Long outboundOrderId, Long assigneeId,
+                                 String assigneeName, LocalDateTime startedAt, long elapsedMinutes) {}
+
+    // 평균보다 오래 걸려 완료한 작업
+    public record SlowTaskDto(Long taskId, Long outboundOrderId, Long assigneeId, String assigneeName,
+                              LocalDateTime completedAt, long durationSeconds, long averageSeconds) {}
+
+    // 부족 사유별 통계
+    public record ShortReasonDto(String reason, long lineCount, long shortQuantity) {}
+
+    // 담당자 선택
+    public record AssigneeDto(Long id, String name){}
+
+    // 피킹 라인 응답
+    public record PickingLineDto(Long id, Long allocationId, Long inventoryBalanceId, Long inventoryLotId,
+                                 int allocatedQuantity, Integer quantity, String shortReason, String locationCode,
+                                 String lotNumber, LocalDate expirationDate, int pickSequence) {
+        public PickingLineDto(PickingLine pickingLine, String locationCode, String lotNumber,
+                              LocalDate expirationDate, int pickSequence) {
+            this(pickingLine.getId(), pickingLine.getAllocation().getId(),
+                    pickingLine.getAllocation().getInventoryBalanceId(), pickingLine.getAllocation().getInventoryLotId(),
+                    pickingLine.getAllocation().getQuantity(), pickingLine.getQuantity(), pickingLine.getShortReason(),
+                    locationCode, lotNumber, expirationDate, pickSequence);
         }
     }
 }

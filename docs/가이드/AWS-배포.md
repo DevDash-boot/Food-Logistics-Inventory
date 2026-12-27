@@ -25,7 +25,7 @@ flowchart LR
 | main push(머지) | 실행 | 실행 |
 | 수동 실행(`workflow_dispatch`) | 실행 | 실행(선택한 브랜치 코드로 배포) |
 
-React 화면은 이 흐름과 별개로 `frontend`·`pages` job이 GitHub Pages에 배포한다([React 개발 가이드](React-개발-가이드.md)). `DEPLOY_ENABLED`의 영향을 받지 않는다.
+React 화면은 이 흐름과 별개로 `frontend`·`pages` job이 GitHub Pages에 배포한다([React 개발 가이드](React-개발-가이드.md)). 서버 테스트와 마이그레이션 검사가 모두 통과하고 서버 배포가 실패하지 않아야 올라간다. `DEPLOY_ENABLED`가 꺼져 서버 배포를 건너뛴 날에는 화면만 올라간다.
 
 deploy는 저장소 변수 `DEPLOY_ENABLED`가 `true`일 때만 실행된다. 변수가 없거나 `false`이면 test만 돌고 deploy는 건너뛴다(skipped). EC2를 중지해 둘 때 끄고, 다시 켤 때 `true`로 바꾼다. `Settings → Secrets and variables → Actions → Variables`에서 바꾸거나 아래 명령을 쓴다.
 
@@ -34,7 +34,7 @@ gh variable set DEPLOY_ENABLED --body false
 gh variable set DEPLOY_ENABLED --body true
 ```
 
-- 테스트는 H2로 실행되므로 CI에 MySQL이 필요 없다.
+- 테스트는 H2로 실행되므로 `test` job에는 MySQL이 필요 없다. 대신 `migration-mysql` job이 MySQL 8.4 컨테이너에 Flyway 마이그레이션 전체를 적용하고 엔티티와 스키마가 맞는지(`prod` 프로필의 `ddl-auto: validate`) 확인한다. 이 job이 실패하면 deploy도 실행되지 않는다. 로컬에서는 MySQL을 띄우고 `SPRING_DATASOURCE_URL`·`USERNAME`·`PASSWORD`를 정한 뒤 `.\gradlew.bat mysqlMigrationTest`로 같은 검증을 할 수 있다(빈 DB 권장).
 - deploy는 `concurrency`로 한 번에 하나씩만 실행된다.
 - 이미지 빌드는 GitHub Actions 캐시를 사용한다. `build.gradle`이 그대로면 의존성 다운로드 레이어를 재사용해 Maven 저장소 요청 제한(429)을 피한다.
 
@@ -120,7 +120,7 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
 | ECR | 리전 `ap-southeast-2`, 저장소 `food-logistics-server` |
 | IAM 사용자(GitHub용) | ECR push 권한(예: `AmazonEC2ContainerRegistryPowerUser`) |
 | EC2 IAM 역할 | ECR pull 권한(예: `AmazonEC2ContainerRegistryReadOnly`). 콘솔 `작업 → 보안 → IAM 역할 수정`에서 연결 |
-| 보안 그룹 인바운드 | 22(SSH, GitHub 러너 IP가 고정되지 않음), 8080(API). MySQL 3306은 열지 않는다 |
+| 보안 그룹 인바운드 | 22(SSH, GitHub 러너 IP가 고정되지 않음), 8080(API), 80·443([HTTPS](#https와-cors-설정)). MySQL 3306은 열지 않는다 |
 
 탄력적 IP를 연결하면 `EC2_HOST`만 새 IP로 바꾸면 된다. 서버 안의 설정은 다시 할 필요가 없다. 연결하지 않은 탄력적 IP도 요금이 나오므로 인스턴스를 지우면 함께 릴리스한다.
 
@@ -204,6 +204,148 @@ ECR 레지스트리 주소(`<계정ID>.dkr.ecr.<리전>.amazonaws.com`)는 ECR �
    ```
 
 7. 메모리 1GB 인스턴스라면 2GB swap을 추가한다. MySQL과 Spring을 함께 실행하면 메모리가 부족할 수 있다.
+
+## HTTPS와 CORS 설정
+
+GitHub Pages의 React 화면은 HTTPS라 API 서버에도 HTTPS가 필요하다. Caddy가 `<도메인>`의 인증서를 받아 앱(`my-server:8080`)으로 넘긴다. `<도메인>`은 EC2 IP를 가리키는 주소이며, 지금 값은 `ci.yml`의 `VITE_API_BASE_URL`에 있다.
+
+1. 보안 그룹 인바운드에 TCP 80, 443을 `0.0.0.0/0`으로 추가한다. 80은 인증서 발급에 필요하다.
+2. `~/app/compose.override.yaml`을 만든다. Docker Compose가 `compose.yaml`과 자동으로 합쳐 읽으므로 기존 파일과 `.env`는 고치지 않는다.
+
+   ```yaml
+   services:
+     my-server:
+       environment:
+         CORS_ALLOWED_ORIGINS: https://devdash-boot.github.io
+
+     caddy:
+       image: caddy:2
+       restart: unless-stopped
+       command: caddy reverse-proxy --from <도메인> --to my-server:8080
+       ports:
+         - "80:80"
+         - "443:443"
+       volumes:
+         - caddy_data:/data
+
+   volumes:
+     caddy_data:
+   ```
+
+3. `docker compose up -d`로 적용하고 `https://<도메인>/api/health`를 확인한다. 실패하면 `docker compose logs --tail 30 caddy`를 본다.
+
+- `CORS_ALLOWED_ORIGINS`에는 경로와 끝의 `/`를 넣지 않는다.
+- 되돌리려면 `rm compose.override.yaml && docker compose up -d --remove-orphans`를 실행한다.
+- React 빌드의 API 주소는 `ci.yml`의 `frontend` job에서 정한다. 도메인이 바뀌면 그 값과 `--from`을 함께 바꾸고 `main`에 병합한다.
+- 배포 화면이 공개되면 API 주소도 알려진다. 조직 가입 API는 인증 없이 열려 있다.
+
+## RDS로 전환 (선택)
+
+개발 서버의 DB를 EC2 안의 Docker MySQL 대신 관리형 DB(RDS MySQL)로 옮기는 절차다. 팀 논의로 정하는 선택 항목이며, 전환하지 않아도 위 구성으로 배포된다. 전환하면 앱 코드는 바뀌지 않는다. `prod` 프로필이 `SPRING_DATASOURCE_*` 환경 변수를 받기 때문에 서버의 `compose.yaml`과 `.env`만 바뀐다.
+
+### RDS 준비
+
+콘솔에서 만든다. 마스터 암호는 콘솔에 직접 입력하고 문서·채팅·저장소에 적지 않는다.
+
+| 항목 | 값 |
+|---|---|
+| 엔진·버전 | MySQL 8.4 (EC2의 `mysql:8.4` 컨테이너와 같은 메이저 버전) |
+| 템플릿·배포 | 프리티어, 단일 AZ |
+| 인스턴스 | `db.t4g.micro`, gp2 20GB, 스토리지 자동 조정 끔 |
+| 식별자·사용자 | `food-logistics-db`, 마스터 사용자 `food_user` |
+| 초기 DB 이름 | `food_logistics` |
+| 연결 | 컴퓨팅 리소스 "EC2에 연결"로 실행 중인 EC2를 고른다. 보안 그룹이 EC2↔RDS 사이만 3306을 열도록 자동 설정된다 |
+| 보호 | 암호화 켬, 자동 백업 켬(보존 1일), 삭제 방지 켬 |
+
+- RDS 보안 그룹의 3306은 EC2 보안 그룹에서 오는 연결만 허용한다. `0.0.0.0/0`으로 열지 않는다. "퍼블릭 액세스"도 끈다.
+- 마이그레이션 SQL은 MySQL 기준이다. CI의 `migration-mysql` job이 `mysql:8.4`로 적용을 확인하므로, 전환 전에 이 job이 통과한 `main`을 배포해 둔다.
+
+### 서버 설정 바꾸기
+
+바꾸기 전에 지금 파일을 백업한다.
+
+```bash
+cd ~/app
+cp compose.yaml compose.yaml.docker-mysql
+cp .env .env.docker-mysql
+```
+
+`~/app/compose.yaml`에서 `mysql` 서비스, `depends_on`, `volumes`를 빼고 접속 주소만 RDS로 바꾼다. 서비스 이름 `my-server`는 그대로 둔다.
+
+```yaml
+services:
+  my-server:
+    image: <계정ID>.dkr.ecr.ap-southeast-2.amazonaws.com/food-logistics-server:${APP_TAG}
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
+      SPRING_DATASOURCE_URL: jdbc:mysql://${DB_HOST}:3306/${MYSQL_DATABASE}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8080:8080"
+```
+
+`~/app/.env`에는 `DB_HOST`를 추가하고 `MYSQL_*`를 RDS 값으로 바꾼다. `APP_TAG=` 줄은 지우지 않는다. 배포 스크립트가 이 줄을 읽고 바꾼다.
+
+```
+DB_HOST=food-logistics-db.<식별자>.ap-southeast-2.rds.amazonaws.com
+MYSQL_DATABASE=food_logistics
+MYSQL_USER=food_user
+MYSQL_PASSWORD=<RDS 마스터 암호>
+```
+
+`MYSQL_ROOT_PASSWORD`는 RDS에서 쓰지 않는다.
+
+### 전환 순서
+
+1. 위 백업을 만든다.
+2. EC2에서 RDS에 접속되는지 확인한다.
+
+   ```bash
+   docker run --rm -it mysql:8.4 mysql -h <RDS 엔드포인트> -u food_user -p food_logistics -e "select version()"
+   ```
+
+3. 데이터를 옮길지 정한다.
+   - 개발 서버 데이터가 없어도 되면 옮기지 않는다. 앱이 처음 뜰 때 Flyway가 RDS에 테이블을 처음부터 만든다. 가장 쉽다.
+   - 옮겨야 하면 전환 전에 덤프를 만들어 RDS에 복원한다. 복원한 DB는 Flyway 이력(`flyway_schema_history`)까지 같이 들어가야 한다.
+
+     ```bash
+     docker compose exec mysql mysqldump -u root -p --single-transaction food_logistics > food_logistics.sql
+     docker run --rm -i mysql:8.4 mysql -h <RDS 엔드포인트> -u food_user -p food_logistics < food_logistics.sql
+     ```
+
+4. `compose.yaml`과 `.env`를 바꾸고 앱만 다시 띄운다.
+
+   ```bash
+   docker compose stop mysql
+   docker compose up -d --remove-orphans
+   ```
+
+   `docker compose down -v`는 쓰지 않는다. 옛 MySQL 볼륨(`mysql_data`)은 롤백용으로 남겨 둔다.
+
+5. [배포 확인](#배포-확인)과 같이 `/api/health`, `profile is active`, 마이그레이션 적용 로그를 확인한다. 로그인과 목록 조회도 한 번씩 해 본다.
+
+### 전환 롤백
+
+문제가 있으면 백업한 파일로 되돌린다. 옛 MySQL 볼륨이 남아 있으므로 그 시점 데이터로 돌아간다. 전환 뒤 RDS에만 쌓인 데이터는 돌아가지 않는다.
+
+```bash
+cd ~/app
+cp compose.yaml.docker-mysql compose.yaml
+cp .env.docker-mysql .env
+docker compose up -d
+```
+
+`.env.docker-mysql`에는 롤백 때 쓸 `APP_TAG`가 전환 시점 값으로 들어 있다. 배포가 그 사이에 있었다면 `APP_TAG`는 현재 값으로 다시 맞춘다.
+
+### 전환 뒤 달라지는 점
+
+- 배포 스크립트(`ci.yml`)는 `.env`의 `APP_TAG`와 `my-server`만 건드리므로 바꿀 것이 없다.
+- 문서의 "서버에서 지킬 것"에 있는 `docker compose exec mysql ...` 명령은 쓸 수 없다. DB 확인은 위 2번의 `mysql` 클라이언트 컨테이너로 한다.
+- RDS는 EC2와 별도로 요금이 나온다. 개발 서버를 09:00~18:00에만 켜도 RDS는 계속 켜져 있다. RDS도 중지할 수 있지만 7일이 지나면 자동으로 다시 시작된다.
+- 시간대는 접속 주소의 `serverTimezone=Asia/Seoul`로 맞춘다. 전환 뒤 `createdAt` 같은 시각이 9시간 어긋나지 않는지 확인한다.
 
 ## 배포 실행
 

@@ -25,4 +25,11 @@ public class CustomerReq {
             String keyword,
             Boolean active) {
     }
+
+    // 출고처 수정
+    @Schema(name = "CustomerUpdateDto")
+    public record UpdateDto(@NotBlank(message = "출고처 이름은 필수입니다.")
+                            @Size(max = 100, message = "출고처 이름은 100자 이하입니다.") String name,
+                            @Size(max = 255, message = "출고처 주소는 255자 이하입니다.") String address) {
+    }
 }

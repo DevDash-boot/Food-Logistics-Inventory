@@ -46,7 +46,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             UsernamePasswordAuthenticationToken token =
                     new UsernamePasswordAuthenticationToken(jwtPrincipal , null , jwtPrincipal.authorities());
 
-            // setContext(token)을 하면 타입이 안맞음. --> getContext로 현재 정보를 꺼내서 거기에 token을 그대로 저장.
+            // setContext(refreshToken)을 하면 타입이 안맞음. --> getContext로 현재 정보를 꺼내서 거기에 token을 그대로 저장.
             SecurityContextHolder.getContext().setAuthentication(token);
 
         }catch (JWTVerificationException e) {

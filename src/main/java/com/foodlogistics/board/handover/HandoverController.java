@@ -31,7 +31,7 @@ public class HandoverController {
             @ParameterObject @ModelAttribute BoardPostReq.HandoverSearchDto searchDto,
             @ParameterObject @AllowedSort({"createdAt", "id"}) Pageable pageable) {
         PageResponse<BoardPostRes.ListDto> res = boardPostService
-                .searchHandovers(principal.organizationId(), searchDto, pageable);
+                .searchHandovers(principal.organizationId(), principal.userId(), searchDto, pageable);
         return ApiResponse.ok(res);
     }
 
@@ -91,6 +91,16 @@ public class HandoverController {
         BoardCommentRes.ListDto res = boardCommentService
                 .createComment(principal.organizationId(), id, principal.userId(), createCommentDto);
         return ApiResponse.created(res);
+    }
+
+    // 댓글 수정
+    @PatchMapping("/api/handovers/{id}/comments/{commentId}")
+    public ResponseEntity<ApiResponse<BoardCommentRes.ListDto>> updateComment(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id, @PathVariable Long commentId,
+            @Valid @RequestBody BoardCommentReq.UpdateCommentDto updateCommentDto) {
+        BoardCommentRes.ListDto res = boardCommentService.updateComment(principal, id, commentId, updateCommentDto);
+        return ApiResponse.ok(res);
     }
 
     // 댓글 삭제

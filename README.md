@@ -181,15 +181,15 @@ $env:SPRING_PROFILES_ACTIVE = "local"; .\gradlew.bat bootRun
 - 인증이 필요한 API는 `POST /api/auth/login` 응답의 `Authorization` 헤더에서 토큰을 복사해 Swagger UI의 **Authorize**에 입력한 뒤 호출합니다. (`Bearer ` 접두어는 빼고 토큰만 입력)
 - 모든 API의 `default` 응답은 공통 에러 형식(`code`, `message`, `timestamp`, `errors`)입니다.
 
-## 선택 기능: 문서 질의 RAG
+## 선택 기능: AI 도우미
 
-핵심 WMS가 완료된 후 여유가 있으면 Spring AI 기반의 낮은 수준의 RAG 기능을 추가할 수 있습니다.
+Spring AI 기반의 WMS 지시창입니다.
 
-- WMS 문서·README·Issue를 검색해 운영 규칙을 답변합니다.
-- 답변에는 출처 문서와 Issue를 표시합니다.
-- 재고 변경·입고 확정·출고 확정 등 업무 API는 호출하지 않습니다.
-- 실시간 재고 판단이나 자율 에이전트 기능은 범위에서 제외합니다.
-- 상세 설계는 [AI-RAG 문서 질의](docs/기능/AI-RAG-문서질의.md)를 참고합니다.
+- 화면 입력란의 변경안을 보여 주고, 사람이 확인해 적용한 뒤 직접 저장합니다.
+- 저장된 업무 데이터를 읽기 전용으로 조회합니다.
+- README·docs 문서를 검색해 운영 규칙을 출처와 함께 답변합니다.
+- AI는 데이터를 저장·수정·삭제하지 않으며, 자율 에이전트 기능은 범위에서 제외합니다.
+- 상세 설계는 [AI 도우미](docs/기능/AI-RAG-문서질의.md)를 참고합니다.
 
 ## 협업 규칙
 

@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.warehouse;
 
+import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
@@ -44,7 +45,7 @@ public class WarehouseService {
     }
 
     public PageResponse<WarehouseResponse.ListItem> getWarehouses(Long organizationId, int page) {
-        Pageable pageable = PageRequest.of(page, 20, Sort.by("code"));
+        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, Sort.by("code"));
 
         Page<WarehouseResponse.ListItem> warehouses = warehouseRepository
                 .findAllByOrganizationIdAndStatusNot(organizationId, InventoryStatus.DELETED, pageable)

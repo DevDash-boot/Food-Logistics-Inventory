@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain;
 
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
+
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
@@ -30,14 +32,15 @@ class ProductServiceTest {
     private final ProductRepository productRepository = mock(ProductRepository.class);
     private final OrganizationRepository organizationRepository = mock(OrganizationRepository.class);
     private final ProductCategoryRepository categoryRepository = mock(ProductCategoryRepository.class);
+    private final InventoryBalanceRepository balances = mock(InventoryBalanceRepository.class);
     private final ProductService productService =
-            new ProductService(productRepository, organizationRepository, categoryRepository);
+            new ProductService(productRepository, organizationRepository, categoryRepository, balances);
 
     @Test
     void 공백을_제거한_SKU를_조회와_저장에_사용한다() {
         Organization organization = mock(Organization.class);
         when(organizationRepository.findById(ORGANIZATION_ID)).thenReturn(Optional.of(organization));
-        var request = new ProductRequest.AddProduct(" AB-1 ", "요거트", StorageType.CHILLED, null, null);
+        var request = new ProductRequest.AddProduct(" AB-1 ", "요거트", StorageType.CHILLED, null, null, null, null);
 
         productService.addProduct(ORGANIZATION_ID, request);
 
@@ -58,7 +61,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(mock(Organization.class)));
         when(productRepository.existsByOrganizationIdAndSku(ORGANIZATION_ID, "AB-1"))
                 .thenReturn(true);
-        var request = new ProductRequest.AddProduct(" AB-1 ", "요거트", StorageType.CHILLED, null, null);
+        var request = new ProductRequest.AddProduct(" AB-1 ", "요거트", StorageType.CHILLED, null, null, null, null);
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> productService.addProduct(ORGANIZATION_ID, request));
@@ -70,7 +73,7 @@ class ProductServiceTest {
     @Test
     void 조직이_없으면_상품_저장소를_호출하지_않는다() {
         when(organizationRepository.findById(ORGANIZATION_ID)).thenReturn(Optional.empty());
-        var request = new ProductRequest.AddProduct("AB-1", "요거트", StorageType.CHILLED, null, null);
+        var request = new ProductRequest.AddProduct("AB-1", "요거트", StorageType.CHILLED, null, null, null, null);
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> productService.addProduct(ORGANIZATION_ID, request));
@@ -85,7 +88,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(mock(Organization.class)));
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
         var request = new ProductRequest.AddProduct(
-                "AB-1", "요거트", StorageType.CHILLED, ProductCategoryGroup.DAIRY, null);
+                "AB-1", "요거트", StorageType.CHILLED, ProductCategoryGroup.DAIRY, null, null, null);
 
         var response = ProductResponse.AddProduct.from(productService.addProduct(ORGANIZATION_ID, request));
 
@@ -106,7 +109,7 @@ class ProductServiceTest {
         when(categoryRepository.findByIdAndOrganizationId(12L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(category));
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        var request = new ProductRequest.AddProduct("AB-1", "요거트", StorageType.CHILLED, null, 12L);
+        var request = new ProductRequest.AddProduct("AB-1", "요거트", StorageType.CHILLED, null, 12L, null, null);
 
         Product product = productService.addProduct(ORGANIZATION_ID, request);
         var response = ProductResponse.AddProduct.from(product);
@@ -123,7 +126,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(mock(Organization.class)));
         when(categoryRepository.findByIdAndOrganizationId(12L, ORGANIZATION_ID))
                 .thenReturn(Optional.empty());
-        var request = new ProductRequest.AddProduct("AB-1", "요거트", StorageType.CHILLED, null, 12L);
+        var request = new ProductRequest.AddProduct("AB-1", "요거트", StorageType.CHILLED, null, 12L, null, null);
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> productService.addProduct(ORGANIZATION_ID, request));
@@ -141,7 +144,7 @@ class ProductServiceTest {
         when(categoryRepository.findByIdAndOrganizationId(12L, ORGANIZATION_ID))
                 .thenReturn(Optional.of(category));
         var request = new ProductRequest.AddProduct(
-                "AB-1", "요거트", StorageType.CHILLED, ProductCategoryGroup.SEAFOOD, 12L);
+                "AB-1", "요거트", StorageType.CHILLED, ProductCategoryGroup.SEAFOOD, 12L, null, null);
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> productService.addProduct(ORGANIZATION_ID, request));
@@ -157,7 +160,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(
-                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, InventoryStatus.INACTIVE, null, null));
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, InventoryStatus.INACTIVE, null, null, null, null));
 
         assertEquals("요거트", product.getName());
         assertEquals(InventoryStatus.INACTIVE, product.getStatus());
@@ -175,7 +178,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(
-                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(" 새 요거트 ", null, null, null));
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(" 새 요거트 ", null, null, null, null, null));
 
         assertEquals("새 요거트", product.getName());
         assertEquals(InventoryStatus.ACTIVE, product.getStatus());
@@ -194,7 +197,7 @@ class ProductServiceTest {
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> productService.updateProduct(
-                        42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, InventoryStatus.INACTIVE, null, null)));
+                        42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, InventoryStatus.INACTIVE, null, null, null, null)));
 
         assertEquals(ErrorCode.NOT_FOUND, exception.getErrorCode());
     }
@@ -212,7 +215,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(category));
 
         var response = productService.updateProduct(
-                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, null, null, 12L));
+                42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(null, null, null, 12L, null, null));
 
         assertSame(category, product.getCategory());
         assertEquals(ProductCategoryGroup.SEAFOOD, response.categoryGroup());
@@ -230,7 +233,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(product));
 
         var response = productService.updateProduct(42L, ORGANIZATION_ID,
-                new ProductRequest.UpdateProduct(null, null, ProductCategoryGroup.DAIRY, null));
+                new ProductRequest.UpdateProduct(null, null, ProductCategoryGroup.DAIRY, null, null, null));
 
         assertNull(product.getCategory());
         assertEquals(ProductCategoryGroup.DAIRY, response.categoryGroup());
@@ -252,7 +255,7 @@ class ProductServiceTest {
         assertEquals(InventoryStatus.DELETED, product.getStatus());
         assertEquals(ErrorCode.NOT_FOUND, assertThrows(ApiException.class,
                 () -> productService.updateProduct(42L, ORGANIZATION_ID,
-                        new ProductRequest.UpdateProduct(null, InventoryStatus.ACTIVE, null, null))).getErrorCode());
+                        new ProductRequest.UpdateProduct(null, InventoryStatus.ACTIVE, null, null, null, null))).getErrorCode());
         assertEquals(ErrorCode.NOT_FOUND, assertThrows(ApiException.class,
                 () -> productService.getProductDetail(42L, ORGANIZATION_ID)).getErrorCode());
         assertEquals(InventoryStatus.DELETED, product.getStatus());
@@ -266,7 +269,7 @@ class ProductServiceTest {
 
         ApiException exception = assertThrows(ApiException.class, () -> productService.updateProduct(
                 42L, ORGANIZATION_ID, new ProductRequest.UpdateProduct(
-                        "Changed", InventoryStatus.DELETED, null, null)));
+                        "Changed", InventoryStatus.DELETED, null, null, null, null)));
 
         assertEquals(ErrorCode.INVALID_REQUEST, exception.getErrorCode());
         assertEquals("Original", product.getName());

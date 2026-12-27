@@ -1,5 +1,15 @@
 package com.foodlogistics.returnquality.returnorder;
 
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionType;
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -11,11 +21,16 @@ import com.foodlogistics.common.audit.AuditLogRepository;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.warehouse.WarehouseRepository;
+import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import com.foodlogistics.returnquality.disposal.DisposalRecordRepository;
+import com.foodlogistics.returnquality.disposal.ReturnDisposalReq;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,6 +76,36 @@ class ReturnOrderServiceTest {
     @Autowired
     private jakarta.persistence.EntityManager entityManager;
 
+    @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
+    private InventoryLotRepository inventoryLotRepository;
+
+    @Autowired
+    private WarehouseRepository warehouseRepository;
+
+    @Autowired
+    private StorageLocalRepository storageLocalRepository;
+
+    @Autowired
+    private InventoryBalanceRepository inventoryBalanceRepository;
+
+    @Autowired
+    private InventoryTransactionRepository inventoryTransactionRepository;
+
+    @Autowired
+    private DisposalRecordRepository disposalRecordRepository;
+
+    @Autowired
+    private QualityHoldRepository qualityHoldRepository;
+
+    @Autowired
+    private ReturnProcessingRequestRepository returnProcessingRequestRepository;
+
+    private Long productId;
+    private Long otherProductId;
+
     private Organization organization;
     private Organization otherOrganization;
     private User inspector;
@@ -75,10 +120,25 @@ class ReturnOrderServiceTest {
                 new Organization(null, OrganizationStatus.ACTIVE, "다른 테스트 조직")
         );
 
+        productId = productRepository.save(Product.builder()
+                .organization(organization)
+                .sku("SKU-TEST")
+                .name("테스트 상품")
+                .storageType(StorageType.CHILLED)
+                .build()).getId();
+
+        otherProductId = productRepository.save(Product.builder()
+                .organization(otherOrganization)
+                .sku("SKU-TEST")
+                .name("테스트 상품")
+                .storageType(StorageType.CHILLED)
+                .build()).getId();
+
         inspector = userRepository.save(
                 new User(null, "return-inspector", "encoded-password",
                         "검수 담당자", organization, UserStatus.ACTIVE)
         );
+
         otherInspector = userRepository.save(
                 new User(null, "other-return-inspector", "encoded-password",
                         "다른 조직 검수자", otherOrganization, UserStatus.ACTIVE)
@@ -87,10 +147,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 검수_성공시_감사로그를_기록한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "감사 로그 테스트", line(101L, 1))
+                request(outbound, "감사 로그 테스트", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -121,10 +181,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 중복_검수_실패는_감사로그를_추가하지_않는다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "중복 검수 로그 테스트", line(101L, 1))
+                request(outbound, "중복 검수 로그 테스트", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -162,11 +222,11 @@ class ReturnOrderServiceTest {
 
     @Test
     void SHIPPED_출고의_상품을_반품_접수한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         ReturnOrder result = registerReturn(
                 organization.getId(),
-                request(outbound, "포장 파손", line(101L, 2))
+                request(outbound, "포장 파손", line(productId, 2))
         );
 
         assertThat(result.getId()).isNotNull();
@@ -175,19 +235,19 @@ class ReturnOrderServiceTest {
         assertThat(result.getReason()).isEqualTo("포장 파손");
         assertThat(result.getLines())
                 .extracting(ReturnLine::getProductId, ReturnLine::getQuantity)
-                .containsExactly(tuple(101L, 2));
+                .containsExactly(tuple(productId, 2));
     }
 
     @Test
     void SHIPPED가_아닌_출고는_반품_접수할_수_없다() {
         OutboundOrder outbound = createOutbound(
-                OutboundStatus.REQUESTED, 101L, 5
+                OutboundStatus.REQUESTED, productId, 5
         );
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "단순 확인", line(101L, 1))
+                        request(outbound, "단순 확인", line(productId, 1))
                 ),
                 ErrorCode.INVALID_STATE
         );
@@ -196,13 +256,13 @@ class ReturnOrderServiceTest {
     @Test
     void 접수_실패시_감사로그를_기록하지_않는다() {
         OutboundOrder outbound = createOutbound(
-                OutboundStatus.REQUESTED, 101L, 5
+                OutboundStatus.REQUESTED, productId, 5
         );
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "접수 실패 테스트", line(101L, 1))
+                        request(outbound, "접수 실패 테스트", line(productId, 1))
                 ),
                 ErrorCode.INVALID_STATE
         );
@@ -219,12 +279,12 @@ class ReturnOrderServiceTest {
 
     @Test
     void 다른_조직의_출고는_반품_접수할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
                         otherOrganization.getId(),
-                        request(outbound, "다른 조직 접근", line(101L, 1))
+                        request(outbound, "다른 조직 접근", line(productId, 1))
                 ),
                 ErrorCode.NOT_FOUND
         );
@@ -232,7 +292,7 @@ class ReturnOrderServiceTest {
 
     @Test
     void 원출고에_없는_상품은_반품할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
@@ -245,12 +305,12 @@ class ReturnOrderServiceTest {
 
     @Test
     void 원출고_수량을_초과해_반품할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "수량 초과", line(101L, 6))
+                        request(outbound, "수량 초과", line(productId, 6))
                 ),
                 ErrorCode.VALIDATION_FAILED
         );
@@ -258,12 +318,12 @@ class ReturnOrderServiceTest {
 
     @Test
     void 같은_요청의_중복_상품_라인도_합산해_수량을_검사한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "중복 라인", line(101L, 3), line(101L, 3))
+                        request(outbound, "중복 라인", line(productId, 3), line(productId, 3))
                 ),
                 ErrorCode.VALIDATION_FAILED
         );
@@ -271,17 +331,17 @@ class ReturnOrderServiceTest {
 
     @Test
     void 이전에_반품된_수량을_포함해_남은_수량을_검사한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
 
         registerReturn(
                 organization.getId(),
-                request(outbound, "첫 반품", line(101L, 3))
+                request(outbound, "첫 반품", line(productId, 3))
         );
 
         assertApiError(
                 () -> registerReturn(
                         organization.getId(),
-                        request(outbound, "두 번째 반품", line(101L, 3))
+                        request(outbound, "두 번째 반품", line(productId, 3))
                 ),
                 ErrorCode.VALIDATION_FAILED
         );
@@ -289,10 +349,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void REJECT_판정된_반품은_추가_반품_가능_수량에서_제외한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder firstReturn = registerReturn(
                 organization.getId(),
-                request(outbound, "반품 거부 테스트", line(101L, 2))
+                request(outbound, "반품 거부 테스트", line(productId, 2))
         );
 
         returnOrderService.inspection(
@@ -304,7 +364,7 @@ class ReturnOrderServiceTest {
 
         ReturnOrder secondReturn = registerReturn(
                 organization.getId(),
-                request(outbound, "재접수", line(101L, 5))
+                request(outbound, "재접수", line(productId, 5))
         );
 
         assertThat(secondReturn.getStatus()).isEqualTo(ReturnOrderStatus.REQUESTED);
@@ -312,10 +372,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 검수_판정이_저장되고_반품은_INSPECTING으로_전이한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "검수 테스트", line(101L, 2))
+                request(outbound, "검수 테스트", line(productId, 2))
         );
 
         returnOrderService.inspection(
@@ -345,10 +405,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 이미_검수한_반품은_다시_검수할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "중복 검수 테스트", line(101L, 1))
+                request(outbound, "중복 검수 테스트", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -372,10 +432,10 @@ class ReturnOrderServiceTest {
     @Test
     void 재판매_격리_폐기_거부_판정값을_저장한다() {
         for (InspectionResult result : InspectionResult.values()) {
-            OutboundOrder outbound = createShippedOutbound(101L, 5);
+            OutboundOrder outbound = createShippedOutbound(productId, 5);
             ReturnOrder returnOrder = registerReturn(
                     organization.getId(),
-                    request(outbound, "판정값 확인", line(101L, 1))
+                    request(outbound, "판정값 확인", line(productId, 1))
             );
 
             ReturnInspection inspection = returnOrderService.inspection(
@@ -392,10 +452,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 다른_조직의_검수자나_반품은_조회할_수_없다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "조직 범위 확인", line(101L, 1))
+                request(outbound, "조직 범위 확인", line(productId, 1))
         );
 
         assertApiError(
@@ -418,18 +478,18 @@ class ReturnOrderServiceTest {
 
     @Test
     void 목록은_같은_조직의_반품만_반환한다() {
-        OutboundOrder ownOutbound = createShippedOutbound(101L, 5);
+        OutboundOrder ownOutbound = createShippedOutbound(productId, 5);
         OutboundOrder otherOutbound = createShippedOutbound(
-                otherOrganization, 202L, 5
+                otherOrganization, otherProductId, 5
         );
 
         registerReturn(
                 organization.getId(),
-                request(ownOutbound, "내 반품", line(101L, 1))
+                request(ownOutbound, "내 반품", line(productId, 1))
         );
         registerReturn(
                 otherOrganization.getId(),
-                request(otherOutbound, "다른 조직 반품", line(202L, 1))
+                request(otherOutbound, "다른 조직 반품", line(otherProductId, 1))
         );
 
         PageResponse<ReturnOrderRes> result = returnOrderService.search(
@@ -445,10 +505,10 @@ class ReturnOrderServiceTest {
 
     @Test
     void 상세에서_검수_결과를_조회한다() {
-        OutboundOrder outbound = createShippedOutbound(101L, 5);
+        OutboundOrder outbound = createShippedOutbound(productId, 5);
         ReturnOrder returnOrder = registerReturn(
                 organization.getId(),
-                request(outbound, "상세 조회", line(101L, 1))
+                request(outbound, "상세 조회", line(productId, 1))
         );
 
         returnOrderService.inspection(
@@ -467,6 +527,557 @@ class ReturnOrderServiceTest {
         assertThat(result.inspection().note()).isEqualTo("품질 확인 필요");
     }
 
+    @Test
+    void 재입고는_나눠_처리하고_전량_완료될_때_상태를_변경한다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "분할 재입고", line(productId, 3))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.RESTOCKABLE, "재판매 가능")
+        );
+
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+
+        ReturnOrderRes partial = restock(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnRestockReq(fixture.lot().getId(), fixture.location().getId(), 2)
+        );
+
+        assertThat(partial.status()).isEqualTo(ReturnOrderStatus.INSPECTING);
+
+        ReturnOrderRes completed = restock(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnRestockReq(fixture.lot().getId(), fixture.location().getId(), 1)
+        );
+
+        assertThat(completed.status()).isEqualTo(ReturnOrderStatus.RESTOCKED);
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId())
+                .orElseThrow()
+                .getAvailableQuantity()).isEqualTo(3);
+    }
+
+    @Test
+    void 격리는_나눠_처리하고_전량_완료될_때_상태를_변경한다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "분할 격리", line(productId, 3))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.QUARANTINE, "품질 확인 필요")
+        );
+
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+
+        ReturnOrderRes partial = quarantine(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnQuarantineReq(
+                        fixture.lot().getId(), fixture.location().getId(), 2, "품질 확인 필요")
+        );
+
+        assertThat(partial.status()).isEqualTo(ReturnOrderStatus.INSPECTING);
+
+        ReturnOrderRes completed = quarantine(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnQuarantineReq(
+                        fixture.lot().getId(), fixture.location().getId(), 1, "품질 확인 필요")
+        );
+
+        assertThat(completed.status()).isEqualTo(ReturnOrderStatus.QUARANTINED);
+        assertThat(qualityHoldRepository.sumReturnQuarantinedQuantity(returnOrder.getId()))
+                .isEqualTo(3);
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId())
+                .orElseThrow()
+                .getQuarantinedQuantity()).isEqualTo(3);
+    }
+
+    @Test
+    void 폐기는_나눠_처리하고_전량_완료될_때_상태를_변경한다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "분할 폐기", line(productId, 3))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.DISPOSE, "폐기 대상")
+        );
+
+        ReturnOrderRes partial = dispose(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnDisposalReq(2, "폐기 대상")
+        );
+
+        assertThat(partial.status()).isEqualTo(ReturnOrderStatus.INSPECTING);
+
+        ReturnOrderRes completed = dispose(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnDisposalReq(1, "폐기 대상")
+        );
+
+        assertThat(completed.status()).isEqualTo(ReturnOrderStatus.DISPOSED);
+        assertThat(disposalRecordRepository.sumQuantityByReturnOrderId(returnOrder.getId()))
+                .isEqualTo(3);
+    }
+
+    @Test
+    void 같은_재입고_요청키는_중복_처리하지_않는다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "재입고 중복 요청 테스트", line(productId, 1))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.RESTOCKABLE, "재판매 가능")
+        );
+
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+        String requestKey = newRequestKey();
+
+        ReturnRestockReq request = new ReturnRestockReq(
+                fixture.lot().getId(),
+                fixture.location().getId(),
+                1
+        );
+
+        returnOrderService.restock(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                requestKey,
+                request
+        );
+
+        entityManager.flush();
+
+        assertApiError(
+                () -> returnOrderService.restock(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        requestKey,
+                        request
+                ),
+                ErrorCode.DUPLICATE_REQUEST
+        );
+
+        entityManager.flush();
+
+        assertThat(inventoryTransactionRepository.sumReturnRestockedQuantity(
+                returnOrder.getId(),
+                InventoryTransactionType.RETURN
+        )).isEqualTo(1);
+
+        assertThat(returnProcessingRequestRepository
+                .existsByReturnOrder_IdAndRequestKey(returnOrder.getId(), requestKey))
+                .isTrue();
+
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId())
+                .orElseThrow()
+                .getAvailableQuantity()).isEqualTo(1);
+
+        // 같은 요청 키 재시도에도 재입고 감사 로그는 한 건만 남는다.
+        var auditLogs = auditLogRepository.searchByOrganization(
+                organization.getId(),
+                org.springframework.data.domain.PageRequest.of(0, 20)
+        );
+
+        assertThat(auditLogs.getContent())
+                .filteredOn(log -> "RETURN_RESTOCKED".equals(log.getAction()))
+                .filteredOn(log -> returnOrder.getId().equals(log.getTargetId()))
+                .hasSize(1);
+    }
+
+    @Test
+    void 같은_격리_요청키는_중복_처리하지_않는다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "격리 중복 요청 테스트", line(productId, 1))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.QUARANTINE, "품질 확인 필요")
+        );
+
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+        String requestKey = newRequestKey();
+
+        ReturnQuarantineReq request = new ReturnQuarantineReq(
+                fixture.lot().getId(),
+                fixture.location().getId(),
+                1,
+                "품질 확인 필요"
+        );
+
+        returnOrderService.quarantine(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                requestKey,
+                request
+        );
+
+        entityManager.flush();
+
+        assertApiError(
+                () -> returnOrderService.quarantine(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        requestKey,
+                        request
+                ),
+                ErrorCode.DUPLICATE_REQUEST
+        );
+
+        entityManager.flush();
+
+        assertThat(qualityHoldRepository.sumReturnQuarantinedQuantity(returnOrder.getId()))
+                .isEqualTo(1);
+
+        assertThat(returnProcessingRequestRepository
+                .existsByReturnOrder_IdAndRequestKey(returnOrder.getId(), requestKey))
+                .isTrue();
+
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId())
+                .orElseThrow()
+                .getQuarantinedQuantity()).isEqualTo(1);
+    }
+
+    @Test
+    void 같은_폐기_요청키는_중복_처리하지_않는다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "폐기 중복 요청 테스트", line(productId, 1))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.DISPOSE, "폐기 대상")
+        );
+
+        String requestKey = newRequestKey();
+
+        ReturnDisposalReq request = new ReturnDisposalReq(1, "폐기 대상");
+
+        returnOrderService.dispose(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                requestKey,
+                request
+        );
+
+        entityManager.flush();
+
+        assertApiError(
+                () -> returnOrderService.dispose(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        requestKey,
+                        request
+                ),
+                ErrorCode.DUPLICATE_REQUEST
+        );
+
+        entityManager.flush();
+
+        assertThat(disposalRecordRepository.sumQuantityByReturnOrderId(returnOrder.getId()))
+                .isEqualTo(1);
+
+        assertThat(returnProcessingRequestRepository
+                .existsByReturnOrder_IdAndRequestKey(returnOrder.getId(), requestKey))
+                .isTrue();
+    }
+
+    @Test
+    void 해당_상품의_반품수량을_초과한_재입고는_거부한다() {
+        ReturnOrder returnOrder = createMultiProductReturn(InspectionResult.RESTOCKABLE);
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+
+        // 첫 번째 상품은 1개만 반품됐지만 2개 재입고를 요청한다.
+        assertApiError(
+                () -> restock(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        new ReturnRestockReq(fixture.lot().getId(), fixture.location().getId(), 2)
+                ),
+                ErrorCode.VALIDATION_FAILED
+        );
+
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId()))
+                .isEmpty();
+    }
+
+    @Test
+    void 해당_상품의_반품수량을_초과한_격리는_거부한다() {
+        ReturnOrder returnOrder = createMultiProductReturn(InspectionResult.QUARANTINE);
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+
+        // 첫 번째 상품은 1개만 반품됐지만 2개 격리를 요청한다.
+        assertApiError(
+                () -> quarantine(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        new ReturnQuarantineReq(
+                                fixture.lot().getId(),
+                                fixture.location().getId(),
+                                2,
+                                "상품별 수량 초과 테스트"
+                        )
+                ),
+                ErrorCode.VALIDATION_FAILED
+        );
+
+        assertThat(qualityHoldRepository.sumReturnQuarantinedQuantity(returnOrder.getId()))
+                .isZero();
+
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId()))
+                .isEmpty();
+    }
+
+    @Test
+    void 재입고_누계가_반품수량을_초과하면_거부한다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "재입고 수량 초과", line(productId, 3))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.RESTOCKABLE, null)
+        );
+
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+
+        restock(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnRestockReq(fixture.lot().getId(), fixture.location().getId(), 2)
+        );
+
+        assertApiError(
+                () -> restock(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        new ReturnRestockReq(fixture.lot().getId(), fixture.location().getId(), 2)
+                ),
+                ErrorCode.VALIDATION_FAILED
+        );
+
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId())
+                .orElseThrow()
+                .getAvailableQuantity()).isEqualTo(2);
+    }
+
+    @Test
+    void 만료된_LOT는_재입고할_수_없다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 1);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "만료 LOT 재입고 테스트", line(productId, 1))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.RESTOCKABLE, "재판매 가능")
+        );
+
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(
+                productId,
+                java.time.LocalDate.now().minusDays(1)
+        );
+
+        assertApiError(
+                () -> restock(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        new ReturnRestockReq(fixture.lot().getId(), fixture.location().getId(), 1)
+                ),
+                ErrorCode.INVALID_STATE
+        );
+
+        assertThat(inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(
+                        fixture.lot().getId(), fixture.location().getId()))
+                .isEmpty();
+    }
+
+    @Test
+    void 격리_누계가_반품수량을_초과하면_거부한다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "격리 수량 초과", line(productId, 3))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.QUARANTINE, null)
+        );
+
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(productId);
+
+        quarantine(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnQuarantineReq(
+                        fixture.lot().getId(), fixture.location().getId(), 2, "품질 확인 필요")
+        );
+
+        assertApiError(
+                () -> quarantine(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        new ReturnQuarantineReq(
+                                fixture.lot().getId(), fixture.location().getId(), 2, "품질 확인 필요")
+                ),
+                ErrorCode.VALIDATION_FAILED
+        );
+
+        assertThat(qualityHoldRepository.sumReturnQuarantinedQuantity(returnOrder.getId()))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void 폐기_누계가_반품수량을_초과하면_거부한다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(outbound, "폐기 수량 초과", line(productId, 3))
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.DISPOSE, null)
+        );
+
+        dispose(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnDisposalReq(2, "폐기 대상")
+        );
+
+        assertApiError(
+                () -> dispose(
+                        organization.getId(),
+                        inspector.getId(),
+                        returnOrder.getId(),
+                        new ReturnDisposalReq(2, "폐기 대상")
+                ),
+                ErrorCode.VALIDATION_FAILED
+        );
+
+        assertThat(disposalRecordRepository.sumQuantityByReturnOrderId(returnOrder.getId()))
+                .isEqualTo(2);
+    }
+
+    private ReturnOrder createMultiProductReturn(InspectionResult result) {
+        Product secondProduct = productRepository.save(Product.builder()
+                .organization(organization)
+                .sku("SKU-SECOND-" + UUID.randomUUID())
+                .name("두 번째 테스트 상품")
+                .storageType(StorageType.CHILLED)
+                .build());
+
+        OutboundOrder outbound = createOutbound(
+                OutboundStatus.REQUESTED,
+                productId,
+                3
+        );
+
+        outbound.addLine(secondProduct, 3);
+        ReflectionTestUtils.setField(outbound, "status", OutboundStatus.SHIPPED);
+        outboundOrderRepository.saveAndFlush(outbound);
+
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(),
+                request(
+                        outbound,
+                        "상품별 수량 검증",
+                        line(productId, 1),
+                        line(secondProduct.getId(), 2)
+                )
+        );
+
+        returnOrderService.inspection(
+                organization.getId(),
+                inspector.getId(),
+                returnOrder.getId(),
+                new ReturnInspectionReq(result, "테스트 판정")
+        );
+
+        return returnOrder;
+    }
+
     private ReturnOrder registerReturn(
             Long organizationId,
             ReturnOrderReq request
@@ -480,6 +1091,98 @@ class ReturnOrderServiceTest {
                 actor.getId(),
                 request
         );
+    }
+
+    private ReturnOrderRes restock(
+            Long organizationId,
+            Long userId,
+            Long returnOrderId,
+            ReturnRestockReq request
+    ) {
+        return returnOrderService.restock(
+                organizationId,
+                userId,
+                returnOrderId,
+                newRequestKey(),
+                request
+        );
+    }
+
+    private ReturnOrderRes quarantine(
+            Long organizationId,
+            Long userId,
+            Long returnOrderId,
+            ReturnQuarantineReq request
+    ) {
+        return returnOrderService.quarantine(
+                organizationId,
+                userId,
+                returnOrderId,
+                newRequestKey(),
+                request
+        );
+    }
+
+    private ReturnOrderRes dispose(
+            Long organizationId,
+            Long userId,
+            Long returnOrderId,
+            ReturnDisposalReq request
+    ) {
+        return returnOrderService.dispose(
+                organizationId,
+                userId,
+                returnOrderId,
+                newRequestKey(),
+                request
+        );
+    }
+
+    private ReturnInventoryFixture createReturnInventoryFixture(Long ownerProductId) {
+        return createReturnInventoryFixture(
+                ownerProductId,
+                java.time.LocalDate.now().plusMonths(6)
+        );
+    }
+
+    private ReturnInventoryFixture createReturnInventoryFixture(
+            Long ownerProductId,
+            java.time.LocalDate expirationDate
+    ) {
+        InventoryLot lot = inventoryLotRepository.save(
+                InventoryLot.builder()
+                        .product(productRepository.getReferenceById(ownerProductId))
+                        .lotNumber("RETURN-LOT-" + UUID.randomUUID())
+                        .manufacturedDate(java.time.LocalDate.now().minusDays(10))
+                        .expirationDate(expirationDate)
+                        .build()
+        );
+
+        Warehouse warehouse = warehouseRepository.save(
+                Warehouse.builder()
+                        .organization(organization)
+                        .code("RETURN-WH-" + UUID.randomUUID())
+                        .name("반품 테스트 창고")
+                        .build()
+        );
+
+        StorageLocation location = storageLocalRepository.save(
+                StorageLocation.builder()
+                        .warehouse(warehouse)
+                        .code("RETURN-LOC-" + UUID.randomUUID())
+                        .storageType(StorageType.CHILLED)
+                        .capacity(100)
+                        .usedCapacity(0)
+                        .build()
+        );
+
+        return new ReturnInventoryFixture(lot, location);
+    }
+
+    private record ReturnInventoryFixture(
+            InventoryLot lot,
+            StorageLocation location
+    ) {
     }
 
     private OutboundOrder createShippedOutbound(Long productId, int quantity) {
@@ -519,7 +1222,8 @@ class ReturnOrderServiceTest {
 
         OutboundOrder outbound =
                 OutboundOrder.create(owner, customer, LocalDateTime.now());
-        outbound.addLine(productId, quantity);
+
+        outbound.addLine(productRepository.getReferenceById(productId), quantity);
 
         // 테스트 데이터에서만 #10 출고 확정이 끝난 상태를 준비한다.
         ReflectionTestUtils.setField(outbound, "status", status);
@@ -548,5 +1252,9 @@ class ReturnOrderServiceTest {
                 .isInstanceOfSatisfying(ApiException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(expected)
                 );
+    }
+
+    private String newRequestKey() {
+        return UUID.randomUUID().toString();
     }
 }

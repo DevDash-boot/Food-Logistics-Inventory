@@ -2,7 +2,7 @@
 
 `frontend/`의 React 화면을 실행하고 고치는 방법, 작업할 때 지킬 점을 정리한다. SPA의 개념과 전환 배경은 [화면 SPA 전환 가이드](화면-SPA-전환-가이드.md), DB와 백엔드 실행은 [로컬 개발 환경](로컬-개발-환경.md)을 본다.
 
-> 지금 React 화면은 **로그인과 공통 틀까지** 있다. 로그인 화면, 로그인 후 첫 화면, 접근 권한 없음·없는 주소 화면, API 호출 코드, 로그인 상태 유지, 로그인하지 않았을 때의 이동이 있고 업무 화면은 아직 없다. 업무 화면은 옮기기 전까지 mustache를 쓴다.
+> 지금 React 화면에는 **로그인, 공통 틀(header·footer), 출고관리 화면**이 있다. 출고관리는 출고 요청·FEFO 할당·피킹·출고 검수·출고 확정 목록, 출고 요청 등록, 상세(변경·복사, 할당부터 출고 확정까지, 진행 이력), 출고 명세서 인쇄, 피킹 관리, 출고처 관리로 되어 있다. 나머지 업무 화면은 옮기기 전까지 mustache를 쓴다.
 
 ## 1. 구성
 
@@ -12,6 +12,7 @@
 | Vite | 개발 서버와 빌드 |
 | React 19 (JavaScript) | 화면 |
 | React Router 8 (`react-router`) | 주소에 따라 화면 전환 |
+| three.js (`three`) | 메인 3D 화면 |
 
 ```text
 frontend/
@@ -23,9 +24,9 @@ frontend/
     App.jsx          주소와 화면 연결. 로그인해야 볼 화면은 RequireAuth 안에 둔다
     index.css        공통 스타일(색·간격 변수)
     api/             API 호출(client.js), 로그인(auth.js), 토큰 보관(session.js)
-    auth/            로그인 상태(AuthProvider, useAuth), 로그인 필요 화면 보호(RequireAuth)
+    auth/            로그인 상태(AuthProvider, useAuth), 로그인 필요 화면 보호(RequireAuth), 권한별 화면 제한(RequireRole)
     components/      공통 컴포넌트(ErrorBoundary)
-    layouts/         공통 틀(상단 제목, 로그인한 사용자와 로그아웃)
+    layouts/         공통 틀(왼쪽 메뉴, 상단 줄, 메뉴 목록, 아이콘)
     pages/           화면(로그인, 첫 화면, 접근 권한 없음, 없는 주소)
 ```
 
@@ -36,13 +37,18 @@ frontend/
 | `main.jsx` | 시작점. 라우터와 로그인 상태(`AuthProvider`)로 앱을 감싼다 | 공통(팀에 알림) |
 | `App.jsx` | 주소와 화면을 잇는 표. 새 화면의 라우트를 여기에 한 줄 추가한다 | 공통(팀에 알림) |
 | `index.css` | 공통 스타일과 색·간격 변수 | 공통(팀에 알림) |
-| `layouts/Layout.jsx` | 모든 화면에 보이는 틀(헤더, 사용자 이름, 로그아웃) | 공통(팀에 알림) |
+| `layouts/Layout.jsx` | 모든 화면에 보이는 틀. `Sidebar`, `Header`, `Footer`를 배치하고 서랍 메뉴를 여닫는다 | 공통(팀에 알림) |
+| `layouts/menus.js` | 주 메뉴 목록(`MENUS`). 새 메뉴는 자기 항목에 `to`와 `items`를 채운다. `roles`를 적으면 그 권한이 있는 사람에게만 보인다 | 공통(팀에 알림) |
+| `layouts/Sidebar.jsx`, `Header.jsx`, `Footer.jsx` | 왼쪽 메뉴와 로그아웃, 상단 줄(메인 화면에서는 가로 메뉴), 하단 표시 | 공통(팀에 알림) |
+| `layouts/Icon.jsx` | 메뉴에 쓰는 선 아이콘 | 공통(팀에 알림) |
 | `api/client.js` | 모든 API 호출의 통로. 토큰 붙이기, 응답·오류 처리, 401 처리 | 공통(C) |
 | `api/auth.js` | 로그인 요청과 내 정보 조회 | 공통(C) |
 | `api/session.js` | 토큰과 사용자를 `sessionStorage`에 저장·삭제 | 공통(C) |
 | `auth/AuthProvider.jsx`, `authContext.js` | 로그인한 사용자를 앱 전체에 공유 | 공통(C) |
 | `auth/useAuth.js` | 화면에서 로그인 정보를 꺼내는 훅 | 공통(C) |
 | `auth/RequireAuth.jsx` | 로그인하지 않았으면 로그인 화면으로 보낸다 | 공통(C) |
+| `auth/RequireRole.jsx` | 정해진 권한이 없으면 접근 권한 없음 화면으로 보낸다 | 공통(C) |
+| `auth/roles.js` | 화면에서 쓰는 권한 묶음과 `hasRole(user, roles)`. 기준은 서버의 `SecurityConfig` | 공통(C) |
 | `auth/roleLabels.js` | 권한 코드(`ORG_ADMIN` 등)를 화면용 이름으로 바꾼다 | 공통(C) |
 | `components/ErrorBoundary.jsx` | 화면을 그리다 난 오류를 잡아 안내를 보여 준다 | 공통(C) |
 | `pages/LoginPage.jsx` 등 | 로그인, 첫 화면, 접근 권한 없음, 없는 주소 화면 | 공통(C) |
@@ -76,7 +82,7 @@ LoginPage → useAuth().signIn → api/auth.js(login) → api/client.js → 서�
 - 로그인한 사람만 볼 화면은 `App.jsx`의 `<RequireAuth>` 안에 라우트를 추가한다. 로그인하지 않았거나 토큰이 만료(401)되면 로그인 화면으로 보내고, 로그인하면 원래 가려던 주소로 돌아온다.
 - 토큰은 브라우저 `sessionStorage`에 보관한다. 새로 고침해도 유지되고 탭을 닫으면 사라진다.
 - 개발 중 API 주소는 기본이 `http://localhost:8080`이다. 바꾸려면 `VITE_API_BASE_URL`을 준다. 배포 빌드는 값이 없으면 같은 출처를 쓴다.
-- 권한이 없는 화면은 `/forbidden`으로 보낸다. 화면의 권한 검사는 편의 기능이고 실제 검사는 서버가 한다.
+- 권한이 필요한 화면은 `App.jsx`에서 `<RequireRole roles={...}>`로 감싼다. 권한이 없으면 `/forbidden`으로 보낸다. 화면의 권한 검사는 편의 기능이고 실제 검사는 서버가 한다.
 
 ## 2. 실행 방법
 
@@ -124,8 +130,109 @@ npm run dev
 - 화면 값은 `state`로 바꾼다. DOM을 직접 고치지 않는다.
 - 목록을 그릴 때는 항목마다 고유한 `key`를 준다.
 - `state`의 배열·객체는 직접 바꾸지 말고 새 값을 만든다.
-- UI 라이브러리와 색 테마는 아직 없다. 도입할 때는 팀에서 정한 뒤 `index.css` 한 곳에서 관리한다.
+- UI 라이브러리는 쓰지 않는다. 색·간격·모서리는 `index.css`의 변수만 쓰고, 화면 CSS에 값을 직접 쓰지 않는다. 메인 화면에서만 쓰는 색은 `hub.css`에 따로 둔다.
+- 기본색은 연한 하늘색이다. `--color-primary`는 버튼 같은 바탕에만 쓰고 글자는 `--color-on-primary`로 올린다. 흰 바탕의 하늘색 글자와 강조선은 `--color-primary-text`를 쓴다.
+- 요약 카드는 `kpis`·`kpi`, 상태 배지는 `badge` 클래스를 쓴다. 색은 `data-tone`(`ok`, `warn`, `info`, 배지는 `error`도)으로 고르고, 없으면 기본색이다.
+- 화면 폭은 1024px 이상, 1023px 이하(메뉴가 서랍으로 바뀜), 640px 이하 세 가지로 확인한다.
 - 컴포넌트 파일에서는 컴포넌트만 `export`한다. 다른 값을 함께 내보내면 `lint`가 알려 주고 저장 즉시 반영이 끊길 수 있다.
+
+### 3D 화면(three.js)
+
+메인 화면(`/`)이 three.js를 쓴다. 업무용 3D 창고 화면은 두지 않고, 메인 화면이 그 역할을 한다.
+
+**메인 화면(`/`)**
+
+주소 `/`(`src/pages/hub/`)는 로그인 여부에 따라 다른 화면을 보여 준다. 로그인 전에는 물류센터 외관 사진을 배경으로 둔 소개 화면으로, 소개 문구와 `로그인` 버튼만 있고 서버를 부르지 않으며 숫자도 보여 주지 않는다. 로그인하면 같은 주소에서 상단 메뉴와 함께 메인 화면이 열리고 30초마다 서버 값을 읽는다. 읽기 전이거나 서버 값을 하나도 못 받으면 숫자를 `-`로 두고 안내를 띄운다. **샘플 숫자는 쓰지 않는다.** 로컬에서 `DEMO_DATA_ENABLED=true`로 띄운 서버는 시연용 데이터를 DB에 넣으므로 화면에도 그 값이 나온다.
+
+| 화면 부분 | 로그인 후 쓰는 값 |
+|---|---|
+| 요약 카드 | 전체 재고(`/api/inventory`의 `totalQuantity` 합), 오늘 출고 완료(`/api/outbound-orders/performance`의 확정 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량), 처리 중 주문(`/api/outbound-orders/summary`). 전체 재고는 모든 쪽을 읽어야 해서 5분마다, 나머지는 30초마다 다시 읽는다 |
+| 창고 현황 링 | 전체·냉동·냉장 사용률(`usedCapacity / capacity`, `storageType`별) |
+| 입출고 차량, 트럭 | 진행 중인 입고·출고 주문 각 2건까지. 상태가 도착 중·작업 중 단계로 바뀐다 |
+| 작업 현황 | 출고일(입고는 등록 시각)이 늦은 순으로 입고·출고 주문 4건. 출고 요청 목록과 같은 순서다 |
+| 단계별 건수 | 입고는 `/api/inbound-orders`의 상태별 전체 건수, 출고는 `/api/outbound-orders/summary` |
+| 장비(지게차, AGV, 이동 로봇, 로봇 팔, 작업자) | 연출이며 서버 값이 아니다. 하차와 상차는 도크에 선 주문이 검수 중일 때만 한다. 적치(`F-01`)와 피킹(`F-03`)은 도크와 관계없이 적치 대기, 피킹 중인 주문이 있으면 움직인다 |
+| 2D View 보관 칸 | 상온 보관 위치의 사용률. 코드 첫 글자가 랙 이름과 같으면 그 랙에, 아니면 빈칸에 차례로 놓는다. 실제 좌표가 아니다 |
+
+화면은 `3D View`, `Top View`, `2D View` 세 가지다. `이동 경로`를 켜면 장비의 이번 동선이 번호와 함께 나오고 지나온 지점은 체크로 바뀐다. 트럭, 장비, 랙 칸, 냉동·냉장 창고, 검수대, 로봇 팔을 누르면 정보창이 열린다. 출고 차량의 정보창에서는 출고 상세로 이동한다.
+
+서버 값을 화면 값으로 바꾸는 코드는 `hubLive.js`에 있다. LOT 위치는 아직 쓰지 않는다.
+
+| 파일 | 역할 |
+|---|---|
+| `HubPage.jsx` | 로그인 여부에 따라 아래 두 화면 중 하나를 고른다 |
+| `HubIntro.jsx` | 로그인 전 소개 화면. 배경 사진은 `src/assets/center-exterior.webp`이고 3D 코드는 내려받지 않는다 |
+| `HubLive.jsx` | 로그인 후 메인 화면. 서버 값을 읽어 요약 카드, 작업 현황, 창고 현황, 미니맵을 3D 위에 얹는다 |
+| `HubInfo.jsx`, `hubInfo.js` | 고른 대상의 정보창과 그 안에 넣을 값 |
+| `hubScene.js` | 3D 장면. 카메라, 조명, 이름표, 동선 번호, 눌러서 고르기를 맡고 움직임 값을 모델에 옮긴다 |
+| `hubBackdrop.js` | 움직이지 않는 물체를 한 번만 그려 두고 카메라가 움직일 때만 다시 그린다 |
+| `hubPlan.js` | 같은 움직임을 위에서 본 2D 평면도로 그린다 |
+| `hubLayout.js` | 건물, 랙, 도크, 레일, 기둥의 위치. 3D와 2D, 움직임이 함께 쓴다 |
+| `hubMotion.js`, `hubDrive.js` | 지게차·AGV의 작업 순서와 이동 계산. three.js를 쓰지 않는다 |
+| `hubCell.js` | 상자 적재 구역의 레일, 로봇 팔, 이동 로봇, 상자 나르는 작업자의 움직임 |
+| `hubBuild.js`, `hubModels.js`, `hubProps.js` | 건물과 설비, 차량과 작업자, 적재 구역과 소품 모델 |
+| `hubData.js` | 장비와 보관 칸의 색 설명 |
+| `hubLive.js` | 서버 응답을 요약 카드, 링, 차량, 작업 현황 값으로 바꾼다 |
+| `../../api/hub.js` | 메인 화면이 읽는 입고 목록, 재고 합계, 오늘 입고 수량 호출 |
+| `hub.css` | 하늘색 바탕과 흰 카드, 소개 화면 스타일. 900px 미만에서는 장면 아래로 카드를 쌓는다 |
+
+`DOCK_BAYS`(`hubLayout.js`)에서 차량 위치를 바꾼다. 위치를 옮기면 레일(`BELT`)과 장비 통로(`LANES`)도 함께 맞춰야 장비가 물건을 지나지 않는다.
+
+**three 설치**
+
+3D를 쓰려고 `frontend/`에 `three` 패키지를 추가했다. 새로 받은 코드에서는 `npm ci`나 `npm install`만 하면 함께 설치된다. 처음부터 추가한다면 아래처럼 한다.
+
+```powershell
+cd frontend
+npm install three
+```
+
+- `package.json`의 `dependencies`에 `three`가 들어가고 `package-lock.json`이 바뀐다. 둘 다 커밋한다.
+- 마우스로 돌리는 `OrbitControls`는 `three/addons/controls/OrbitControls.js`에서 가져온다. 따로 설치하지 않는다.
+- three는 크기가 커서 빌드할 때 500kB 넘는 묶음 경고가 뜬다. 오류는 아니다.
+
+**고칠 때 주의**
+
+- 3D 장면은 `hubScene.js`에서 만들고 React는 건드리지 않는다. 장면을 바꿀 때 `dispose`가 메모리를 정리하는지 함께 본다.
+- 움직이는 표시는 `prefers-reduced-motion`을 켠 사람에게는 멈춘다.
+- 내장 그래픽에서도 끊기지 않게 그리는 양을 줄여 두었다. 그림자는 쓰지 않는다. 움직이지 않는 물체는 `mergeStatic`이 하나로 합치고, `hubBackdrop.js`가 화면의 두 배 크기로 한 번 그린 뒤 줄여 둔 그림을 다시 쓴다. 서 있는 트럭도 이 그림에 함께 그린다. 새로 움직이는 물체를 `mergeStatic`보다 먼저 만들면 `userData.moving = true`를 준다. 빠뜨리면 화면에서 멈춰 보인다.
+- 브라우저의 그래픽 가속이 꺼져 있으면 3D를 CPU로 그려 매우 무겁다. 이때는 장비의 반사광을 빼고 초당 20장쯤으로 줄여 그린다. 화면을 돌리는 동안만 배경을 0.75배 크기로 그리고, 손을 떼면 감속 없이 멈춰 바로 선명한 그림으로 돌아간다. 크롬은 `chrome://settings/system`의 `가능한 경우 그래픽 가속 사용`을 켜면 된다.
+- 로그인 화면의 배경(`src/assets/login-warehouse.webp`)은 이 3D 장면을 그려 저장한 이미지다.
+
+**출고 건수의 기준**
+
+3D 메인 화면, 출고 요청 화면, 대시보드는 같은 이름과 기준으로 센다. 기준은 `src/pages/outbound/status.js`의 `STAGE_STATUSES` 한 곳에만 둔다.
+
+| 이름 | 상태 |
+|---|---|
+| 할당 대기 | `REQUESTED`, `WAITING_STOCK` |
+| 피킹 | `ALLOCATED`, `PICKING` |
+| 출고 검수 | `INSPECTING` |
+| 처리 중 주문 | 위 세 단계의 합 |
+| 오늘 출고 완료 | 오늘 출고 확정한 **상품 수량(개)**. 단계별 현황과 상태 단추의 출고 완료는 지금까지 확정한 **주문(건)**이라 서로 다르고, 대시보드는 그 아래에 오늘과 이전 건수를 나눠 보여 준다 |
+
+**대시보드(`src/pages/dashboard/`)**
+
+위에서부터 전체 요약, 입고·출고·재고·반품의 단계별 현황, 확인할 일, 차트, 구독과 게시판 순서다. 영역별 값은 `api/hub.js`가 읽고 단계 묶음은 `flow.js`에 있다. 한 영역을 읽지 못해도 나머지는 보여 준다.
+
+| 영역 | 쓰는 값 |
+|---|---|
+| 입고, 반품 | `/api/inbound-orders`, `/api/returns`를 상태마다 `size=1`로 읽은 전체 건수. 실패·취소·반려는 넣지 않는다 |
+| 재고 | `/api/inventory` 모든 쪽의 합. 만료 LOT는 가용에 넣지 않고 따로 센다 |
+| 확인할 일 | 납기 지난 출고, 방치된 피킹, 입고 격리(`/api/inbound-orders/quality-holds`), 만료 재고, 폐기 승인 대기(`/api/inventory/disposal-requests`), 인수인계 |
+| 구독·결제 | `/api/subscriptions/current`, `/api/subscription-plans` |
+
+**대시보드 차트**
+
+차트 라이브러리 없이 SVG와 CSS로 그린다. `charts.jsx`가 차트 모양, `chartData.js`가 서버 응답 변환, `DashboardCharts.jsx`가 조회와 배치를 맡는다.
+
+| 차트 | 쓰는 값 |
+|---|---|
+| 처리 중인 출고 | `/api/outbound-orders/summary` |
+| 온도대별 보관 사용률 | `/api/warehouses/{id}/locations` |
+| 일별 입고 수량 | `/api/inventory/transactions`의 `PUTAWAY`. 한 쪽이 20건이라 기간이 길면 여러 쪽을 읽는다 |
+| 일별 출고 수량, 출고처별 출고 수량 | `/api/outbound-orders/performance`(`groupBy=DATE`, `CUSTOMER`) |
+| 피킹 평균 소요 시간, 작업자별 피킹 완료, 피킹 부족 사유 | `/api/picking-tasks/productivity/daily`, `/productivity`, `/short-reasons`. 출고 담당자와 조직 관리자에게만 보인다 |
 
 ## 4. API 연결 전에 알아야 할 것
 
@@ -188,21 +295,20 @@ Get-NetTCPConnection -State Listen -LocalPort 5173,5174 -ErrorAction SilentlyCon
 React 화면은 백엔드와 따로 GitHub Pages에 배포한다. 배포한 화면은 누구나 볼 수 있다.
 
 - 주소: `https://devdash-boot.github.io/Food-Logistics-Inventory/`
-- 시점: `main`에 머지하면 CI의 `pages` job이 배포한다. PR에서는 검사와 빌드만 한다.
+- 시점: `main`에 머지하면 CI의 `pages` job이 배포한다. 서버 검사나 서버 배포가 실패하면 화면도 올리지 않는다. PR에서는 검사와 빌드만 한다.
 - 처음 한 번: 저장소 `Settings → Pages → Source`를 `GitHub Actions`로 바꾼다. 바꾸지 않으면 `pages` job이 실패한다.
 
 화면을 고칠 때 지킬 점은 다음과 같다.
 
 - 빌드 결과는 저장소 이름 경로를 쓴다(`vite.config.js`의 `base`). `npm run preview`도 `/Food-Logistics-Inventory/`에서 열린다.
 - `public/`의 파일을 코드에서 가리킬 때는 `/파일명`이 아니라 `import.meta.env.BASE_URL`을 붙인다.
+- 배포 화면이 호출할 API 주소는 `ci.yml`의 `VITE_API_BASE_URL`이다. 서버의 HTTPS와 CORS 설정은 [AWS 배포](AWS-배포.md#https와-cors-설정)를 따른다.
 - 새로 고침하면 화면은 보이지만 HTTP 상태 코드는 404다(`404.html` 복사본을 쓰기 때문).
 
 ### 남은 일
 
 | 할 일 | 언제 | 내용 |
 |---|---|---|
-| API 서버에 HTTPS 적용 | API 연결 전 | Pages는 HTTPS라 지금의 HTTP API를 호출할 수 없다 |
-| 운영 CORS 설정 | API 연결 전 | `CORS_ALLOWED_ORIGINS`에 `https://devdash-boot.github.io`(경로 없이)를 넣는다 |
 | 파트별 화면에서 API 연결 | 파트별 화면 작업 시 | 로그인과 API 호출 코드는 이미 있다. 4절의 주의사항을 따른다 |
 | 토큰 재발급 | refresh API 구현 후 | 지금은 만료되면 다시 로그인한다 |
 | mustache 화면 제거 | 모든 화면을 옮긴 뒤 | #96. 그 전에는 지우지 않는다 |

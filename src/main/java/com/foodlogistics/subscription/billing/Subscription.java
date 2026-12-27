@@ -47,6 +47,9 @@ public class Subscription {
     @Column(name = "cancel_requested_at")
     private LocalDateTime cancelRequestedAt;
 
+    @Column(name = "last_business_mutation_at")
+    private LocalDateTime lastBusinessMutationAt;
+
     @Column(nullable = false)
     private int retryCount = 0;
 
@@ -76,5 +79,110 @@ public class Subscription {
         this.currentPeriodStart = paidAt;
         this.currentPeriodEnd = paidAt.plusMonths(1);
         this.nextBillingAt = this.currentPeriodEnd;
+    }
+
+    public void recordBusinessMutation(LocalDateTime occurredAt) {
+        if (occurredAt == null) {
+            throw new IllegalArgumentException("업무 변경 시각은 필수입니다");
+        }
+        if (lastBusinessMutationAt == null || occurredAt.isAfter(lastBusinessMutationAt)) {
+            this.lastBusinessMutationAt = occurredAt;
+        }
+    }
+
+    public void requestCancellation(LocalDateTime requestedAt) {
+        if (status != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateException("활성 구독만 해지 요청할 수 있습니다");
+        }
+        if (requestedAt == null) {
+            throw new IllegalArgumentException("해지 요청 시각은 필수입니다");
+        }
+        this.status = SubscriptionStatus.CANCEL_SCHEDULED;
+        this.cancelRequestedAt = requestedAt;
+    }
+
+    public void resumeCancellation(LocalDateTime resumedAt) {
+        if (status != SubscriptionStatus.CANCEL_SCHEDULED) {
+            throw new IllegalStateException("해지 예약 상태인 구독만 철회할 수 있습니다");
+        }
+        if (resumedAt == null) {
+            throw new IllegalArgumentException("해지 철회 시각은 필수입니다");
+        }
+        if (currentPeriodEnd == null || !resumedAt.isBefore(currentPeriodEnd)) {
+            throw new IllegalStateException("이용 기간 종료 전까지만 해지를 철회할 수 있습니다");
+        }
+        this.status = SubscriptionStatus.ACTIVE;
+        this.cancelRequestedAt = null;
+    }
+
+    public void markPastDue(LocalDateTime nextRetryAt) {
+        if (status != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateException("활성 구독만 갱신 실패 처리할 수 있습니다");
+        }
+        if (nextRetryAt == null) {
+            throw new IllegalArgumentException("다음 재시도 시각은 필수입니다");
+        }
+        this.status = SubscriptionStatus.PAST_DUE;
+        this.retryCount = 0;
+        this.nextBillingAt = nextRetryAt;
+    }
+
+    public void recordRenewalRetryFailure(LocalDateTime nextRetryAt, int maxRetries) {
+        if (status != SubscriptionStatus.PAST_DUE) {
+            throw new IllegalStateException("갱신 유예 상태인 구독만 재시도 실패 처리할 수 있습니다");
+        }
+        if (maxRetries <= 0) {
+            throw new IllegalArgumentException("최대 재시도 횟수는 0보다 커야 합니다");
+        }
+        this.retryCount++;
+
+        if (retryCount >= maxRetries) {
+            this.status = SubscriptionStatus.CANCELLED;
+            this.nextBillingAt = null;
+            return;
+        }
+        if (nextRetryAt == null) {
+            throw new IllegalArgumentException("다음 재시도 시각은 필수입니다");
+        }
+        this.nextBillingAt = nextRetryAt;
+    }
+
+    public void completeRenewal(LocalDateTime paidAt) {
+        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.PAST_DUE) {
+            throw new IllegalStateException("갱신 가능한 구독 상태가 아닙니다");
+        }
+        if (paidAt == null) {
+            throw new IllegalArgumentException("결제 시각은 필수입니다");
+        }
+
+        this.status = SubscriptionStatus.ACTIVE;
+        this.currentPeriodStart = paidAt;
+        this.currentPeriodEnd = paidAt.plusMonths(1);
+        this.nextBillingAt = this.currentPeriodEnd;
+        this.retryCount = 0;
+    }
+
+    public void cancelAtPeriodEnd(LocalDateTime now) {
+        if (status != SubscriptionStatus.CANCEL_SCHEDULED) {
+            throw new IllegalStateException("해지 예약 상태인 구독만 종료할 수 있습니다");
+        }
+        if (now == null) {
+            throw new IllegalArgumentException("현재 시각은 필수입니다");
+        }
+        if (currentPeriodEnd == null || now.isBefore(currentPeriodEnd)) {
+            throw new IllegalStateException("이용 기간이 끝나기 전에는 구독을 종료할 수 없습니다");
+        }
+
+        this.status = SubscriptionStatus.CANCELLED;
+        this.nextBillingAt = null;
+    }
+
+    public void cancelByRefund() {
+        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.CANCEL_SCHEDULED) {
+            throw new IllegalStateException("활성 또는 해지 예약 상태인 구독만 환불 취소할 수 있습니다");
+        }
+
+        this.status = SubscriptionStatus.CANCELLED;
+        this.nextBillingAt = null;
     }
 }

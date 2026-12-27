@@ -1,0 +1,676 @@
+/* 출고 화면 스타일. 색·간격은 index.css의 변수만 쓴다. */
+.ob-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.ob-head h1 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.5rem;
+}
+
+.ob-head p {
+  margin: 0;
+}
+
+/* 한 줄일 때는 제목 영역이 남는 폭을 가져가고, 버튼이 다음 줄로 내려가면 바로 전체 폭이 된다 */
+.ob-head > div:has(+ .ob-btn-primary) {
+  flex: 999 1 auto;
+}
+
+.ob-head > .ob-btn-primary {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+/* 요약 카드 여섯 장 */
+@media (min-width: 641px) {
+  .ol-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .ol-kpis {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.ob-muted {
+  color: var(--color-muted);
+}
+
+.ob-btn {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ob-btn:hover:not(:disabled) {
+  border-color: var(--color-primary-text);
+}
+
+.ob-btn-primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.ob-btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+.ob-btn-danger {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.ob-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 상태 버튼과 출고일을 담는 흰 판 */
+.ob-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+}
+
+.ob-panel .ob-filter {
+  margin-bottom: 0;
+}
+
+.ob-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ob-chip {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ob-chip:hover {
+  border-color: var(--color-primary-text);
+}
+
+.ob-chip[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.ob-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.ob-filter label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ob-input,
+.ob-filter input {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: inherit;
+  font: inherit;
+}
+
+.ob-table-wrap {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  overflow-x: auto;
+}
+
+.ob-row-link {
+  cursor: pointer;
+}
+
+.ob-row-link td a {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ob-row-link:hover {
+  background: var(--color-surface);
+}
+
+.ob-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-table th,
+.ob-table td {
+  padding: 12px var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ob-table th {
+  background: var(--color-surface);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ob-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ob-table .ob-num {
+  text-align: right;
+}
+
+.ob-empty {
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.ob-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.ob-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  /* 현재 단계 위에 뜨는 상자 아이콘 자리 */
+  padding: calc(var(--space-4) + var(--space-2) + var(--space-1)) 0 0;
+  list-style: none;
+}
+
+.ob-steps li {
+  position: relative;
+  flex: 1;
+  min-width: 56px;
+  padding-top: var(--space-2);
+  border-top: 3px solid var(--color-border);
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.ob-steps li.done {
+  border-top-color: var(--color-primary-text);
+  color: var(--color-text);
+}
+
+.ob-steps li.current {
+  border-top-color: var(--color-current);
+  color: var(--color-current);
+  font-weight: 600;
+}
+
+.ob-steps li.current::before {
+  content: '📦' / '';
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.ob-section {
+  margin-bottom: var(--space-4);
+}
+
+.ob-actions + .ob-section {
+  margin-top: var(--space-4);
+}
+
+.ob-section h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.1rem;
+}
+
+.ob-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.ob-actions .ob-input {
+  flex: 1 1 200px;
+}
+
+.ob-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 560px;
+}
+
+.ob-create {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.ob-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+}
+
+.ob-card h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.ob-card-num {
+  display: grid;
+  place-items: center;
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 0.8em;
+}
+
+.ob-card label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.ob-line {
+  flex-wrap: nowrap;
+}
+
+.ob-row.ob-line select.ob-input {
+  flex: 1 1 0;
+}
+
+.ob-row.ob-line input.ob-input {
+  flex: 0 1 96px;
+}
+
+.ob-line-remove {
+  flex-shrink: 0;
+  min-width: 40px;
+  padding: var(--space-2);
+}
+
+.ob-line-remove:hover:not(:disabled) {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.ob-btn-add {
+  border-style: dashed;
+  color: var(--color-primary-text);
+}
+
+.ob-btn-add:hover {
+  border-color: var(--color-primary-text);
+  background: var(--color-surface);
+}
+
+.ob-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ob-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ob-row select.ob-input {
+  flex: 1 1 200px;
+}
+
+.ob-row input.ob-input {
+  flex: 1 1 96px;
+}
+
+.ob-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* 출고 요청 변경, 출고처 양식 */
+.ob-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.ob-table .ob-wrap {
+  min-width: 140px;
+  white-space: normal;
+}
+
+.ob-row-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.ob-row-actions .ob-btn {
+  padding: var(--space-1) var(--space-2);
+  font-size: 0.8125rem;
+}
+
+.ob-urgent {
+  margin-left: var(--space-2);
+}
+
+.ob-history {
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  list-style: none;
+}
+
+.ob-history li {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  padding: 12px 0;
+}
+
+.ob-history li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.ob-history time {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-history p {
+  margin: var(--space-1) 0 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* 출고 명세서. 종이에 찍히는 부분이라 화면 테마와 상관없이 흰 바탕에 검은 글자다 */
+.st-tools {
+  max-width: 800px;
+  margin: 0 auto var(--space-3);
+}
+
+.st-paper {
+  box-sizing: border-box;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 48px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+  color: #111;
+}
+
+.st-paper h1 {
+  margin: 0 0 var(--space-4);
+  font-size: 1.5rem;
+  text-align: center;
+}
+
+.st-info {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+
+.st-info div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.st-info dt {
+  color: #555;
+}
+
+.st-info dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.st-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-table :is(th, td) {
+  padding: var(--space-2);
+  border: 1px solid #999;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.st-table .ob-num {
+  text-align: right;
+}
+
+.st-table small {
+  display: block;
+  color: #555;
+}
+
+.st-table tr,
+.st-sign {
+  break-inside: avoid;
+}
+
+.st-sign {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: 48px;
+}
+
+.st-sign p {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid #111;
+}
+
+.st-sign span {
+  color: #555;
+}
+
+@media print {
+  .app-header,
+  .app-footer,
+  .sidebar,
+  .assistant,
+  .st-tools {
+    display: none;
+  }
+
+  .app-work {
+    display: block;
+  }
+
+  main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .st-paper {
+    max-width: none;
+    padding: 0;
+    border: 0;
+  }
+}
+
+/* 태블릿: 긴 출고처 이름을 접어 상태까지 한 화면에 담는다 */
+@media (max-width: 1023px) {
+  .ob-table th,
+  .ob-table td {
+    padding-inline: 12px;
+  }
+
+  .ob-table td[data-label='출고처'] {
+    white-space: normal;
+  }
+}
+
+/* 앱 크기: 버튼·입력칸을 손가락에 맞게 키우고, data-label이 있는 표는 카드로 바꾼다 */
+@media (max-width: 640px) {
+  .ob-btn,
+  .ob-chip {
+    min-height: 40px;
+    box-sizing: border-box;
+    align-items: center;
+  }
+
+  a.ob-btn {
+    display: inline-flex;
+    justify-content: center;
+  }
+
+  .ob-input,
+  .ob-filter input {
+    font-size: 16px;
+  }
+
+  .ob-card {
+    padding: var(--space-3);
+  }
+
+  .ob-actions > * {
+    flex: 1 1 100%;
+  }
+
+  .ob-actions .ob-input {
+    flex-basis: 100%;
+  }
+
+  .ob-form fieldset,
+  fieldset.ob-field {
+    min-width: 0;
+  }
+
+  .ob-table-cards,
+  .ob-table-cards tbody {
+    display: block;
+  }
+
+  .ob-table-cards thead {
+    display: none;
+  }
+
+  .ob-table-cards tr {
+    display: block;
+    margin-bottom: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-card);
+  }
+
+  .ob-table-wrap:has(.ob-table-cards) {
+    border: 0;
+    background: transparent;
+  }
+
+  .ob-table-cards td,
+  .ob-table-cards td.ob-num {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 32px;
+    padding: var(--space-1) 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .ob-table-cards td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--color-muted);
+    text-align: left;
+  }
+
+  .ob-table-cards td .ob-input {
+    width: 60%;
+  }
+
+  .ob-history li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .st-paper {
+    padding: var(--space-3);
+  }
+
+  .st-info {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

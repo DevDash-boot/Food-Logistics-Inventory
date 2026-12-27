@@ -61,14 +61,35 @@ class CorsTest {
     }
 
     @Test
+    void 반품_처리의_Idempotency_Key_헤더를_허용한다() throws Exception {
+        mockMvc.perform(options("/api/returns/1/restock")
+                        .header(HttpHeaders.ORIGIN, ALLOWED)
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type,idempotency-key"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                        containsStringIgnoringCase("idempotency-key")));
+    }
+
+    @Test
     void 허용하지_않은_출처는_403_CORS_REJECTED를_받는다() throws Exception {
         assertRejected(mockMvc.perform(preflight(NOT_ALLOWED, "GET")));
         assertRejected(mockMvc.perform(get("/api/health").header(HttpHeaders.ORIGIN, NOT_ALLOWED)));
     }
 
     @Test
+    void 마감_시각_변경의_PUT_사전_요청을_허용한다() throws Exception {
+        mockMvc.perform(options("/api/outbound-settings/cutoff")
+                        .header(HttpHeaders.ORIGIN, ALLOWED)
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, containsString("PUT")));
+    }
+
+    @Test
     void 허용하지_않은_메서드의_사전_요청은_403_CORS_REJECTED를_받는다() throws Exception {
-        assertRejected(mockMvc.perform(preflight(ALLOWED, "PUT")));
+        assertRejected(mockMvc.perform(preflight(ALLOWED, "TRACE")));
     }
 
     @Test

@@ -1,5 +1,9 @@
 package com.foodlogistics.outbound.shipment;
 
+import com.foodlogistics.common.DisableForeignKeys;
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -16,6 +20,9 @@ import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.picking.PickingLine;
 import com.foodlogistics.outbound.picking.PickingRepository;
 import com.foodlogistics.outbound.picking.PickingTask;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspection;
+import com.foodlogistics.outbound.shippingInspection.ShippingInspectionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +34,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,12 +58,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
+@DisableForeignKeys
 class ShipmentServiceTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";
     private static final String TASK = "/api/picking-tasks/{id}";
-    private static final long PRODUCT = 1L;
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.now().plusDays(7);
+
+    // 이 테스트는 도메인 API 동작을 검증한다.
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Product product;
 
     @Autowired
     MockMvc mockMvc;
@@ -71,6 +89,8 @@ class ShipmentServiceTest {
     @Autowired
     AuditLogRepository auditLogRepository;
     @Autowired
+    ShippingInspectionRepository shippingInspectionRepository;
+    @Autowired
     FakeAllocationStockPort allocationStock;
     @Autowired
     FakeShipmentStockPort shipmentStock;
@@ -85,6 +105,8 @@ class ShipmentServiceTest {
         allocationStock.reset();
         shipmentStock.reset();
         organization = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "출고 확정 조직"));
+        product = productRepository.save(Product.builder()
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build());
         customer = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null));
         orderId = newOrder(REQUESTED_AT);
         userId = userRepository.save(User.builder()
@@ -298,7 +320,7 @@ class ShipmentServiceTest {
 
     private Long newOrder(LocalDateTime requestedAt) {
         OutboundOrder order = OutboundOrder.create(organization, customer, requestedAt);
-        order.addLine(PRODUCT, 10);
+        order.addLine(product, 10);
         return outboundOrderRepository.save(order).getId();
     }
 
@@ -316,8 +338,8 @@ class ShipmentServiceTest {
     }
 
     private void addLots() {
-        allocationStock.addLot(1, 1, PRODUCT, LocalDate.now().plusDays(100), 6);
-        allocationStock.addLot(2, 2, PRODUCT, LocalDate.now().plusDays(200), 4);
+        allocationStock.addLot(1, 1, product.getId(), LocalDate.now().plusDays(100), 6);
+        allocationStock.addLot(2, 2, product.getId(), LocalDate.now().plusDays(200), 4);
     }
 
     private void pickAll(int first, int second, String shortReason) throws Exception {
@@ -353,6 +375,37 @@ class ShipmentServiceTest {
         return value == null ? "null" : "\"" + value + "\"";
     }
 
+    // ---------- 실출고 없는 요청 ----------
+
+    @Test
+    void 실제로_담은_수량이_없으면_확정할_수_없다() throws Exception {
+        inspected(0, 0, "위치에 없음");
+
+        expectNotConfirmable("PICKED");
+    }
+
+    @Test
+    void 실제로_담은_수량이_없으면_검수_합격_뒤에도_해제할_수_있다() throws Exception {
+        inspected(0, 0, "위치에 없음");
+
+        release().andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REQUESTED"));
+
+        expectAllocationStatus("RELEASED");
+        assertThat(allocationStock.balance(1).getAllocated()).isZero();
+        assertThat(allocationStock.balance(2).getAllocated()).isZero();
+        assertThat(pickingRepository.findByOutboundOrderId(orderId)).isEmpty();
+        assertThat(latestInspection().map(ShippingInspection::getReason)).contains("실출고 수량 없음으로 할당 해제");
+    }
+
+    @Test
+    void 검수_전이라도_담은_수량이_없으면_해제할_수_있다() throws Exception {
+        completed(0, 0, "위치에 없음");
+
+        release().andExpect(status().isOk());
+
+        assertThat(latestInspection()).isEmpty();
+    }
+
     // ---------- 요청·확인 ----------
 
     private ResultActions release() throws Exception {
@@ -376,6 +429,10 @@ class ShipmentServiceTest {
         mockMvc.perform(get(ORDER + "/allocations", orderId))
                 .andExpect(jsonPath("$.data[0].status").value(allocationStatus))
                 .andExpect(jsonPath("$.data[1].status").value(allocationStatus));
+    }
+
+    private Optional<ShippingInspection> latestInspection() {
+        return shippingInspectionRepository.findTopByOutboundOrderIdOrderByIdDesc(orderId);
     }
 
     private long shippedAuditCount() {

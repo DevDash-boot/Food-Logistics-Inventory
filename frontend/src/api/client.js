@@ -21,6 +21,9 @@ export class ApiError extends Error {
   }
 }
 
+// 화면에 보여 줄 실패 문구. 입력값 오류는 첫 필드의 사유를 쓴다.
+export const errorMessage = (error) => error.errors?.[0]?.reason ?? error.message
+
 let unauthorizedHandler = null
 
 // 401을 받으면 부를 함수를 등록한다. 로그인 상태를 가진 AuthProvider가 등록한다.

@@ -4,6 +4,8 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
+import com.foodlogistics.outbound.customer.Customer;
+import com.foodlogistics.outbound.customer.CustomerRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +17,7 @@ import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +39,12 @@ class OutboundOrderPagingTest {
 
     @Autowired
     OrganizationRepository organizationRepository;
+
+    @Autowired
+    CustomerRepository customerRepository;
+
+    @Autowired
+    OutboundOrderRepository outboundOrderRepository;
 
     @BeforeEach
     void login() {
@@ -87,5 +96,23 @@ class OutboundOrderPagingTest {
         mockMvc.perform(get(BASE).param("sort", "id,up"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void 정렬_값이_같으면_최근_등록순이다() throws Exception {
+        Organization organization = organizationRepository.save(
+                new Organization(null, OrganizationStatus.ACTIVE, "동순위 조직"));
+        Customer customer = customerRepository.save(Customer.create(organization, "C001", "출고처", null));
+        LocalDateTime requestedDate = LocalDateTime.of(2030, 1, 10, 9, 0);
+        Long first = outboundOrderRepository.save(OutboundOrder.create(organization, customer, requestedDate)).getId();
+        Long second = outboundOrderRepository.save(OutboundOrder.create(organization, customer, requestedDate)).getId();
+        JwtPrincipal principal = new JwtPrincipal(1L, organization.getId(), "paging-tester", List.of());
+        TestSecurityContextHolder.setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, principal.authorities()));
+
+        mockMvc.perform(get(BASE).param("sort", "requestedDate,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].id").value(second))
+                .andExpect(jsonPath("$.data.content[1].id").value(first));
     }
 }

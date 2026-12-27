@@ -6,10 +6,20 @@ import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryChangeService;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
+import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionType;
 import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
+import com.foodlogistics.returnquality.disposal.DisposalRecord;
+import com.foodlogistics.returnquality.disposal.DisposalRecordRepository;
+import com.foodlogistics.returnquality.disposal.ReturnDisposalReq;
+import com.foodlogistics.returnquality.qualityHold.QualityHold;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -29,6 +39,45 @@ public class ReturnOrderService {
     private final OutboundOrderRepository outboundOrderRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final InventoryChangeService inventoryChangeService;
+    private final InventoryLotRepository inventoryLotRepository;
+    private final InventoryTransactionRepository inventoryTransactionRepository;
+    private final DisposalRecordRepository disposalRecordRepository;
+    private final QualityHoldRepository qualityHoldRepository;
+    private final ReturnProcessingRequestRepository returnProcessingRequestRepository;
+
+    private void ensureRequestKeyAvailable(Long returnOrderId, String requestKey) {
+        if (requestKey == null || requestKey.isBlank() || requestKey.length() > 100) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Idempotency-Key는 1자 이상 100자 이하여야 합니다");
+        }
+        if (returnProcessingRequestRepository
+                .existsByReturnOrder_IdAndRequestKey(returnOrderId, requestKey)) {
+            throw new ApiException(ErrorCode.DUPLICATE_REQUEST, "이미 처리된 반품 요청입니다");
+        }
+    }
+
+    private User findProcessingUser(Long organizationId, Long userId) {
+        return userRepository.findById(userId)
+                .filter(user -> user.getOrganization() != null
+                        && organizationId.equals(user.getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private void saveProcessingRequest(
+            ReturnOrder returnOrder,
+            String requestKey,
+            ReturnProcessingType processingType,
+            User user
+    ) {
+        returnProcessingRequestRepository.save(
+                ReturnProcessingRequest.create(
+                        returnOrder,
+                        requestKey,
+                        processingType,
+                        user
+                )
+        );
+    }
 
     @Transactional
     public ReturnOrder register(Long organizationId, Long userId, ReturnOrderReq request) {
@@ -158,6 +207,196 @@ public class ReturnOrderService {
         ));
 
         return inspection;
+    }
+
+    @Transactional
+    public ReturnOrderRes restock(
+            Long organizationId,
+            Long userId,
+            Long returnOrderId,
+            String requestKey,
+            ReturnRestockReq request
+    ) {
+        ReturnOrder returnOrder = returnOrderRepository
+                .findDetailForUpdate(returnOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        ensureRequestKeyAvailable(returnOrderId, requestKey);
+        User approver = findProcessingUser(organizationId, userId);
+        InventoryLot lot = inventoryLotRepository
+                .findByIdAndProductOrganizationId(request.inventoryLotId(), organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        Long productId = lot.getProduct().getId();
+        int quantity = request.quantity();
+        returnOrder.validateRestock(productId, quantity);
+        long alreadyRestockedForProduct = inventoryTransactionRepository.sumReturnRestockedQuantityByProduct(
+                returnOrderId,
+                productId,
+                InventoryTransactionType.RETURN
+        );
+        long productReturnQuantity = returnOrder.getLines().stream()
+                .filter(line -> line.getProductId().equals(productId))
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (alreadyRestockedForProduct + quantity > productReturnQuantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "이미 재입고한 수량을 포함하면 반품 상품 수량을 초과합니다");
+        }
+        long alreadyRestocked = inventoryTransactionRepository
+                .sumReturnRestockedQuantity(returnOrderId, InventoryTransactionType.RETURN);
+        long totalReturnQuantity = returnOrder.getLines().stream()
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (alreadyRestocked + quantity > totalReturnQuantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "이미 재입고한 수량을 포함하면 전체 반품 수량을 초과합니다");
+        }
+        inventoryChangeService.returnRestock(
+                organizationId,
+                request.inventoryLotId(),
+                request.storageLocationId(),
+                quantity,
+                returnOrderId,
+                userId
+        );
+        if (alreadyRestocked + quantity == totalReturnQuantity) {
+            returnOrder.completeRestock();
+        }
+        saveProcessingRequest(
+                returnOrder,
+                requestKey,
+                ReturnProcessingType.RESTOCK,
+                approver
+        );
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "RETURN_RESTOCKED",
+                "ReturnOrder",
+                returnOrderId,
+                "반품 상품 재입고 수량: " + quantity
+        ));
+        return new ReturnOrderRes(returnOrder);
+    }
+
+    @Transactional
+    public ReturnOrderRes dispose(
+            Long organizationId,
+            Long userId,
+            Long returnOrderId,
+            String requestKey,
+            ReturnDisposalReq request
+    ) {
+        ReturnOrder returnOrder = returnOrderRepository
+                .findDetailForUpdate(returnOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        ensureRequestKeyAvailable(returnOrderId, requestKey);
+        User approver = userRepository.findById(userId)
+                .filter(user -> user.getOrganization() != null &&
+                        organizationId.equals(user.getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        long alreadyDisposedQuantity = disposalRecordRepository.sumQuantityByReturnOrderId(returnOrderId);
+        returnOrder.validateDisposal(request.quantity(), alreadyDisposedQuantity);
+        DisposalRecord record = DisposalRecord.create(
+                returnOrder,
+                request.quantity(),
+                request.reason(),
+                approver
+        );
+        disposalRecordRepository.save(record);
+        long disposedQuantity = alreadyDisposedQuantity + request.quantity();
+        long totalReturnQuantity = returnOrder.getLines().stream()
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (disposedQuantity == totalReturnQuantity) {
+            returnOrder.completeDisposal(disposedQuantity);
+        }
+        saveProcessingRequest(
+                returnOrder,
+                requestKey,
+                ReturnProcessingType.DISPOSE,
+                approver
+        );
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "RETURN_DISPOSED",
+                "ReturnOrder",
+                returnOrderId,
+                "반품 폐기 수량: " + request.quantity()
+        ));
+        return new ReturnOrderRes(returnOrder);
+    }
+
+    @Transactional
+    public ReturnOrderRes quarantine(
+            Long organizationId,
+            Long userId,
+            Long returnOrderId,
+            String requestKey,
+            ReturnQuarantineReq request
+    ) {
+        ReturnOrder returnOrder = returnOrderRepository
+                .findDetailForUpdate(returnOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        ensureRequestKeyAvailable(returnOrderId, requestKey);
+        InventoryLot lot = inventoryLotRepository
+                .findByIdAndProductOrganizationId(request.inventoryLotId(), organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        User processor = userRepository.findById(userId)
+                .filter(user -> user.getOrganization() != null &&
+                        organizationId.equals(user.getOrganization().getId()))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        Long productId = lot.getProduct().getId();
+        int quantity = request.quantity();
+        long alreadyQuarantined = qualityHoldRepository.sumReturnQuarantinedQuantity(returnOrderId);
+        returnOrder.validateQuarantine(quantity, alreadyQuarantined);
+        long alreadyQuarantinedForProduct = qualityHoldRepository.sumReturnQuarantinedQuantityByProduct(
+                returnOrderId, productId
+        );
+        long productReturnQuantity = returnOrder.getLines().stream()
+                .filter(line -> line.getProductId().equals(productId))
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (alreadyQuarantinedForProduct + quantity > productReturnQuantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "이미 격리한 수량을 포함하면 해당 상품의 반품 수량을 초과합니다");
+        }
+        inventoryChangeService.returnQuarantine(
+                organizationId,
+                request.inventoryLotId(),
+                request.storageLocationId(),
+                quantity,
+                returnOrderId,
+                userId
+        );
+        qualityHoldRepository.save(
+                QualityHold.fromReturn(
+                        returnOrder,
+                        lot,
+                        quantity,
+                        request.reason(),
+                        processor
+                )
+        );
+        long quarantinedQuantity = alreadyQuarantined + quantity;
+        long totalReturnQuantity = returnOrder.getLines().stream()
+                .mapToLong(ReturnLine::getQuantity)
+                .sum();
+        if (quarantinedQuantity == totalReturnQuantity) {
+            returnOrder.completeQuarantine(quarantinedQuantity);
+        }
+        saveProcessingRequest(
+                returnOrder,
+                requestKey,
+                ReturnProcessingType.QUARANTINE,
+                processor
+        );
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "RETURN_QUARANTINED",
+                "ReturnOrder",
+                returnOrderId,
+                "반품 격리 수량: " + quantity
+        ));
+        return new ReturnOrderRes(returnOrder);
     }
 
     @Transactional

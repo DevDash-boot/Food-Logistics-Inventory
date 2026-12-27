@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain.storageLocation;
 
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.persistence.*;
@@ -32,7 +34,7 @@ public class StorageLocation {
     @JoinColumn(name = "warehouse_id", nullable = false)
     private Warehouse warehouse;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false, length = 50)
     private String code;
 
     @Enumerated(EnumType.STRING)
@@ -65,5 +67,54 @@ public class StorageLocation {
 
     public void changeStatus(InventoryStatus status) {
         this.status = status;
+    }
+
+    public void validatePutaway(StorageType productStorageType) {
+        if (!isActive()) {
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "사용할 수 없는 보관 위치입니다."
+            );
+        }
+
+        if (this.storageType != productStorageType) {
+            throw new ApiException(
+                    ErrorCode.INVALID_REQUEST,
+                    "상품과 보관 위치의 보관 유형이 일치하지 않습니다."
+            );
+        }
+    }
+
+    public void increaseUsedCapacity(int quantity) {
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        if (quantity > this.capacity - this.usedCapacity) {
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "보관 위치의 최대 용량을 초과했습니다."
+            );
+        }
+
+        this.usedCapacity += quantity;
+    }
+
+    // 재고 감소 시 보관 위치 사용 용량 감소
+    public void decreaseUsedCapacity(int quantity) {
+
+        if (quantity <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 현재 사용량보다 많은 수량을 차감하는 것을 방지한다.
+        if (quantity > this.usedCapacity) {
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "보관 위치의 사용 용량보다 많은 수량을 차감할 수 없습니다."
+            );
+        }
+
+        this.usedCapacity -= quantity;
     }
 }

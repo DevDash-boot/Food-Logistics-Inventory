@@ -80,6 +80,30 @@ public class PortOneRestClientGateway implements PortOnePaymentGateway{
         );
     }
 
+    @Override
+    public CancellationDetails cancelPayment(String paymentId, String reason) {
+        PortOneCancelPaymentResponse response = portOneRestClient.post()
+                .uri("/payments/{paymentId}/cancel", paymentId)
+                .body(new PortOneCancelPaymentRequest(properties.getStoreId(), reason))
+                .retrieve()
+                .body(PortOneCancelPaymentResponse.class);
+
+        if (response == null || response.cancellation() == null) {
+            throw new IllegalStateException("포트원 결제 취소 결과가 비어있습니다");
+        }
+
+        return new CancellationDetails(response.cancellation().status());
+    }
+
+    private record PortOneCancelPaymentRequest(String storeId, String reason) {
+    }
+
+    private record PortOneCancelPaymentResponse(PortOneCancellationResponse cancellation) {
+    }
+
+    private record PortOneCancellationResponse(String status) {
+    }
+
     private record PortOneBillingKeyResponse(String status, List<PortOneBillingKeyMethodResponse> methods) {
     }
 

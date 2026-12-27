@@ -5,7 +5,8 @@ import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
+import com.foodlogistics.common.web.AllowedSort;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,7 +25,7 @@ public class AuditLogController {
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<AuditLogRes>>> search(
             @AuthenticationPrincipal JwtPrincipal principal,
-            @PageableDefault(size = 20)Pageable pageable
+            @ParameterObject @AllowedSort({"createdAt", "id", "action", "targetType"}) Pageable pageable
             ) {
         PageResponse<AuditLogRes> result =
                 auditLogService.searchByOrganization(

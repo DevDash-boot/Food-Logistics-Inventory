@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 // 테스트 전용 가짜 재고. ship 호출을 기록하고 LOT 유통기한·기준일수와 실패를 조절한다. (@Component 금지)
-// 한계: 실제 수량 차감과 거래 이력은 확인하지 못한다. B 연동 후 통합 테스트로 확인한다.
+// 한계: 실제 수량 차감과 거래 이력은 확인하지 못한다. ShipmentRealStockTest가 실제 재고로 확인한다.
 public class FakeShipmentStockPort implements ShipmentStockPort {
 
     public record ShipCall(Long outboundOrderId, Long inventoryBalanceId, int allocatedQuantity, int shippedQuantity) { }

@@ -1,5 +1,9 @@
 package com.foodlogistics.outbound.outboundOrder;
 
+import com.foodlogistics.inventory.domain.InventoryStatus;
+import com.foodlogistics.inventory.domain.product.Product;
+import com.foodlogistics.inventory.domain.product.ProductRepository;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -8,6 +12,7 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +27,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // 출고 요청 API의 상태 코드와 공통 응답·에러 형식이 API 명세와 맞는지 확인한다.
 // 조직은 로그인 사용자(JwtPrincipal)에서 가져오므로 테스트마다 인증 정보를 넣고 호출한다.
 @SpringBootTest
+@org.springframework.context.annotation.Import(ShippableStockTestConfig.class)
 @AutoConfigureMockMvc
 @Transactional
 class OutboundOrderControllerTest {
@@ -46,6 +53,15 @@ class OutboundOrderControllerTest {
     private static final String BASE = "/api/outbound-orders";
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+
+    // 이 테스트는 도메인 API 동작을 검증한다.
+    // 구독 접근 정책은 별도 테스트에서 확인하므로 여기서는 구독 서비스를 mock 처리한다.
+    @MockitoBean
+    private SubscriptionAccessService subscriptionAccessService;
+
+    @Autowired
+    ProductRepository productRepository;
+    private Long productId;
 
     @Autowired
     MockMvc mockMvc;
@@ -65,6 +81,9 @@ class OutboundOrderControllerTest {
     @BeforeEach
     void setUpOrganizationAndCustomer() {
         Organization organization = saveOrganization("테스트 조직");
+        productId = productRepository.save(Product.builder()
+                .status(InventoryStatus.ACTIVE)
+                .organization(organization).sku("SKU-TEST").name("테스트 상품").storageType(StorageType.CHILLED).build()).getId();
         customerId = customerRepository.save(Customer.create(organization, "C001", "테스트 출고처", null)).getId();
         TestSecurityContextHolder.setAuthentication(loginOf(organization));
     }
@@ -96,9 +115,9 @@ class OutboundOrderControllerTest {
                 {
                   "requestedDate": "%s",
                   "customerId": %d,
-                  "lines": [ { "productId": 1, "requestedQuantity": %d } ]
+                  "lines": [ { "productId": %d, "requestedQuantity": %d } ]
                 }
-                """.formatted(futureRequestedDate(), customerId, quantity);
+                """.formatted(futureRequestedDate(), customerId, productId, quantity);
     }
 
     // 등록하고 응답 본문을 돌려준다
@@ -129,7 +148,7 @@ class OutboundOrderControllerTest {
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.status").value("REQUESTED"))
                 .andExpect(jsonPath("$.data.requestedDate").value(futureRequestedDate()))
-                .andExpect(jsonPath("$.data.lines[0].productId").value(1))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(productId.intValue()))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 // 가용 수량은 상세에서만 채우므로 등록 응답에는 없다
                 .andExpect(jsonPath("$.data.lines[0].availableQuantity").doesNotExist())
@@ -168,11 +187,11 @@ class OutboundOrderControllerTest {
                                   "requestedDate": "%s",
                                   "customerId": %d,
                                   "lines": [
-                                    { "productId": 1, "requestedQuantity": 5 },
-                                    { "productId": 1, "requestedQuantity": 3 }
+                                    { "productId": %d, "requestedQuantity": 5 },
+                                    { "productId": %d, "requestedQuantity": 3 }
                                   ]
                                 }
-                                """.formatted(futureRequestedDate(), customerId)))
+                                """.formatted(futureRequestedDate(), customerId, productId, productId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -187,9 +206,9 @@ class OutboundOrderControllerTest {
                                 {
                                   "requestedDate": "%s",
                                   "customerId": %d,
-                                  "lines": [ { "productId": 1, "requestedQuantity": 5 } ]
+                                  "lines": [ { "productId": %d, "requestedQuantity": 5 } ]
                                 }
-                                """.formatted(yesterday, customerId)))
+                                """.formatted(yesterday, customerId, productId)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -288,6 +307,50 @@ class OutboundOrderControllerTest {
                 .andExpect(jsonPath("$.code").value("INVALID_STATE"));
     }
 
+    // ---------- 진행 이력 ----------
+
+    @Test
+    void 진행_이력은_등록과_취소를_시각순으로_준다() throws Exception {
+        long id = idOf(createOrder(20));
+        mockMvc.perform(post(BASE + "/{id}/cancel", id)).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE + "/{id}/history", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].action").value("OUTBOUND_REQUESTED"))
+                .andExpect(jsonPath("$.data[1].action").value("OUTBOUND_CANCELLED"))
+                .andExpect(jsonPath("$.data[0].actorName").exists())
+                .andExpect(jsonPath("$.data[0].createdAt").exists());
+    }
+
+    @Test
+    void 다른_요청의_이력은_섞이지_않는다() throws Exception {
+        long first = idOf(createOrder(20));
+        long second = idOf(createOrder(10));
+        mockMvc.perform(post(BASE + "/{id}/cancel", second)).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE + "/{id}/history", first))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].action").value("OUTBOUND_REQUESTED"));
+    }
+
+    @Test
+    void 없는_요청의_이력은_404_NOT_FOUND() throws Exception {
+        mockMvc.perform(get(BASE + "/{id}/history", Long.MAX_VALUE))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void 다른_조직_사용자는_이력을_볼_수_없다() throws Exception {
+        long id = idOf(createOrder(20));
+        Organization other = saveOrganization("다른 조직");
+
+        mockMvc.perform(get(BASE + "/{id}/history", id).with(authentication(loginOf(other))))
+                .andExpect(status().isNotFound());
+    }
+
     // ---------- 재고 확인 ----------
 
     @Test
@@ -299,7 +362,7 @@ class OutboundOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(id))
                 .andExpect(jsonPath("$.data.allAvailable").value(true))
-                .andExpect(jsonPath("$.data.lines[0].productId").value(1))
+                .andExpect(jsonPath("$.data.lines[0].productId").value(productId.intValue()))
                 .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20))
                 .andExpect(jsonPath("$.data.lines[0].availableQuantity").value(100))
                 .andExpect(jsonPath("$.data.lines[0].shortage").value(0));
@@ -345,6 +408,112 @@ class OutboundOrderControllerTest {
     }
 
     @Test
+    void 요청일을_바꾸면_200과_바뀐_요청일이_나온다() throws Exception {
+        String created = createOrder(20);
+        String newDate = LocalDate.now(BUSINESS_ZONE).plusDays(10).atTime(9, 0).format(DATE_TIME);
+
+        mockMvc.perform(patch(BASE + "/{id}", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestedDate\": \"" + newDate + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(idOf(created)))
+                .andExpect(jsonPath("$.data.requestedDate").value(newDate));
+    }
+
+    @Test
+    void 변경할_값이_없으면_400_VALIDATION_FAILED() throws Exception {
+        String created = createOrder(20);
+
+        mockMvc.perform(patch(BASE + "/{id}", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void 없는_요청의_변경은_404_NOT_FOUND() throws Exception {
+        mockMvc.perform(patch(BASE + "/{id}", 999_999)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerId\": " + customerId + "}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void 복사하면_201과_새_요청이_나온다() throws Exception {
+        String created = createOrder(20);
+
+        mockMvc.perform(post(BASE + "/{id}/copy", idOf(created)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").isNumber())
+                .andExpect(jsonPath("$.data.id").value(org.hamcrest.Matchers.not((int) idOf(created))))
+                .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(20));
+    }
+
+    @Test
+    void 요청일을_보내고_복사할_수_있다() throws Exception {
+        String created = createOrder(20);
+        String newDate = LocalDate.now(BUSINESS_ZONE).plusDays(12).atTime(9, 0).format(DATE_TIME);
+
+        mockMvc.perform(post(BASE + "/{id}/copy", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestedDate\": \"" + newDate + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.requestedDate").value(newDate));
+    }
+
+    @Test
+    void 없는_요청의_복사는_404_NOT_FOUND() throws Exception {
+        mockMvc.perform(post(BASE + "/{id}/copy", 999_999))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void 사유를_보내고_취소하면_200과_사유가_나온다() throws Exception {
+        String created = createOrder(20);
+
+        mockMvc.perform(post(BASE + "/{id}/cancel", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\": \"CUSTOMER_REQUEST\", \"memo\": \"출고처 요청\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.cancelReason").value("CUSTOMER_REQUEST"))
+                .andExpect(jsonPath("$.data.cancelMemo").value("출고처 요청"));
+    }
+
+    @Test
+    void 본문_없이_취소해도_200이고_사유는_비어_있다() throws Exception {
+        String created = createOrder(20);
+
+        mockMvc.perform(post(BASE + "/{id}/cancel", idOf(created)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.cancelReason").doesNotExist());
+    }
+
+    @Test
+    void 취소_본문에_사유가_없거나_없는_값이면_400() throws Exception {
+        String created = createOrder(20);
+
+        mockMvc.perform(post(BASE + "/{id}/cancel", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"memo\": \"사유 없음\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(post(BASE + "/{id}/cancel", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\": \"BORED\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post(BASE + "/{id}/cancel", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\": \"OTHER\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     void 다른_담당_역할은_출고_변경이_403_FORBIDDEN() throws Exception {
         JwtPrincipal principal = new JwtPrincipal(2L, 1L, "inbound-tester",
                 List.of(new SimpleGrantedAuthority("ROLE_INBOUND_STAFF")));
@@ -359,6 +528,14 @@ class OutboundOrderControllerTest {
         mockMvc.perform(patch(BASE + "/{id}/lines/{lineId}", 1, 1).with(authentication(inbound))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"requestedQuantity\": 1}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post(BASE + "/{id}/copy", 1).with(authentication(inbound)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch(BASE + "/{id}", 1).with(authentication(inbound))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerId\": 1}"))
                 .andExpect(status().isForbidden());
     }
 

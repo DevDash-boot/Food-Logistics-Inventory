@@ -39,6 +39,17 @@ class UserManagementTest {
     JsonMapper jsonMapper;
 
     @Test
+    void 직원_비밀번호도_8자부터_특수문자를_허용한다() throws Exception {
+        var admin = signupAdmin("employee-password-admin");
+        for (String password : new String[]{"Short!1", "A".repeat(73), "Long!123"}) {
+            mockMvc.perform(post(USERS).header(HttpHeaders.AUTHORIZATION, admin.authorization())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(employeeBody("employee-password", "직원").replace(PASSWORD, password)))
+                    .andExpect(password.length() == 8 ? status().isCreated() : status().isBadRequest());
+        }
+    }
+
+    @Test
     void 관리자가_255자_로그인_ID와_이름으로_생성한_직원이_본인_정보를_조회한다() throws Exception {
         Admin admin = signupAdmin("user-management-boundary-admin");
         String loginId = "a".repeat(255);

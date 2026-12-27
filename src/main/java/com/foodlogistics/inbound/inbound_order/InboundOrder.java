@@ -59,7 +59,7 @@ public class InboundOrder {
                 case CANCELLED -> "취소된 입고 건은 검수할 수 없습니다.";
                 default -> "이미 검수가 완료된 입고 건입니다. 입고 상세에서 검수 결과를 확인해 주세요.";
             };
-            throw new ApiException(ErrorCode.INVALID_STATE, message);
+            throw new ApiException(ErrorCode.INVALID_STATE , message);
         }
         this.status = InboundStatus.INSPECTING;
     }
@@ -90,22 +90,33 @@ public class InboundOrder {
         }
     }
 
+    public void setComplete(){
+        if(this.status != InboundStatus.PUTAWAY_PENDING) {
+            throw new ApiException(ErrorCode.INVALID_STATE , "적치 대기중인 작업만 완료가능합니다");
+        }
+        this.status = InboundStatus.COMPLETED;
+    }
+
     // 거래처 , 입고예정일 수정.
     public void update(Supplier supplier , LocalDate expectedDate) {
-        validateForUpdate();
+        validateForUpdate("수정");
         if(supplier != null) this.supplier = supplier;
         if(expectedDate != null) this.expectedDate = expectedDate;
     }
 
     // 입고 요청 자체를 취소.
     public void cancel() {
-        validateForUpdate();
+        validateForUpdate("취소");
         this.status = InboundStatus.CANCELLED;
     }
 
-    public void validateForUpdate() {
-        if (this.status != InboundStatus.REQUESTED) throw new ApiException(ErrorCode.INVALID_STATE ,
-                "검수가 이미 시작된 입고건은 수정 및 삭제 불가합니다");
+    public void validateForUpdate(String action) {
+        if (this.status == InboundStatus.CANCELLED){
+            throw new ApiException(ErrorCode.INVALID_STATE , "이미 취소된 입고요청입니다");
+        }
+        if (this.status != InboundStatus.REQUESTED) {
+            throw new ApiException(ErrorCode.INVALID_STATE , "검수가 이미 시작된 입고건은 %s 불가합니다".formatted(action));
+        }
     }
 
 }

@@ -1,7 +1,9 @@
 package com.foodlogistics.returnquality.returnorder;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -61,5 +63,16 @@ public interface ReturnOrderRepository extends JpaRepository<ReturnOrder, Long> 
             @Param("outboundOrderId") Long outboundOrderId,
             @Param("productId") Long productId,
             @Param("rejectedResult") InspectionResult rejectedResult
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT DISTINCT r FROM ReturnOrder r
+        LEFT JOIN FETCH r.lines
+        WHERE r.id = :id AND r.organization.id = :organizationId
+        """)
+    Optional<ReturnOrder> findDetailForUpdate(
+            @Param("id") Long id,
+            @Param("organizationId") Long organizationId
     );
 }

@@ -24,9 +24,33 @@ docs:
   - Three.js
   - 3D
 
+- path: docs/기획/초기-기획안.md
+  title: 초기 기획안·프로젝트 시작 시점의 범위, 역할, 일정, 위험 요소
+  summary: 프로젝트 착수 때 작성한 기획안 원문. 개요, 포함·제외·선택 범위, 핵심 업무 흐름, 기능별 Issue와 담당, 핵심 규칙, 데이터 모델, 기술 스택, 역할 분담, 주차별 일정, 위험과 대응, 협업 방식을 담는다
+  keywords:
+  - 초기 기획안
+  - 기획서
+  - 최초 계획
+  - 범위
+  - 역할 분담
+  - 위험 요소
+  - 발표
+
+- path: docs/기획/중기-기획안.md
+  title: 중기 기획안·일정 중반의 진행 상황과 남은 계획
+  summary: 일정 중반 스냅샷. Issue별 완료·진행 중·미착수 상태, 초기 기획안 대비 바뀐 범위와 기술 결정, 일정 대비 평가, 남은 일의 우선순위와 일정, 위험과 대응을 정리한다
+  keywords:
+  - 중기 기획안
+  - 중간 점검
+  - 진행 상황
+  - 진척
+  - 남은 일
+  - 범위 변경
+  - 발표
+
 - path: docs/설계/기능-목록.md
   title: 기능 목록·기능별 상태 흐름과 핵심 규칙, 주요 엔터티
-  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 게시판, 권한·감사, 공통 API, 인프라, RAG, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
+  summary: 기준정보부터 입고·검수·격리·적치, LOT 재고·이동·실사, 출고·FEFO 할당·피킹·출고 확정, 반품·재입고·폐기, 게시판, 권한·감사, 공통 API, 인프라, AI 도우미, 3D까지 기능별 상세 동작과 상태 흐름, 지켜야 할 규칙, 관련 엔터티, 제외 기능을 정리한다
   keywords:
   - 기능 목록
   - 상태 흐름
@@ -199,6 +223,20 @@ docs:
   - 웹훅
   - 플랜
 
+- path: docs/기능/출고-피킹-절차.md
+  title: 출고·피킹 절차·처리 순서와 상황별 업무 규칙
+  summary: 출고 요청·할당·피킹·검수·확정 순서, 확정 전 확인 사항, 할당과 피킹 중 부족, 검수 불합격 재작업, 할당 해제와 취소가 가능한 상태를 업무 용어로 정리한다. AI 도우미 문서 질의 대상이다
+  keywords:
+  - 출고 절차
+  - 피킹
+  - 할당
+  - 검수 불합격
+  - 재피킹
+  - 부족 사유
+  - 출고 확정
+  - 할당 해제
+  - 출고 취소
+
 - path: docs/기능/게시판.md
   title: 게시판·공지사항과 인수인계 설계, 인덱스 실습
   summary: 공지사항·인수인계 게시판의 포함·제외 범위, 접근 방식 비교, 엔터티와 API, 권한 규칙, 30만 건 인덱스 실습 방법과 측정 표, 일정, 테스트와 완료 조건을 정리한다
@@ -284,12 +322,14 @@ docs:
   - common
 
 - path: docs/테스트/자동/inbound.md
-  title: 자동 테스트 inbound — 입고 등록·검수·확정
-  summary: 입고 API 응답, 부분 합격 수량과 LOT 연결, 주문 잠금과 롤백 검증 범위를 설명한다
+  title: 자동 테스트 inbound — 입고 등록·검수·확정·격리·적치
+  summary: 입고 API 응답, 부분 합격과 LOT 연결, 격리·반송, 적치 보류·재개, 동시 완료와 재고·거래 이력의 정합성 검증 범위를 설명한다
   keywords:
   - 자동 테스트
   - inbound
   - 입고 확정
+  - 부분 적치
+  - InboundPutawayTest
 
 - path: docs/테스트/자동/outbound.md
   title: 자동 테스트 outbound — 출고·FEFO 할당·피킹·검수·확정
@@ -300,6 +340,17 @@ docs:
   - 피킹
   - 출고 검수
   - 출고 확정
+
+- path: docs/테스트/자동/subscription.md
+  title: 자동 테스트 subscription — 구독·결제·접근 제한·웹훅
+  summary: 구독 신청·첫 결제, 해지·환불, 갱신 스케줄러, 구독 상태에 따른 업무 API 접근 제한, 포트원 웹훅 테스트의 실행 명령과 클래스별 확인 항목
+  keywords:
+  - 자동 테스트
+  - subscription
+  - 구독
+  - 결제
+  - 환불
+  - 웹훅
 
 - path: docs/테스트/자동/account.md
   title: 자동 테스트 account — 가입·로그인·사용자
@@ -317,20 +368,25 @@ docs:
 
 - path: docs/가이드/트러블슈팅.md
   title: 트러블슈팅 기록 규칙·문제 기록 순서
-  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 배포 중 겪은 Maven 429·EC2 폴더 누락 기록을 정리한다
+  summary: 문제 요약부터 재현 조건, 로그, 가설, 근본 원인, 수정·검증, 재발 방지까지 장애·오류를 기록하는 순서와 민감 정보를 남기지 않는 규칙, 파트 C의 설계 문제(중복 할당, 교착, 리콜과 확정의 경합, H2·MySQL 차이, 감사 로그, 배포 순서)와 예상 문제, 발표용 질문, 배포 중 겪은 Maven 429·EC2 폴더 누락 기록을 정리한다
   keywords:
   - 트러블슈팅
   - 오류 기록
   - 장애
   - 원인 분석
+  - 동시성
+  - 교착
+  - 발표
   - 재발 방지
   - 로그
 
 - path: docs/가이드/React-개발-가이드.md
   title: React 개발 가이드·frontend 사용 방법과 주의사항
-  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일을 정리한다
+  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일, three.js 설치, 로그인 전 소개 화면과 로그인 후 메인 3D 화면의 실시간 값 연결을 정리한다
   keywords:
   - React
+  - three.js
+  - 3D 창고
   - frontend
   - Vite
   - React Router
@@ -355,6 +411,19 @@ docs:
   - 3307
   - local 프로필
   - Swagger UI
+
+- path: docs/가이드/Swagger-사용법.md
+  title: Swagger 사용법·로그인부터 파트별 API 호출 순서
+  summary: local 프로필에서 Swagger UI를 열고 조직 가입·로그인·Authorize에 토큰을 넣는 방법, 권한별 호출 범위, 재고·입고·출고·반품·구독·게시판 파트별 호출 순서와 예시 요청 본문, Swagger에 안 보이는 API, 자주 막히는 응답을 정리한다
+  keywords:
+  - Swagger
+  - Swagger UI
+  - API 호출
+  - 로그인
+  - Authorize
+  - 토큰
+  - 예시 요청
+  - 수동 테스트
 
 - path: docs/가이드/Flyway-마이그레이션.md
   title: Flyway 마이그레이션 사용 방법·DB 스키마 변경 절차
@@ -390,10 +459,29 @@ docs:
   - authorized_keys
   - 계정 ID
 
-- path: docs/기능/AI-RAG-문서질의.md
-  title: 선택 기능 RAG·Spring AI 기반 WMS 문서 질의
-  summary: 핵심 기능 완료 후 진행하는 문서 질의 RAG의 포함·제외 범위, 권장 구조, 엔터티·DTO, API, 답변 원칙, 모델·환경 정책, 테스트와 완료·보류 조건을 정리한다
+- path: docs/가이드/Spring_AI.md
+  title: Spring AI 기본 정리·개념과 코드 예시
+  summary: AI 도우미 구현에 필요한 Spring AI 개념, Ollama 준비, 의존성·설정, ChatClient, Structured Output, Advisors, VectorStore, 모듈형 RAG와 평가, Tool Calling·MCP, Session Memory, Observability, Multimodality의 예시와 안전 수칙을 정리한다
   keywords:
+  - Spring AI
+  - Ollama
+  - ChatClient
+  - Structured Output
+  - Tool Calling
+  - Advisor
+  - RAG
+  - MCP
+  - Session Memory
+  - Observability
+  - build.gradle
+
+- path: docs/기능/AI-RAG-문서질의.md
+  title: 선택 기능 Spring AI 기반 WMS AI 도우미
+  summary: 입력 도우미(변경안 확인·적용·되돌리기), 읽기 전용 조회, 문서 질의 RAG의 포함·제외 범위, 구조, 구현 순서, 엔터티·DTO, API, 작업 원칙, 로컬 실행·시연 방법, 완료·진행 조건을 정리한다
+  keywords:
+  - AI 도우미
+  - 입력 도우미
+  - Tool Calling
   - RAG
   - Spring AI
   - 문서 질의
@@ -403,6 +491,24 @@ docs:
   - 임베딩
   - assistant
   - 선택 기능
+
+- path: docs/테스트/자동/assistant.md
+  title: 자동 테스트 assistant — AI 도우미
+  summary: AI 도우미의 변경안 검증, API, RAG, Tool 조회 테스트 클래스와 실행 명령, 진짜 모델을 부르는 답변 평가의 실행 방법
+  keywords:
+  - 자동 테스트
+  - assistant
+  - AI 도우미
+  - 답변 평가
+
+- path: docs/테스트/수동/C-AI-도우미.md
+  title: 파트 C 수동 테스트 — AI 도우미
+  summary: AI 도우미의 테스트 시나리오와 입력 도우미, 조회, 문서 질의, 대화 유지, 장애, 화면을 직접 실행한 결과, 발견한 문제
+  keywords:
+  - 수동 테스트
+  - AI 도우미
+  - Ollama
+  - RAG
 
 - path: docs/테스트/수동/A-입고-사용자.md
   title: 파트 A 수동 테스트 — 입고·사용자

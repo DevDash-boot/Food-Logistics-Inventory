@@ -1,0 +1,63 @@
+import { Link, NavLink, useLocation } from 'react-router'
+import { useAuth } from '../auth/useAuth.js'
+import brandMark from '../assets/brand-mark.svg'
+import Icon from './Icon.jsx'
+import { findMenu, menusFor } from './menus.js'
+
+// 상단 줄. 업무 화면은 현재 위치를, 메인 화면(isHub)은 가로 메뉴를 보여 준다
+function Header({ isHub, menuOpen, onOpenMenu, toggleRef }) {
+  const { user, logout } = useAuth()
+  const { pathname } = useLocation()
+  const current = findMenu(pathname)
+
+  return (
+    <header className="app-header">
+      <button
+        ref={toggleRef}
+        type="button"
+        className="icon-btn app-menu-toggle"
+        aria-label="메뉴 열기"
+        aria-expanded={menuOpen}
+        aria-controls="app-sidebar"
+        onClick={onOpenMenu}
+      >
+        <Icon name="menu" />
+      </button>
+
+      {isHub ? (
+        <>
+          <Link to="/" className="app-logo">
+            <img src={brandMark} alt="" className="brand-mark" />
+            Food Logistics WMS
+          </Link>
+          <nav className="app-nav" aria-label="주 메뉴">
+            {menusFor(user).map((menu) =>
+              menu.to ? (
+                <NavLink key={menu.label} to={menu.to}>
+                  {menu.label}
+                </NavLink>
+              ) : (
+                <span key={menu.label} className="is-disabled" title="준비 중">
+                  {menu.label}
+                </span>
+              ),
+            )}
+          </nav>
+          <div className="header-user">
+            <span>{user.name}님</span>
+            <button type="button" className="logout-btn" onClick={logout}>
+              로그아웃
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="app-crumb">
+          <span>{user.organizationName}</span>
+          {current && <b>{current.label}</b>}
+        </p>
+      )}
+    </header>
+  )
+}
+
+export default Header

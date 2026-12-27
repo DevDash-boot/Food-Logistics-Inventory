@@ -9,8 +9,7 @@ public enum OutboundStatus {
     SHIPPED,    // 출고 확정
     CANCELLED;  // 출고 요청 취소
 
-    // 요청 수량 수정, 추가, 취소가 가능한 상태인지?
-    // default 없이 모든 상태를 나열해 두면, 새 상태가 추가될 때 컴파일 에러로 여기를 다시 정하게 된다.
+    // 요청 수량 수정, 추가, 취소가 가능한 상태인지
     public boolean isModifiable() {
         return switch (this) {
             case REQUESTED, WAITING_STOCK -> true;

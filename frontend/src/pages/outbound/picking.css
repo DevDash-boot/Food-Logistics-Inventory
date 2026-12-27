@@ -1,0 +1,61 @@
+/* 피킹 작업 목록·관리 화면 */
+.pk-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.pk-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.pk-task-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pk-qty {
+  width: 5rem;
+}
+
+.pk-manage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.pk-manage h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+}
+
+.pk-assignee {
+  width: 10rem;
+}
+
+.pk-select {
+  margin-right: var(--space-2);
+}
+
+.pk-wave-tasks {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.pk-wave-tasks li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* 버튼 줄에 함께 나오는 실패 이유 */
+.pk-failure {
+  flex: 1 1 200px;
+  align-self: center;
+}

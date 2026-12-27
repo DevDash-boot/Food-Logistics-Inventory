@@ -2,7 +2,9 @@ package com.foodlogistics.account.user;
 
 import com.foodlogistics.account.organization.Organization;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
+import java.time.Duration;
+import java.time.Instant;
+import org.hibernate.annotations.DynamicUpdate;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -10,9 +12,12 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @Table(name = "user_tb")
-@AllArgsConstructor
+@DynamicUpdate
 @NoArgsConstructor
 public class User {
+    private static final int LOGIN_FAILURE_LIMIT = 5;
+    private static final Duration LOGIN_LOCK_DURATION = Duration.ofMinutes(15);
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -34,6 +39,34 @@ public class User {
     @Column(nullable = false)
     private UserStatus status;
 
+    @Column(nullable = false)
+    private int failedLoginCount;
+
+    private Instant loginLockedUntil;
+
+    public User(Long id, String loginId, String password, String name, Organization organization, UserStatus status) {
+        this(loginId, password, name, organization);
+        this.id = id;
+        this.status = status;
+    }
+
+    public boolean isLoginLocked(Instant now) {
+        return loginLockedUntil != null && now.isBefore(loginLockedUntil);
+    }
+
+    public void recordLoginFailure(Instant now) {
+        if (isLoginLocked(now)) return;
+        if (loginLockedUntil != null) resetLoginFailures();
+        if (++failedLoginCount >= LOGIN_FAILURE_LIMIT) {
+            loginLockedUntil = now.plus(LOGIN_LOCK_DURATION);
+        }
+    }
+
+    public void resetLoginFailures() {
+        failedLoginCount = 0;
+        loginLockedUntil = null;
+    }
+
     @Builder
     public User(String loginId , String encodedPassword , String name , Organization organization) {
         this.loginId = loginId;
@@ -42,4 +75,6 @@ public class User {
         this.organization = organization;
         this.status = UserStatus.ACTIVE;
     }
+
+    public void changeStatus(UserStatus status) {this.status = status;}
 }

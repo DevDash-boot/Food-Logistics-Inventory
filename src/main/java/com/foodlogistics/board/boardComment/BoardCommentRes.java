@@ -14,12 +14,14 @@ public class BoardCommentRes {
         private Long writerId;
         private String content;
         private LocalDateTime createdAt;
+        private LocalDateTime updatedAt;  // 수정하지 않은 댓글은 null
 
         public ListDto(BoardComment boardComment) {
             this.id = boardComment.getId();
             this.writerId = boardComment.getWriter().getId();
             this.content = boardComment.getContent();
             this.createdAt = boardComment.getCreatedAt();
+            this.updatedAt = boardComment.getUpdatedAt();
         }
     }
 }

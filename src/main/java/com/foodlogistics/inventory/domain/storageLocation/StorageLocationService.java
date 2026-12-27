@@ -4,6 +4,7 @@ import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
 import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationRequest;
 import com.foodlogistics.inventory.domain.storageLocation.dto.StorageLocationResponse;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
@@ -22,6 +23,7 @@ import java.util.Optional;
 public class StorageLocationService {
     private final StorageLocalRepository storageLocalRepository;
     private final WarehouseRepository warehouseRepository;
+    private final InventoryBalanceRepository inventoryBalanceRepository;
 
     private Warehouse requireVisibleWarehouse(Optional<Warehouse> result) {
         Warehouse warehouse = result.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
@@ -100,8 +102,28 @@ public class StorageLocationService {
 
     @Transactional
     public void deleteStorageLocation(Long organizationId, Long warehouseId, Long locationId) {
-        requireVisibleWarehouse(warehouseRepository.findForUpdateByIdAndOrganizationId(warehouseId, organizationId));
-        StorageLocation location = findVisibleLocationForUpdate(locationId, warehouseId);
+        // 1. 창고 잠금 조회 및 조직 검증
+        requireVisibleWarehouse(
+                warehouseRepository.findForUpdateByIdAndOrganizationId(
+                        warehouseId,
+                        organizationId
+                )
+        );
+
+        // 2. 보관 위치 잠금 조회 및 삭제 상태 검증
+        StorageLocation location =
+                findVisibleLocationForUpdate(locationId, warehouseId);
+
+        // 3. 보관 위치에 남아 있는 전체 재고 검증
+        if (inventoryBalanceRepository
+                .findStockIdByLocationIdForUpdate(locationId)
+                .isPresent()) {
+            throw new ApiException(
+                    ErrorCode.CONFLICT,
+                    "재고가 남아 있는 보관 위치는 삭제할 수 없습니다."
+            );
+        }
+        // 4. 보관 위치 논리 삭제
         location.changeStatus(InventoryStatus.DELETED);
     }
 
@@ -113,5 +135,33 @@ public class StorageLocationService {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
         return location;
+    }
+
+    // 조직별 보관 위치 목록 조회 및 조건별 검색
+    public PageResponse<StorageLocationResponse.SearchItem> searchStorageLocations(
+            Long organizationId,
+            Long warehouseId,
+            StorageType storageType,
+            InventoryStatus status,
+            Pageable pageable
+    ) {
+        // 1. 삭제 상태 직접 조회 방지
+        if (status == InventoryStatus.DELETED) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 2. 조직별 보관 위치 검색 및 DTO 변환
+        Page<StorageLocationResponse.SearchItem> locations =
+                storageLocalRepository.searchStorageLocations(
+                        organizationId,
+                        warehouseId,
+                        storageType,
+                        status,
+                        InventoryStatus.DELETED,
+                        pageable
+                ).map(StorageLocationResponse.SearchItem::from);
+
+        // 3. 공통 페이지 응답 반환
+        return PageResponse.from(locations);
     }
 }
