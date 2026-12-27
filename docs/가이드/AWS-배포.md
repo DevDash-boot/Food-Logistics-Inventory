@@ -462,12 +462,47 @@ less ~/app/last-failed-deploy.log
 
 ### 롤백 검증 방법
 
-main을 건드리지 않고 수동 실행으로 확인한다.
+일부러 응답하지 않는 버전을 배포해 직전 버전으로 돌아오는지 확인한다. main은 바꾸지 않는다. **시험하는 동안 서버가 2~4분 정도 멈추므로** 팀에 먼저 알린다.
 
-1. 테스트용 브랜치에서 `application-prod.yaml`의 `server.port`를 `9999`처럼 바꿔 push한다. 서버는 `prod` 프로필이라 다른 프로필 파일을 바꾸면 반영되지 않는다. 앱은 뜨지만 8080에서 응답하지 않는다.
-2. `gh workflow run ci.yml --ref <테스트브랜치>`로 배포한다.
-3. job이 실패하고 로그에 `롤백 성공`이 찍히는지, EC2에 `~/app/last-failed-deploy.log`가 생겼는지, EC2 `.env`의 `APP_TAG`가 이전 값인지, `/api/health`가 계속 `UP`인지 확인한다.
-4. 테스트 브랜치는 머지하지 않고 지운다.
+**시작하기 전에**
+
+1. 서버가 켜져 있고 `EC2_HOST`가 지금 퍼블릭 IP와 같은지 확인한다([켤 때](#켤-때)). 다르면 배포 단계가 SSH 연결 시간 초과로 끝나 롤백까지 가지 않는다.
+2. main의 최신 버전을 먼저 정상 배포하고 로그에서 `배포 성공`을 확인한다. 서버에 적용하지 않은 마이그레이션이 남은 채 시험하면, DB만 바뀌고 앱은 옛 버전으로 돌아간다.
+3. EC2에서 지금 태그를 적어 둔다.
+
+   ```bash
+   grep '^APP_TAG=' ~/app/.env
+   ```
+
+**시험**
+
+1. 최신 main에서 테스트용 브랜치를 만든다.
+
+   ```powershell
+   git fetch origin
+   git switch -c <테스트브랜치> origin/main
+   ```
+
+2. `application-prod.yaml`의 `server.port`를 `9999`로 바꿔 커밋하고 push한다. 서버는 `prod` 프로필이라 다른 프로필 파일을 바꾸면 반영되지 않는다. 앱은 뜨지만 8080에서 응답하지 않는다. PR은 만들지 않는다.
+3. 테스트용 브랜치를 배포한다. 화면(Pages)은 main에서만 배포되므로 바뀌지 않는다.
+
+   ```powershell
+   gh workflow run ci.yml --ref <테스트브랜치>
+   ```
+
+4. 결과를 확인한다. `test` 같은 앞 단계에서 실패했으면 배포까지 가지 않은 것이라 롤백을 확인한 것이 아니다.
+
+   | 확인할 것 | 정상 결과 |
+   |---|---|
+   | Actions의 `deploy` | 실패로 표시(롤백에 성공해도 실패가 맞다) |
+   | 배포 로그 | `롤백 성공: <이전 태그>` |
+   | EC2 `.env`의 `APP_TAG` | 시작하기 전에 적어 둔 값과 같음 |
+   | `~/app/last-failed-deploy.log` | 방금 시각으로 생김 |
+   | `/api/health` | 시험 중에는 끊기고, 롤백이 끝나면 `UP` |
+
+5. 테스트용 브랜치는 병합하지 않고 로컬과 원격에서 지운다.
+
+로그에 `롤백 실패`가 나오면 [수동 롤백](#수동-롤백-헬스체크는-통과했지만-기능에-문제가-있을-때) 2번처럼 적어 둔 태그로 직접 되돌린다. `docker compose down -v`는 DB 데이터까지 지우므로 쓰지 않는다.
 
 ### 한계
 
@@ -484,6 +519,7 @@ main을 건드리지 않고 수동 실행으로 확인한다.
 | ECR 로그인 `Unable to locate credentials`·`AccessDenied` | EC2에 IAM 역할이 없거나 ECR 읽기 권한이 없음 |
 | 배포 단계 `cd: /home/ubuntu/app: No such file or directory` | `~/app`이 없거나 다른 사용자(root)·다른 서버에 만듦. `ubuntu` 사용자로 다시 만들고 `EC2_HOST`가 그 서버 IP인지 확인 |
 | `permission denied while trying to connect to the Docker daemon` | `ubuntu`가 docker 그룹에 없음. EC2 준비 2번 후 다시 접속 |
+| 배포 단계 `dial tcp ...:22: i/o timeout` | 서버가 꺼져 있거나, 재시작으로 퍼블릭 IP가 바뀌어 `EC2_HOST`와 다르거나, 보안 그룹에서 22번 포트가 막힘. [켤 때](#켤-때) 순서로 확인하고 다시 배포한다 |
 | 외부에서 `/api/health` 연결 거부 | 앱 컨테이너가 없거나(배포 전) 보안 그룹 8080이 닫힘 |
 | 인증 도입 후 배포마다 롤백 | `/api/health`가 인증에 막힘. `SecurityConfig`에서 허용 경로로 둔다 |
 
