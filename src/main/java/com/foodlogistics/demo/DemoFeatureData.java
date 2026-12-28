@@ -85,6 +85,7 @@ class DemoFeatureData {
     private Long inspect(JwtPrincipal principal, Long supplierId, Long productId, int pass, int fail) {
         InboundOrderRes.InboundRes inbound = inbound(principal, supplierId, productId);
         LocalDateTime manufactured = LocalDateTime.now(clock).minusDays(1);
+        inboundOrderService.startInspection(principal, inbound.inboundOrderId());
         inboundOrderService.inspection(principal, new InboundOrderReq.OrderInspectionReq(
                 inbound.lines().stream()
                         .map(l -> new InboundOrderReq.InspectionReq(l.inboundLineId(), List.of(

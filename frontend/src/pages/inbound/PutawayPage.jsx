@@ -1,3 +1,4 @@
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { Link, useSearchParams } from 'react-router'
 import { fetchTasks } from '../../api/putaway.js'
 import { useResource } from './useResource.js'
@@ -75,12 +76,12 @@ function TaskList({ query, search, change }) {
           <button onClick={reload}>새로고침</button>
         </div>
       </div>
-      {error ? <div className="inbound-message" role="alert">{error} <button onClick={reload}>다시 시도</button></div>
-        : !data ? <div className="inbound-message" role="status">적치 작업을 불러오는 중입니다.</div>
-        : !data.content.length ? <div className="inbound-message" role="status">
+      {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
+        : !data ? <Loading />
+        : !data.content.length ? <Empty>
           {query.page ? <button onClick={() => change({ page: 0 })}>첫 페이지로 돌아가기</button>
             : query.orderId || query.productId || query.status ? '조건에 맞는 적치 작업이 없습니다.' : '생성된 적치 작업이 없습니다.'}
-        </div>
+        </Empty>
         : <>
           <table aria-label="적치 작업 목록">
             <thead><tr>

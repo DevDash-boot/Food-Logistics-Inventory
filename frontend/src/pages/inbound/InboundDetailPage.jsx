@@ -1,5 +1,6 @@
+import { ErrorText, Loading } from '../../components/PageState.jsx'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { cancelOrder, confirmOrder, fetchOrder } from '../../api/inbound.js'
 import { errorMessage } from '../../api/client.js'
 import { hasRole, INBOUND_WORKERS } from '../../auth/roles.js'
@@ -8,16 +9,18 @@ import { statuses } from './receiving.js'
 import { useResource } from './useResource.js'
 import OrderForm from './OrderForm.jsx'
 import InspectionForm from './InspectionForm.jsx'
+import InspectionAction from './InspectionAction.jsx'
 
 const dateTime = (value) => value?.slice(0, 16).replace('T', ' ')
 const results = { PASSED: '합격', PARTIAL_PASS: '부분 합격', FAILED: '불합격' }
 
-export default function InboundDetailPage() {
+export default function InboundDetailPage({ inspection = false }) {
   const { id } = useParams()
-  return /^[1-9]\d*$/.test(id) ? <Detail key={id} id={id} /> : <Link to="/inbound">입고 목록으로 돌아가기</Link>
+  return /^[1-9]\d*$/.test(id) ? <Detail key={id} id={id} inspection={inspection} /> : <Link to="/inbound">입고 목록으로 돌아가기</Link>
 }
 
-function Detail({ id }) {
+function Detail({ id, inspection }) {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const { data: order, error, reload } = useResource(fetchOrder, id)
   const [mode, setMode] = useState('')
@@ -52,9 +55,12 @@ function Detail({ id }) {
   const canWrite = hasRole(user, INBOUND_WORKERS)
   const requested = canWrite && order?.status === 'REQUESTED'
   const canConfirm = canWrite && ['PASSED', 'PARTIAL_PASSED'].includes(order?.status)
-  if (requested && mode) {
-    const Form = mode === 'edit' ? OrderForm : InspectionForm
-    return <Form order={order} onClose={() => setMode('')} onSaved={saved} />
+  if (requested && mode === 'edit') {
+    return <OrderForm order={order} onClose={() => setMode('')} onSaved={saved} />
+  }
+  if (inspection && canWrite && order?.status === 'INSPECTING') {
+    return <InspectionForm order={order} onClose={() => navigate('/inbound/' + id)}
+      onSaved={() => navigate('/inbound/' + id, { replace: true })} />
   }
 
   const rows = order?.lineDetailRes ?? []
@@ -66,19 +72,23 @@ function Detail({ id }) {
 
   return (
     <div className="inbound">
-      <Link to="/inbound">← 입고 목록</Link>
+      <div className="receiving-actions">
+        <Link to="/inbound">← 입고 요청 목록</Link>
+        <Link to={order?.status === 'INSPECTING' ? '/inbound/inspection?status=INSPECTING' : '/inbound/inspection'}>입고 검수 목록</Link>
+      </div>
       {notice && <p role="status">{notice}</p>}
-      {failure && <p role="alert" className="form-error">{failure}</p>}
-      {error ? <div role="alert">{error} <button onClick={reload}>다시 시도</button></div>
-        : !order ? <p role="status">입고 상세를 불러오는 중입니다.</p>
+      <ErrorText>{failure}</ErrorText>
+      {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
+        : !order ? <Loading />
         : <>
           <div className="inbound-toolbar">
             <h1>입고 상세 #{id} <span className="badge" data-tone={status?.tone}>{status?.label ?? order.status}</span></h1>
             {requested && <div className="receiving-actions">
               <button disabled={busy} onClick={() => action(false)}>요청 취소</button>
               <button disabled={busy} onClick={() => setMode('edit')}>수정</button>
-              <button disabled={busy} className="inbound-primary" onClick={() => setMode('inspect')}>검수 입력</button>
+              <InspectionAction order={order} disabled={busy} reload={reload} />
             </div>}
+            {canWrite && order.status === 'INSPECTING' && <InspectionAction order={order} reload={reload} />}
           </div>
           {['PUTAWAY_PENDING', 'COMPLETED'].includes(order.status) &&
             <p><Link to={'/inbound/putaway?orderId=' + id}>이 입고의 적치 작업 보기 →</Link></p>}

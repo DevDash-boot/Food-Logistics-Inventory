@@ -1,3 +1,4 @@
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { errorMessage } from '../../api/client.js'
@@ -50,7 +51,7 @@ export default function QuarantinePage({ history = false }) {
       <p>{history ? '거래처에 반송한 수량과 처리자를 확정 건별로 확인합니다.'
         : '입고 검수에서 불합격한 상품 중 격리 잔량이 있는 LOT입니다. 출고 가능 재고에서 제외됩니다.'}</p>
       {notice && <p role="status" className="receiving-card">{notice}</p>}
-      {warning && <p role="alert" className="form-error">{warning} <Link to="/inbound/return-to-supplier">반송 이력 확인</Link></p>}
+      <ErrorText>{warning && <>{warning} <Link to="/inbound/return-to-supplier">반송 이력 확인</Link></>}</ErrorText>
       <div className="inbound-toolbar">
         <strong aria-live="polite">{data && '총 ' + data.totalElements.toLocaleString('ko-KR') + '건'}</strong>
         <div className="receiving-actions">
@@ -63,12 +64,12 @@ export default function QuarantinePage({ history = false }) {
           <button onClick={reload}>새로고침</button>
         </div>
       </div>
-      {error ? <div className="inbound-message" role="alert">{error} <button onClick={reload}>다시 시도</button></div>
-        : !data ? <div className="inbound-message" role="status">{title}를 불러오는 중입니다.</div>
-        : !data.content.length ? <div className="inbound-message" role="status">
+      {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
+        : !data ? <Loading />
+        : !data.content.length ? <Empty>
           {query.page > 0 ? <button onClick={() => changePage(0)}>첫 페이지로 돌아가기</button>
             : history ? '반송 이력이 없습니다.' : '격리 중인 불합격 상품이 없습니다.'}
-        </div>
+        </Empty>
         : <>
           <table aria-label={title}>
             <thead>
@@ -175,7 +176,7 @@ function ReturnDialog({ hold, onClose, onFinish }) {
           disabled={busy} value={reason} onChange={(e) => setReason(e.target.value)} />
         <strong aria-live="polite">반송 후 격리 잔량 · {Number.isInteger(remaining) && remaining >= 0 &&
           remaining < hold.remainingQuantity ? count(remaining) : '—'}</strong>
-        {failure && <p className="form-error" role="alert">{failure}</p>}
+        <ErrorText>{failure}</ErrorText>
         <div className="receiving-actions">
           <button type="button" disabled={busy} onClick={onClose}>취소</button>
           <button type="submit" disabled={busy}>{busy ? '처리 중…' : '반송 확정'}</button>

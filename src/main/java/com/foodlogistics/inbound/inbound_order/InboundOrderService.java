@@ -254,6 +254,15 @@ public class InboundOrderService {
 
 
 
+    // 도착을 확인한 시점에 상태를 먼저 저장해 다른 작업자에게도 진행 상황을 표시한다.
+    @Transactional
+    public void startInspection(JwtPrincipal principal, Long orderId) {
+        InboundOrder order = inboundRepository.findWithLockByIdAndOrganizationId(orderId, principal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        order.startInspection();
+        publishAudit(principal, "INBOUND_INSPECTION_STARTED", orderId, "상품 도착 확인 및 입고 검수 시작");
+    }
+
     /// 검수 + 확정/거절/부분 확정.
     @Transactional
     public InboundOrderRes.ReceivingInspectionRes inspection(JwtPrincipal jwtPrincipal,
@@ -264,8 +273,7 @@ public class InboundOrderService {
         InboundOrder inboundOrder = inboundRepository.findWithLockByIdAndOrganizationId(inboundOrderId, jwtPrincipal.organizationId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
-        // "검수 중" 상태로
-        inboundOrder.startInspection();
+        inboundOrder.requireInspecting();
 
         List<InboundLine> inboundLines = inboundLineRepository.findWithLockByIdWithProducts(inboundOrderId);
 

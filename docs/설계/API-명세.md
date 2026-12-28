@@ -102,6 +102,7 @@
 | 401 | `LOGIN_FAILED` | 미등록 ID, 잘못된 비밀번호, 로그인 일시 제한에 동일한 응답을 반환한다 |
 | 401 | `REFRESH_TOKEN_INVALID` | refresh 토큰이 없거나 만료됐거나 이미 사용·폐기됨. 다시 로그인해야 한다 |
 | 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
+| 403 | `ADMIN_PASSWORD_MISMATCH` | 역할 변경·계정 비활성화 시 현재 관리자의 비밀번호가 일치하지 않음. 메시지에 연속 실패 횟수와 제한 기준을 표시한다 |
 | 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
@@ -113,6 +114,7 @@
 | 409 | `DUPLICATE_REQUEST` | 같은 요청·같은 결제·같은 웹훅 이벤트의 중복 처리 |
 | 409 | `INSUFFICIENT_STOCK` | 가용 재고 부족(만료 LOT·다른 요청에 할당된 수량 제외 후) |
 | 415 | `MEDIA_TYPE_NOT_SUPPORTED` | 지원하지 않는 요청 본문 형식(`Content-Type`). JSON 본문 API는 `application/json`만 받는다 |
+| 429 | `ADMIN_PASSWORD_LOCKED` | 로그인과 관리자 비밀번호 확인을 합산해 연속 5회 실패하면 5번째 실패부터 15분간 관리자 비밀번호 확인이 제한된다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 예상하지 못한 서버 오류 |
 | 503 | `AI_UNAVAILABLE` | AI 도우미(모델 서버)를 사용할 수 없음 |
 
@@ -186,8 +188,14 @@
 | POST | `/api/auth/refresh` | access 토큰 불필요 | `{"refreshToken":"<UUID>"}` | `200`, `null`. 로그인과 같은 두 헤더로 새 토큰 전달 |
 | POST | `/api/auth/logout` | access 토큰 불필요 | `{"refreshToken":"<UUID>"}` | `200`, `null`. 이미 폐기된 토큰도 성공 |
 | GET | `/api/users` | `ORG_ADMIN` | 아래 검색·페이징 조건 | `200`, 사용자 페이지 |
-| PATCH | `/api/users/{id}/status` | `ORG_ADMIN` | `{"status":"INACTIVE"}` 또는 `{"status":"ACTIVE"}` | `200`, `null` |
-| PATCH | `/api/users/{id}/roles` | `ORG_ADMIN` | `{"roleCodes":["INBOUND_STAFF","QUALITY_STAFF"]}` | `200`, `null`. 전체 역할 교체 |
+| PATCH | `/api/users/{id}/status` | `ORG_ADMIN` | `{"status":"INACTIVE","adminPassword":"<현재 관리자 비밀번호>"}` 또는 `{"status":"ACTIVE"}` | `200`, `null` |
+| PATCH | `/api/users/{id}/roles` | `ORG_ADMIN` | `{"roleCodes":["INBOUND_STAFF","QUALITY_STAFF"],"adminPassword":"<현재 관리자 비밀번호>"}` | `200`, `null`. 전체 역할 교체 |
+
+역할 변경과 계정 비활성화는 요청마다 로그인한 관리자의 비밀번호를 본문에 보낸다. 재활성화는 기존처럼 상태만 전송한다. 관리자 계정은 인증 토큰에서 결정하며 대상 직원의 비밀번호는 사용하지 않는다.
+
+- 누락·공백은 `400 VALIDATION_FAILED`이며 횟수에 포함하지 않는다. 비밀번호가 틀리면 `403 ADMIN_PASSWORD_MISMATCH`로 거부한다. 관리자 재확인 실패와 잠금 응답의 `message`에는 서버에 기록된 연속 실패 횟수와 제한 기준을 `(1/5)`부터 `(5/5)`까지 표시한다.
+- 로그인·역할 변경·비활성화의 연속 실패를 계정별로 합산한다. 5번째 실패부터 15분간 두 변경 요청은 `429 ADMIN_PASSWORD_LOCKED`, 로그인은 `401 LOGIN_FAILED`로 거부한다. 재시도해도 잠금 시간은 연장되지 않는다.
+- 로그인이나 관리자 확인을 거친 변경이 성공하면 실패 횟수를 초기화한다. 잠금 종료 후에는 다시 1회부터 센다. 기존 세션으로 조회할 수 있고 변경 대상의 실패 횟수에 영향을 주지 않는다.
 
 - 로그인 시 발급한 refresh 토큰의 유효기간은 14일이다. 재발급하면 기존 토큰을 폐기하고 최초 만료 시각을 유지한다. 새 access 토큰에는 현재 역할을 반영한다. 같은 refresh 토큰으로 동시에 재발급하면 한 건만 성공한다.
 - 재발급·로그아웃 본문의 `refreshToken` 누락이나 공백은 `400 VALIDATION_FAILED`다. 재발급 시 미등록·만료·폐기된 토큰은 `401 REFRESH_TOKEN_INVALID`다. 로그아웃은 전달한 토큰만 폐기하고 비활성화는 해당 사용자의 모든 refresh 토큰을 폐기한다.
@@ -240,7 +248,7 @@
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
 | GET | `/api/inbound-orders`, `/api/inbound-orders/{id}`, `/api/inbound-orders/quality-holds`, `/api/inbound-orders/return-to-supplier` | 로그인 사용자, 본인 조직만 조회 | 적용 |
-| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection/start`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/putaway-tasks`, `/api/putaway-tasks/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
 | POST | `/api/putaway-tasks/{id}/start`, `/api/putaway-tasks/{id}/complete`, `/api/putaway-tasks/{id}/hold` | `INBOUND_STAFF`, `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
@@ -464,7 +472,8 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | GET | `/api/inbound-orders/{id}` | 200 · 상품별 검수 결과와 LOT 조회 |
 | PATCH | `/api/inbound-orders/{id}` | 200 · 검수 전 거래처·예정일 변경 및 품목 추가·수정·삭제 |
 | POST | `/api/inbound-orders/{id}/cancel` | 200 · 검수 전 입고 요청 취소 |
-| POST | `/api/inbound-orders/{id}/inspection` | 200 · LOT별 검수 및 LOT 생성, 불합격 수량 자동 격리 |
+| POST | `/api/inbound-orders/{id}/inspection/start` | 200 · 상품 도착 확인 후 검수 시작, 본문 없이 호출 |
+| POST | `/api/inbound-orders/{id}/inspection` | 200 · 검수 중인 요청의 LOT별 판정 저장 및 LOT 생성, 불합격 수량 자동 격리 |
 | POST | `/api/inbound-orders/{id}/confirm` | 200 · 합격분만 적치 대기 전환 |
 | GET | `/api/inbound-orders/quality-holds` | 200 · 입고 불합격 격리 잔량 조회 |
 | POST | `/api/inbound-orders/{id}/return-to-supplier` | 200 · 거래처 부분·전량 반송 즉시 확정 |
@@ -510,6 +519,11 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 - `POST /api/inbound-orders/{id}/cancel`은 본문 없이 호출한다. 상세항목을 유지하고 입고 상태를 `CANCELLED`로 바꾼다. 수정과 취소는 `REQUESTED`에서만 가능하며 검수가 시작됐거나 이미 취소된 경우 `409 INVALID_STATE`를 반환한다.
 
 #### 검수
+
+입고 담당자 또는 조직 관리자가 실제 상품 도착을 확인한 후 `POST /api/inbound-orders/{id}/inspection/start`를 먼저 호출한다. 요청 본문은 없으며 성공하면 `200`과 `data: null`을 반환한다. `REQUESTED`에서만 시작할 수 있고, 시작 시점부터 수정·취소가 차단된다. 시작한 사용자와 처리 시각을 감사 이력에 기록한다.
+
+- 대기 목록은 `GET /api/inbound-orders?status=REQUESTED`, 진행 목록은 `GET /api/inbound-orders?status=INSPECTING`으로 조회한다. 화면을 닫아도 결과 저장 전까지 검수 중 상태를 유지한다.
+- 결과 저장은 `INSPECTING`에서만 가능하다. 시작 전 저장, 중복 시작·저장은 `409 INVALID_STATE`다. 결과 검증 실패 시 검수 중 상태를 유지한다.
 
 아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 현재 상세항목을 중복 없이 한 번씩 모두 보낸다. 상품 교체 전 ID가 포함되거나 추가된 품목이 누락되면 `400 VALIDATION_FAILED`로 거부된다. 상세를 다시 조회해 상품과 검수값을 확인한 후 재요청한다.
 

@@ -1,3 +1,5 @@
+import { ErrorText, Loading } from '../../components/PageState.jsx'
+import { Link } from 'react-router'
 import { useState } from 'react'
 import { errorMessage } from '../../api/client.js'
 import { fetchProduct, inspectOrder } from '../../api/inbound.js'
@@ -43,12 +45,15 @@ export default function InspectionForm({ order, onClose, onSaved }) {
   return (
     <div className="inbound">
       <div className="inbound-toolbar">
-        <h1>입고 검수 #{order.inboundOrderId}</h1>
+        <h1>입고 검수 #{order.inboundOrderId} <span className="badge" data-tone="warn">검수 중</span></h1>
         <button disabled={busy} onClick={onClose}>상세로 돌아가기</button>
       </div>
       <p>{order.supplierName} · 제조일이나 소비기한이 다르면 LOT를 추가하세요.</p>
-      {error ? <div role="alert">{error} <button onClick={reload}>다시 시도</button></div>
-        : !types ? <p role="status">상품별 보관 유형을 확인하는 중입니다.</p>
+      <p>검수 결과를 저장하기 전에 나가면 입력한 값은 사라집니다.{' '}
+        <Link to="/inbound/inspection?status=INSPECTING">검수 중 목록</Link>
+      </p>
+      {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
+        : !types ? <Loading />
         : <form className="receiving-form" onSubmit={submit}>
           {lines.map(({ inboundLineId, productName, productId, expectedQuantity, lots }, i) => {
             const received = lots.reduce((sum, lot) => sum + Number(lot.receivedQuantity), 0)
@@ -70,7 +75,7 @@ export default function InspectionForm({ order, onClose, onSaved }) {
               </fieldset>
             )
           })}
-          {failure && <p className="form-error" role="alert">{failure}</p>}
+          <ErrorText>{failure}</ErrorText>
           <div className="inbound-toolbar">
             <span>불합격 수량은 자동으로 격리됩니다.</span>
             <button type="submit" disabled={busy}>{busy ? '저장 중…' : '검수 저장'}</button>

@@ -1,3 +1,4 @@
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { errorMessage } from '../../api/client.js'
@@ -16,7 +17,7 @@ export default function PutawayDetailPage() {
   return (
     <div className="inbound putaway">
       <Link to={'/inbound/putaway' + search}>← 적치 작업 목록</Link>
-      {/^[1-9]\d*$/.test(taskId) ? <TaskDetail key={taskId} id={taskId} /> : <p role="alert">잘못된 작업 번호입니다.</p>}
+      {/^[1-9]\d*$/.test(taskId) ? <TaskDetail key={taskId} id={taskId} /> : <ErrorText>잘못된 작업 번호입니다.</ErrorText>}
     </div>
   )
 }
@@ -56,9 +57,9 @@ function TaskDetail({ id }) {
   return (
     <>
       {notice && <p className="receiving-card" role="status">{notice}</p>}
-      {failure && <p className="form-error" role="alert">{failure}</p>}
-      {error ? <div role="alert" className="inbound-message">{error} <button onClick={reload}>다시 시도</button></div>
-        : !task ? <p role="status">적치 작업을 불러오는 중입니다.</p>
+      <ErrorText>{failure}</ErrorText>
+      {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
+        : !task ? <Loading />
         : <>
           <div className="inbound-toolbar">
             <h1>적치 작업 #{task.taskId} <span className="badge" data-tone={state?.tone}>{state?.label ?? task.status}</span></h1>
@@ -97,7 +98,7 @@ function TaskDetail({ id }) {
           </section>
           {canWrite && task.status === 'IN_PROGRESS' && <TaskActions task={task} busy={busy} run={run} />}
           <h2 className="inbound-toolbar">위치별 적치 이력 · {task.lines.length}건</h2>
-          {!task.lines.length ? <p className="inbound-message">아직 적치한 수량이 없습니다.</p>
+          {!task.lines.length ? <Empty>아직 적치한 수량이 없습니다.</Empty>
             : <table aria-label="위치별 적치 이력">
               <thead><tr><th>창고 / 위치</th><th>적치 수량</th><th>처리 후 잔량</th><th>처리자</th><th>처리 일시</th></tr></thead>
               <tbody>
@@ -163,9 +164,9 @@ function PlacementForm({ task, busy, run }) {
     }
   }
 
-  if (error) return <div role="alert">{error} <button onClick={reload}>위치 다시 조회</button></div>
-  if (!locations) return <p role="status">보관 위치를 확인하는 중입니다.</p>
-  if (!locations.length) return <p role="status">여유 공간이 있는 {storage[task.storageType]} 위치가 없습니다. <button onClick={reload}>위치 다시 조회</button></p>
+  if (error) return <ErrorText onRetry={reload}>{error}</ErrorText>
+  if (!locations) return <Loading />
+  if (!locations.length) return <Empty>여유 공간이 있는 {storage[task.storageType]} 위치가 없습니다. <button onClick={reload}>위치 다시 조회</button></Empty>
 
   return (
     <form className="receiving-form" onSubmit={submit}>
@@ -187,7 +188,7 @@ function PlacementForm({ task, busy, run }) {
             value={quantity} onChange={(e) => setQuantity(e.target.value)} />
         </label>
       </div>
-      {warning && <p className="form-error" role="alert">{warning}</p>}
+      <ErrorText>{warning}</ErrorText>
       <div className="putaway-total">
         <span aria-live="polite">{location && Number.isInteger(Number(quantity)) && quantity > 0 && quantity <= max
           ? '처리 후 잔량 ' + units(task.remainingQuantity - quantity) : '적치한 수량만 재고에 반영됩니다.'}</span>

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
+import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { createOrder, fetchOptions, updateOrder } from '../../api/inbound.js'
 import { errorMessage } from '../../api/client.js'
@@ -12,6 +13,7 @@ export default function OrderForm({ order, onClose, onSaved }) {
   const { data, error, reload } = useResource(fetchOptions)
   const [lines, setLines] = useState(order?.lineDetailRes ?? [newLine()])
   const [busy, setBusy] = useState(false)
+  const submitting = useRef(false)
   const [failure, setFailure] = useState('')
   const today = localNow().slice(0, 10)
   const [suppliers, products] = data ?? [[], []]
@@ -22,13 +24,15 @@ export default function OrderForm({ order, onClose, onSaved }) {
 
   async function submit(event) {
     event.preventDefault()
-    if (busy) return
+    if (submitting.current) return
     const form = new FormData(event.currentTarget)
     const supplierId = Number(form.get('supplierId'))
     const expectedDate = form.get('expectedDate')
     const items = lines.map(({ inboundLineId, productId, expectedQuantity }) => ({
       inboundLineId, productId: Number(productId), expectedQuantity: Number(expectedQuantity),
     }))
+    // 버튼의 disabled가 렌더링되기 전에 발생하는 연속 제출도 막는다.
+    submitting.current = true
     setBusy(true)
     setFailure('')
     try {
@@ -42,6 +46,7 @@ export default function OrderForm({ order, onClose, onSaved }) {
         navigate('/inbound/' + result.inboundOrderId, { replace: true })
       }
     } catch (e) {
+      submitting.current = false
       setFailure(errorMessage(e))
       setBusy(false)
     }
@@ -54,10 +59,10 @@ export default function OrderForm({ order, onClose, onSaved }) {
         <h1>{order ? '입고 요청 수정' : '입고 요청 등록'}</h1>
         {order && <button disabled={busy} onClick={onClose}>돌아가기</button>}
       </div>
-      {error ? <div role="alert">{error} <button onClick={reload}>다시 시도</button></div>
-        : !data ? <p role="status">거래처와 상품을 불러오는 중입니다.</p>
+      {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
+        : !data ? <Loading />
         : !order && (!suppliers.length || !products.length) ?
-          <p className="inbound-message">등록하려면 활성 거래처와 활성 상품이 필요합니다.</p>
+          <Empty>등록하려면 활성 거래처와 활성 상품이 필요합니다.</Empty>
         : <form className="receiving-form" onSubmit={submit}>
           <fieldset disabled={busy}>
             <div className="receiving-grid">
@@ -97,7 +102,7 @@ export default function OrderForm({ order, onClose, onSaved }) {
               </div>
             ))}
           </fieldset>
-          {failure && <p role="alert" className="form-error">{failure}</p>}
+          <ErrorText>{failure}</ErrorText>
           <div className="inbound-toolbar">
             <strong>총 예정 수량 {lines.reduce((sum, line) => sum + Number(line.expectedQuantity), 0)}개</strong>
             <button type="submit" disabled={busy}>{busy ? '저장 중…' : order ? '변경 저장' : '입고 요청 등록'}</button>

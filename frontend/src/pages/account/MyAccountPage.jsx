@@ -1,3 +1,4 @@
+import { ErrorText, Loading } from '../../components/PageState.jsx'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { fetchMe } from '../../api/auth.js'
@@ -23,10 +24,10 @@ export default function MyAccountPage() {
   return (
     <div className="account">
       <h1>내 정보</h1>
-      {error ? <p role="alert" className="form-error">{error} <button onClick={() => {
+      {error ? <ErrorText onRetry={() => {
         setError('')
         setVersion(version + 1)
-      }}>다시 시도</button></p> : !profile ? <p role="status">내 정보를 불러오는 중입니다.</p> :
+      }}>{error}</ErrorText> : !profile ? <Loading /> :
         <section className="account-panel account-profile">
           <h2>{profile.name}</h2>
           <dl>

@@ -15,7 +15,8 @@ import lombok.NoArgsConstructor;
 @DynamicUpdate
 @NoArgsConstructor
 public class User {
-    private static final int LOGIN_FAILURE_LIMIT = 5;
+    // 직원의 계정 비활성화 및 역할 변경 시 입력할 관리자 비밀번호 실패 제한 횟수와 잠금 시간(15분)
+    static final int LOGIN_FAILURE_LIMIT = 5;
     private static final Duration LOGIN_LOCK_DURATION = Duration.ofMinutes(15);
 
     @Id

@@ -1,3 +1,4 @@
+import { ErrorText } from '../../components/PageState.jsx'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
 import { errorMessage } from '../../api/client.js'
@@ -53,7 +54,7 @@ export default function AccountCreatePage({ signup = false }) {
       <label htmlFor="confirmation">비밀번호 확인</label>
       <input id="confirmation" name="confirmation" type="password" autoComplete="new-password" required maxLength={72} disabled={busy} />
       {!signup && <RoleFields disabled={busy} />}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <ErrorText>{error}</ErrorText>
       <button type="submit" disabled={busy}>{busy ? '처리 중…' : signup ? '조직 가입' : '직원 계정 생성'}</button>
     </form>
   )

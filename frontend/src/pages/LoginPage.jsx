@@ -1,3 +1,4 @@
+import { ErrorText } from '../components/PageState.jsx'
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { errorMessage as messageOf } from '../api/client.js'
@@ -59,11 +60,7 @@ function LoginPage() {
           autoComplete="current-password"
           required
         />
-        {errorMessage && (
-          <p className="form-error" role="alert">
-            {errorMessage}
-          </p>
-        )}
+        <ErrorText>{errorMessage}</ErrorText>
         <button type="submit" disabled={submitting}>
           {submitting ? '로그인 중...' : '로그인'}
         </button>

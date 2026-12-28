@@ -1,3 +1,22 @@
+.account-verification {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.account-verification input {
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+.account-verification small {
+  color: var(--color-muted);
+}
+
 .account-link {
   color: inherit;
   overflow-wrap: anywhere;

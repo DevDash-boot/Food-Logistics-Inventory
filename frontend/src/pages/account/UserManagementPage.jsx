@@ -1,3 +1,4 @@
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { errorMessage } from '../../api/client.js'
@@ -90,9 +91,9 @@ export default function UserManagementPage() {
           <option value="id,asc">오래된 등록순</option>
         </select>
       </div>
-      {error ? <div className="account-panel" role="alert">{error} <button onClick={() => load({})}>다시 시도</button></div>
-        : !result ? <p role="status">사용자를 불러오는 중입니다.</p>
-        : !result.content.length ? <p className="account-panel" role="status">조건에 맞는 사용자가 없습니다.</p>
+      {error ? <ErrorText onRetry={() => load({})}>{error}</ErrorText>
+        : !result ? <Loading />
+        : !result.content.length ? <Empty>조건에 맞는 사용자가 없습니다.</Empty>
         : <>
           <table aria-label="조직 사용자 목록">
             <thead><tr><th>이름 / 아이디</th><th>담당 역할</th><th>상태</th><th>계정 관리</th></tr></thead>
@@ -129,11 +130,15 @@ export default function UserManagementPage() {
 
 function AccountEditor({ member, mode, self, onClose, onSaved }) {
   const ref = useRef(null)
+  const passwordInput = useRef(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const editingRoles = mode === 'roles'
   const active = member.status === 'ACTIVE'
+  // 확인 단계에서는 변경할 역할만 보관한다. 비밀번호는 제출 시 입력란에서 직접 읽는다.
+  const [pending, setPending] = useState(null)
   const title = editingRoles ? '역할 변경' : active ? '계정 비활성화' : '계정 활성화'
+  const actionLabel = pending ? (editingRoles ? '역할 변경 확정' : '비활성화 확정') : title
 
   useEffect(() => {
     const dialog = ref.current
@@ -141,25 +146,44 @@ function AccountEditor({ member, mode, self, onClose, onSaved }) {
     return () => dialog.close()
   }, [])
 
+  useEffect(() => {
+    if (pending) passwordInput.current.focus()
+  }, [pending])
+
+  function back() {
+    setFailure('')
+    setPending(null)
+  }
+
   async function save(event) {
     event.preventDefault()
     if (busy) return
     try {
       setFailure('')
-      if (editingRoles) {
-        const roles = selectedRoles(new FormData(event.currentTarget))
-        if (roles.length === member.roleCodes.length && roles.every((code) => member.roleCodes.includes(code))) {
-          throw new Error('변경할 역할을 선택하세요.')
+      if (!pending && (editingRoles || active)) {
+        if (editingRoles) {
+          const roles = selectedRoles(new FormData(event.currentTarget))
+          if (roles.length === member.roleCodes.length && roles.every((code) => member.roleCodes.includes(code))) {
+            throw new Error('변경할 역할을 선택하세요.')
+          }
+          setPending({ roles })
+        } else {
+          setPending({ status: 'INACTIVE' })
         }
-        if (!window.confirm(member.name + '님의 역할을 다음과 같이 변경할까요?\n' + roleNames(roles))) return
-        setBusy(true)
-        await changeRoles(member.id, roles)
+        return
+      }
+
+      const adminPassword = passwordInput.current?.value
+      if (pending && !adminPassword?.trim()) throw new Error('현재 관리자의 비밀번호를 입력하세요.')
+      setBusy(true)
+      if (editingRoles) {
+        await changeRoles(member.id, pending.roles, adminPassword)
       } else {
-        setBusy(true)
-        await changeStatus(member.id, active ? 'INACTIVE' : 'ACTIVE')
+        await changeStatus(member.id, pending?.status ?? 'ACTIVE', adminPassword)
       }
       onSaved()
     } catch (e) {
+      if (passwordInput.current) passwordInput.current.value = ''
       setFailure(errorMessage(e))
       setBusy(false)
     }
@@ -170,18 +194,27 @@ function AccountEditor({ member, mode, self, onClose, onSaved }) {
       e.preventDefault()
       if (!busy) onClose()
     }}>
-      <h2 id="account-editor-title">{title}</h2>
+      <h2 id="account-editor-title">{pending ? '관리자 비밀번호 확인' : title}</h2>
       <p><strong>{member.name}</strong> · {member.loginId}</p>
       <form onSubmit={save}>
-        {editingRoles ? <RoleFields roles={member.roleCodes} disabled={busy} />
-          : <p>{active ? '비활성화하면 이 계정으로 로그인할 수 없습니다.' : '활성화하면 이 계정으로 다시 로그인할 수 있습니다.'}</p>}
-        {member.roleCodes.includes('ORG_ADMIN') && active && <p>조직에는 활성 관리자가 한 명 이상 있어야 합니다.</p>}
+        {editingRoles && <div hidden={!!pending}><RoleFields roles={member.roleCodes} disabled={busy || !!pending} /></div>}
+        {!editingRoles && !pending &&
+          <p>{active ? '비활성화하면 이 계정으로 로그인할 수 없습니다.' : '활성화하면 이 계정으로 다시 로그인할 수 있습니다.'}</p>}
+        {!pending && member.roleCodes.includes('ORG_ADMIN') && active && <p>조직에는 활성 관리자가 한 명 이상 있어야 합니다.</p>}
         {self && <p className="account-notice">내 계정을 변경하면 로그아웃됩니다.</p>}
-        {failure && <p role="alert" className="form-error">{failure}</p>}
+        {pending && <div className="account-verification">
+          <p>{editingRoles ? '변경할 역할 · ' + roleNames(pending.roles) : '이 계정을 비활성화합니다.'}</p>
+          <label htmlFor="admin-password">현재 로그인한 관리자의 비밀번호</label>
+          <input ref={passwordInput} id="admin-password" type="password" autoComplete="current-password"
+            required disabled={busy} aria-describedby="admin-password-help" />
+          <small id="admin-password-help">로그인과 합산해 연속 5회 틀리면 15분간 로그인과 비밀번호 확인이 제한됩니다.</small>
+        </div>}
+        <ErrorText>{failure}</ErrorText>
         <div className="account-actions">
+          {pending && <button type="button" disabled={busy} onClick={back}>뒤로</button>}
           <button type="button" onClick={onClose} disabled={busy}>취소</button>
           <button className="account-primary" type="submit" disabled={busy}>
-            {busy ? '처리 중…' : editingRoles ? '역할 저장' : title}
+            {busy ? '처리 중…' : actionLabel}
           </button>
         </div>
       </form>

@@ -59,12 +59,14 @@ function App() {
 
           {/* 입고관리(A) */}
           <Route path="inbound" element={<InboundPage />} />
+          <Route path="inbound/inspection" element={<InboundPage key="inspection" inspection />} />
           <Route path="inbound/quality-holds" element={<QuarantinePage key="holds" />} />
           <Route path="inbound/putaway" element={<PutawayPage />} />
           <Route path="inbound/putaway/:taskId" element={<PutawayDetailPage />} />
           <Route path="inbound/return-to-supplier" element={<QuarantinePage key="returns" history />} />
           <Route path="inbound/:id" element={<InboundDetailPage />} />
           <Route element={<RequireRole roles={INBOUND_WORKERS} />}>
+            <Route path="inbound/inspection/:id" element={<InboundDetailPage inspection />} />
             <Route path="inbound/new" element={<OrderForm />} />
           </Route>
 
