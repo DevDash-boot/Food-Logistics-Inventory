@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import {
   changeHandoverStatus,
   createComment,
@@ -31,7 +32,7 @@ function BoardDetailPage({ kind }) {
     let ignore = false
     ;(isNotice ? fetchNotice(id) : fetchHandover(id))
       .then((data) => !ignore && setPost(data))
-      .catch((e) => !ignore && setError(e.message))
+      .catch((e) => !ignore && setError(errorMessage(e)))
     return () => {
       ignore = true
     }
@@ -46,7 +47,7 @@ function BoardDetailPage({ kind }) {
     try {
       await action()
     } catch (e) {
-      setError(e.message)
+      setError(errorMessage(e))
     } finally {
       setBusy(false)
     }

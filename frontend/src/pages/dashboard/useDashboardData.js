@@ -26,7 +26,7 @@ const SOURCES = [
   ['disposals', '폐기 신청', fetchDisposalCount],
   ['subscription', '구독', fetchSubscription],
   ['pinned', '공지', fetchPinnedNotices],
-  ['open', '인수인계', () => fetchHandovers({ status: 'OPEN', size: 5, sort: 'id,desc' })],
+  ['open', '인수인계', () => fetchHandovers({ status: 'OPEN', size: 5 })],
 ]
 
 // 출고 담당자와 관리자만 조회할 수 있는 값

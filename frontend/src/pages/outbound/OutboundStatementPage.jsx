@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import * as api from '../../api/outbound.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
@@ -15,14 +16,16 @@ async function load(id) {
     api.fetchShipment(id),
     api.fetchPickingTask(id),
     api.fetchAllocations(id),
-    api.fetchProducts(),
+    // SKU 표시용, 실패해도 인쇄 가능
+    api.fetchProducts().catch(() => []),
     api.fetchAllCustomers(),
   ])
   // 확정 결과에는 상품이 없어 할당과 요청 상품을 따라가 찾는다
   const productOf = (line) => {
     const allocation = allocations.find((item) => item.id === line.allocationId)
-    const productId = order.lines.find((item) => item.id === allocation?.outboundLineId)?.productId
-    return products.find((product) => product.id === productId)
+    const ordered = order.lines.find((item) => item.id === allocation?.outboundLineId)
+    // 삭제한 상품도 이름이 남는 출고 요청 라인 기준
+    return { name: ordered?.productName, sku: products.find((product) => product.id === ordered?.productId)?.sku }
   }
   const lines = (task?.lines ?? [])
     .filter((line) => line.quantity > 0)
@@ -41,7 +44,7 @@ function OutboundStatementPage() {
     let ignore = false
     load(id)
       .then((loaded) => !ignore && setData(loaded))
-      .catch((e) => !ignore && setError(e.message))
+      .catch((e) => !ignore && setError(errorMessage(e)))
     return () => {
       ignore = true
     }
@@ -119,8 +122,8 @@ function OutboundStatementPage() {
             {lines.map((line) => (
               <tr key={line.id}>
                 <td>
-                  {line.product?.name ?? '-'}
-                  {line.product?.sku && <small>{line.product.sku}</small>}
+                  {line.product.name ?? '-'}
+                  {line.product.sku && <small>{line.product.sku}</small>}
                 </td>
                 <td>{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
                 <td>{line.expirationDate ?? '-'}</td>

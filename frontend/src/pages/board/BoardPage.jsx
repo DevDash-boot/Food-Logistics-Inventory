@@ -1,6 +1,7 @@
 // [C 담당] 게시판 목록 화면(#124). kind가 'notices'면 공지사항, 'handovers'면 인수인계다.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import { fetchHandovers, fetchNotices, fetchPinnedNotices } from '../../api/board.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
@@ -31,7 +32,7 @@ function BoardPage({ kind }) {
   useEffect(() => {
     // 조건을 빠르게 바꿨을 때 늦게 온 이전 응답은 버린다.
     let ignore = false
-    const query = { keyword, page, size: 12, sort: 'id,desc' }
+    const query = { keyword, page, size: 12 }
     const request = isNotice ? fetchNotices(query) : fetchHandovers({ ...query, category, status })
     request
       .then((data) => {
@@ -40,7 +41,7 @@ function BoardPage({ kind }) {
           setError('')
         }
       })
-      .catch((e) => !ignore && setError(e.message))
+      .catch((e) => !ignore && setError(errorMessage(e)))
     return () => {
       ignore = true
     }
@@ -50,7 +51,7 @@ function BoardPage({ kind }) {
     if (!isNotice) return
     fetchPinnedNotices()
       .then(setPinned)
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(errorMessage(e)))
   }, [isNotice])
 
   function search(e) {

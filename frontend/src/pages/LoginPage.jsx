@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import { errorMessage as messageOf } from '../api/client.js'
 import { useAuth } from '../auth/useAuth.js'
 import brandMark from '../assets/brand-mark.svg'
 
@@ -13,7 +14,8 @@ function LoginPage() {
   const [submitting, setSubmitting] = useState(false)
 
   // 로그인 전에 가려던 주소가 있으면 그곳으로, 없으면 첫 화면으로 보낸다.
-  const from = location.state?.from?.pathname ?? '/'
+  const target = location.state?.from
+  const from = target ? `${target.pathname}${target.search}${target.hash}` : '/'
 
   if (isLoggedIn) {
     return <Navigate to={from} replace />
@@ -28,7 +30,7 @@ function LoginPage() {
       navigate(from, { replace: true })
     } catch (error) {
       // 서버가 준 한글 메시지를 그대로 보여 준다. 분기가 필요하면 error.code로 한다.
-      setErrorMessage(error.message)
+      setErrorMessage(messageOf(error))
       setSubmitting(false)
     }
   }

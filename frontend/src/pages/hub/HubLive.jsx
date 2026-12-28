@@ -12,6 +12,7 @@ import { createJobFeed } from './hubJobs.js'
 import { buildLive, placeShelves } from './hubLive.js'
 import { createPlan } from './hubPlan.js'
 import { createHubScene } from './hubScene.js'
+import { pollWhileVisible } from './pollWhileVisible.js'
 
 // 서버 값을 읽기 전의 빈 화면 값
 const EMPTY = buildLive({})
@@ -265,11 +266,10 @@ function HubLive() {
       setLive(next)
       sceneApi.current?.setLive(next)
     }
-    load()
-    const timer = setInterval(load, REFRESH_MS)
+    const stop = pollWhileVisible(load, REFRESH_MS)
     return () => {
       ignore = true
-      clearInterval(timer)
+      stop()
     }
   }, [])
 
@@ -282,11 +282,10 @@ function HubLive() {
         sceneApi.current?.setJobs(jobs)
       }
     }
-    poll()
-    const timer = setInterval(poll, JOB_REFRESH_MS)
+    const stop = pollWhileVisible(poll, JOB_REFRESH_MS)
     return () => {
       ignore = true
-      clearInterval(timer)
+      stop()
     }
   }, [])
 
