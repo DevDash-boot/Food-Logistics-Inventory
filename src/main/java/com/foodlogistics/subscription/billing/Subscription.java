@@ -177,6 +177,43 @@ public class Subscription {
         this.nextBillingAt = null;
     }
 
+    // 첫 결제 대기 중인 구독의 결제수단을 변경한다.
+    // 호출하는 서비스에서 기존 결제가 FAILED인지 확인해야 한다.
+    public void changePendingBillingKey(BillingKey billingKey) {
+        if (status != SubscriptionStatus.PENDING) {
+            throw new IllegalStateException(
+                    "결제 대기 중인 구독만 결제수단을 변경할 수 있습니다"
+            );
+        }
+
+        if (billingKey == null
+                || !billingKey.getOrganization().getId()
+                .equals(organization.getId())
+                || billingKey.getStatus() != BillingKeyStatus.ACTIVE) {
+            throw new IllegalArgumentException("사용할 수 없는 결제수단입니다");
+        }
+
+        this.billingKey = billingKey;
+    }
+
+    // 갱신 실패 상태인 구독의 결제수단을 변경한다.
+    public void changePastDueBillingKey(BillingKey billingKey) {
+        if (status != SubscriptionStatus.PAST_DUE) {
+            throw new IllegalStateException(
+                    "갱신 실패 상태인 구독만 결제수단을 변경할 수 있습니다"
+            );
+        }
+
+        if (billingKey == null
+                || !billingKey.getOrganization().getId()
+                .equals(organization.getId())
+                || billingKey.getStatus() != BillingKeyStatus.ACTIVE) {
+            throw new IllegalArgumentException("사용할 수 없는 결제수단입니다");
+        }
+
+        this.billingKey = billingKey;
+    }
+
     public void cancelByRefund() {
         if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.CANCEL_SCHEDULED) {
             throw new IllegalStateException("활성 또는 해지 예약 상태인 구독만 환불 취소할 수 있습니다");

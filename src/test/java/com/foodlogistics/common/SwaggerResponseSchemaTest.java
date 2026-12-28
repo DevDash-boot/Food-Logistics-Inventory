@@ -48,6 +48,7 @@ import com.foodlogistics.outbound.picking.PickingRepository;
 import com.foodlogistics.outbound.picking.PickingTask;
 import com.foodlogistics.outbound.shipment.ShipmentTestConfig;
 import com.foodlogistics.subscription.billing.SubscriptionAccessService;
+import com.foodlogistics.subscription.billing.Subscription;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -724,6 +725,21 @@ class SwaggerResponseSchemaTest {
         get("/api/subscriptions/current");
         post("/api/subscriptions/{subscriptionId}/cancel", 200, null, subscriptionId);
         post("/api/subscriptions/{subscriptionId}/resume", 200, null, subscriptionId);
+        // 연체 상태에서 결제수단 변경 API 응답을 검증한다.
+        Subscription subscription = entityManager.find(Subscription.class, subscriptionId);
+        var periodStart = subscription.getCurrentPeriodStart();
+
+        subscription.markPastDue(LocalDateTime.now().plusDays(1));
+
+        patch(
+                "/api/subscriptions/{subscriptionId}/billing-key",
+                "{\"billingKey\":\"test-billing-key-replacement\"}",
+                subscriptionId
+        );
+
+// 이후 환불 테스트를 위해 활성 상태로 복구한다.
+        Subscription updated = entityManager.find(Subscription.class, subscriptionId);
+        updated.completeRenewal(periodStart);
         long paymentId = get("/api/payments").path("data").path("content").get(0).path("id").asLong();
         post("/api/payments/{paymentId}/refund", 200, "{\"reason\":\"테스트 환불\"}", paymentId);
 

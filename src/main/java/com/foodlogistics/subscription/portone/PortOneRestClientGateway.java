@@ -7,6 +7,10 @@ import org.springframework.web.client.RestClient;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @Component
 @RequiredArgsConstructor
@@ -76,15 +80,23 @@ public class PortOneRestClientGateway implements PortOnePaymentGateway{
                 response.id(),
                 response.status(),
                 verifiedAmount,
-                paidAt == null ? null : paidAt.toLocalDateTime()
+                toKoreaLocalDateTime(paidAt)
         );
     }
 
     @Override
     public CancellationDetails cancelPayment(String paymentId, String reason) {
+        // 같은 결제의 전액 환불 재시도에는 동일한 멱등 키를 사용한다.
+        String idempotencyKey = UUID.nameUUIDFromBytes(
+                ("refund:" + paymentId).getBytes(StandardCharsets.UTF_8)
+        ).toString();
+
         PortOneCancelPaymentResponse response = portOneRestClient.post()
                 .uri("/payments/{paymentId}/cancel", paymentId)
-                .body(new PortOneCancelPaymentRequest(properties.getStoreId(), reason))
+                .header("Idempotency-Key", "\"" + idempotencyKey + "\"")
+                .body(new PortOneCancelPaymentRequest(
+                        properties.getStoreId(), reason
+                ))
                 .retrieve()
                 .body(PortOneCancelPaymentResponse.class);
 
@@ -116,5 +128,13 @@ public class PortOneRestClientGateway implements PortOnePaymentGateway{
     private record PortOnePaymentAmountResponse(long total) {
     }
 
+    // 포트원 결제 시각을 한국 시간으로 변환한다.
+    static LocalDateTime toKoreaLocalDateTime(OffsetDateTime paidAt) {
+        if (paidAt == null) {
+            return null;
+        }
 
+        return paidAt.atZoneSameInstant(ZoneId.of("Asia/Seoul"))
+                .toLocalDateTime();
+    }
 }

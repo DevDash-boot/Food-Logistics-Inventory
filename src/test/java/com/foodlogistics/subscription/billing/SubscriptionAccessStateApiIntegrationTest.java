@@ -72,6 +72,33 @@ class SubscriptionAccessStateApiIntegrationTest {
     }
 
     @Test
+    void inventoryMutationsAreBlockedWithoutSubscription() throws Exception {
+        Organization organization = createOrganization();
+        Long organizationId = organization.getId();
+
+        // 재고 이동 요청 차단
+        assertMutationBlocked(
+                organizationId, "INVENTORY_STAFF", "/api/inventory/movements"
+        );
+
+        // 재고 조정 요청 차단
+        assertMutationBlocked(
+                organizationId, "ORG_ADMIN", "/api/inventory/adjustments"
+        );
+
+        // 재고 실사 요청 차단
+        assertMutationBlocked(
+                organizationId, "INVENTORY_STAFF", "/api/stocktakes"
+        );
+
+        // 재고 폐기 요청 차단
+        assertMutationBlocked(
+                organizationId, "INVENTORY_STAFF",
+                "/api/inventory/disposal-requests"
+        );
+    }
+
+    @Test
     void getRequestsAreAllowedWithoutSubscription() throws Exception {
         Organization organization = createOrganization();
         Long organizationId = organization.getId();

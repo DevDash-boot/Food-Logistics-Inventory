@@ -84,6 +84,14 @@ class ReturnOrderConcurrencyTest {
                 organization,
                 UserStatus.ACTIVE
         ));
+        // 동시 요청 전에 활성 구독 데이터를 커밋한다.
+        tx.executeWithoutResult(status ->
+                ReturnSubscriptionFixture.create(
+                        entityManager,
+                        organization.getId(),
+                        user.getId()
+                )
+        );
         Product product = productRepository.save(Product.builder()
                 .organization(organization)
                 .sku("RC-" + UUID.randomUUID())
@@ -228,6 +236,15 @@ class ReturnOrderConcurrencyTest {
                 organization,
                 UserStatus.ACTIVE
         ));
+
+        // 동시 요청 전에 활성 구독 데이터를 커밋한다.
+        tx.executeWithoutResult(status ->
+                ReturnSubscriptionFixture.create(
+                        entityManager,
+                        organization.getId(),
+                        user.getId()
+                )
+        );
 
         Product product = productRepository.save(Product.builder()
                 .organization(organization)

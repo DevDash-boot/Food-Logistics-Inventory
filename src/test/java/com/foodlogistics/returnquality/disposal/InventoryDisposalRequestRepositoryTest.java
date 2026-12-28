@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
 @SpringBootTest
 @Transactional
@@ -151,5 +152,68 @@ class InventoryDisposalRequestRepositoryTest {
 
         assertThat(candidate.getQuantity()).isEqualTo(5);
         assertThat(candidate.getBalanceVersion()).isNotNull();
+    }
+
+    // 서로 다른 조직은 같은 요청 키를 사용할 수 있다.
+    @Test
+    void 다른_조직은_같은_폐기_요청키를_사용할_수_있다() {
+        var orgA = persist(new Organization("폐기 조직 A"));
+        var orgB = persist(new Organization("폐기 조직 B"));
+
+        var balanceA = stock(orgA, "ORG-A", LocalDate.now().minusDays(1), 5);
+        var balanceB = stock(orgB, "ORG-B", LocalDate.now().minusDays(1), 5);
+
+        String key = "SAME-REQUEST-KEY";
+
+        persist(InventoryDisposalRequest.create(
+                balanceA,
+                InventoryDisposalRequestSource.SCHEDULED,
+                key, 5, "조직 A 폐기", null, LocalDateTime.now()
+        ));
+
+        persist(InventoryDisposalRequest.create(
+                balanceB,
+                InventoryDisposalRequestSource.SCHEDULED,
+                key, 5, "조직 B 폐기", null, LocalDateTime.now()
+        ));
+
+        em.flush();
+        em.clear();
+
+        assertThat(repository.existsByOrganization_IdAndRequestKey(
+                orgA.getId(), key
+        )).isTrue();
+
+        assertThat(repository.existsByOrganization_IdAndRequestKey(
+                orgB.getId(), key
+        )).isTrue();
+    }
+
+    // 같은 조직에서는 서로 다른 재고라도 요청 키를 재사용할 수 없다.
+    @Test
+    void 같은_조직의_중복_폐기_요청키는_저장할_수_없다() {
+        var org = persist(new Organization("중복 폐기 테스트 조직"));
+
+        var first = stock(org, "DUP-A", LocalDate.now().minusDays(1), 5);
+        var second = stock(org, "DUP-B", LocalDate.now().minusDays(1), 5);
+
+        String key = "DUPLICATE-KEY";
+
+        persist(InventoryDisposalRequest.create(
+                first,
+                InventoryDisposalRequestSource.SCHEDULED,
+                key, 5, "첫 번째 폐기", null, LocalDateTime.now()
+        ));
+
+        em.flush();
+
+        assertThatThrownBy(() -> {
+            persist(InventoryDisposalRequest.create(
+                    second,
+                    InventoryDisposalRequestSource.SCHEDULED,
+                    key, 5, "중복 폐기", null, LocalDateTime.now()
+            ));
+            em.flush();
+        }).isInstanceOf(jakarta.persistence.PersistenceException.class);
     }
 }

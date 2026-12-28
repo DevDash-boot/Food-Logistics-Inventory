@@ -41,4 +41,10 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     Optional<Subscription> findByIdForUpdate(
             @Param("subscriptionId") Long subscriptionId
     );
+
+    // 조직의 최신 구독을 잠가 환불과 업무 변경을 직렬화한다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Subscription> findTopByOrganization_IdOrderByIdDesc(
+            Long organizationId
+    );
 }

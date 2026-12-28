@@ -113,4 +113,53 @@ class AuditLogControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
+
+    // 기본 최신순 정렬과 명시적인 오름차순 정렬을 검증한다.
+    @Test
+    void 감사로그는_기본적으로_최신순으로_조회한다() throws Exception {
+        var org = organizationRepository.save(
+                new Organization(null, OrganizationStatus.ACTIVE, "정렬 테스트 조직")
+        );
+        var user = userRepository.save(
+                new User(null, "audit-sort-user", "encoded-password",
+                        "정렬 테스트 사용자", org, UserStatus.ACTIVE)
+        );
+
+        LocalDateTime latest = LocalDateTime.of(2026, 12, 28, 12, 0);
+
+        auditLogRepository.save(AuditLog.create(
+                org, user, "OLD", "Test", 1L, "이전 기록",
+                latest.minusDays(1)
+        ));
+        auditLogRepository.save(AuditLog.create(
+                org, user, "NEW_FIRST", "Test", 2L, "최신 기록 1",
+                latest
+        ));
+        auditLogRepository.save(AuditLog.create(
+                org, user, "NEW_SECOND", "Test", 3L, "최신 기록 2",
+                latest
+        ));
+
+        var principal = new JwtPrincipal(
+                user.getId(), org.getId(), user.getLoginId(),
+                List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN"))
+        );
+
+        var auth = new UsernamePasswordAuthenticationToken(
+                principal, null, principal.authorities()
+        );
+
+        mockMvc.perform(get("/api/audit-logs")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].action").value("NEW_SECOND"))
+                .andExpect(jsonPath("$.data.content[1].action").value("NEW_FIRST"))
+                .andExpect(jsonPath("$.data.content[2].action").value("OLD"));
+
+        mockMvc.perform(get("/api/audit-logs")
+                        .param("sort", "createdAt,asc")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].action").value("OLD"));
+    }
 }

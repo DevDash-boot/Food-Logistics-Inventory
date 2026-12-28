@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.LocalDateTime;
 
@@ -20,13 +22,25 @@ public class AuditLogService {
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
 
-    public PageResponse<AuditLogRes> searchByOrganization(Long organizationId, Pageable pageable) {
+    public PageResponse<AuditLogRes> searchByOrganization(
+            Long organizationId,
+            Pageable pageable
+    ) {
+        // 정렬을 지정하지 않으면 최신 로그부터 조회한다.
+        Pageable effectivePageable = pageable.getSort().isUnsorted()
+                ? PageRequest.of(
+                pageable.getPageNumber(),
+                pageable.getPageSize(),
+                Sort.by(Sort.Direction.DESC, "createdAt", "id")
+        )
+                : pageable;
+
         return PageResponse.from(
                 auditLogRepository
-                        .searchByOrganization(organizationId, pageable)
-                        .map(AuditLogRes::new));
+                        .searchByOrganization(organizationId, effectivePageable)
+                        .map(AuditLogRes::new)
+        );
     }
-
     @Transactional
     public void record(
             Long organizationId,

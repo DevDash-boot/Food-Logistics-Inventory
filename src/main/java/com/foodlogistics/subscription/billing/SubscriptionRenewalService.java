@@ -18,6 +18,8 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 @Slf4j
 @Service
@@ -84,6 +86,13 @@ public class SubscriptionRenewalService {
 
         PortOnePaymentGateway.PaymentDetails verifiedPayment = getOrRequestPayment(attempt);
 
+        // 삭제되거나 존재하지 않는 빌링키로 갱신 요청이 거절된 경우다.
+        if (verifiedPayment == null) {
+            transactionTemplate.executeWithoutResult(status ->
+                    applyRenewalFailure(attempt.paymentId(), LocalDateTime.now()));
+            return;
+        }
+
         if (!attempt.paymentId().equals(verifiedPayment.paymentId())) {
             throw new PaymentVerificationMismatchException("포트원 결제 ID가 일치하지 않습니다");
         }
@@ -136,12 +145,34 @@ public class SubscriptionRenewalService {
 
             String billingPeriod = YearMonth.from(subscription.getCurrentPeriodEnd())
                     .format(DateTimeFormatter.ofPattern("yyyyMM"));
-            String paymentId = "sub-" + subscriptionId
+            String legacyPaymentId = "sub-" + subscriptionId
                     + "-" + billingPeriod
                     + "-attempt-" + attemptNumber;
 
-            Payment payment = paymentRepository.findByPaymentIdForUpdate(paymentId)
+// 기존에 생성된 갱신 결제는 같은 ID를 유지한다.
+            Payment payment = paymentRepository
+                    .findByPaymentIdForUpdate(legacyPaymentId)
                     .orElse(null);
+
+            String paymentId;
+
+            if (payment != null) {
+                paymentId = payment.getPaymentId();
+            } else {
+                Payment initialPayment = paymentRepository
+                        .findFirstBySubscription_IdOrderByIdAsc(subscriptionId)
+                        .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+                paymentId = renewalPaymentId(
+                        initialPayment.getPaymentId(),
+                        billingPeriod,
+                        attemptNumber
+                );
+
+                payment = paymentRepository
+                        .findByPaymentIdForUpdate(paymentId)
+                        .orElse(null);
+            }
 
             if (payment != null && payment.getStatus() == PaymentStatus.FAILED) {
                 applyRenewalFailure(subscription, payment, now);
@@ -169,7 +200,9 @@ public class SubscriptionRenewalService {
         });
     }
 
-    private PortOnePaymentGateway.PaymentDetails getOrRequestPayment(RenewalAttempt attempt) {
+    private PortOnePaymentGateway.PaymentDetails getOrRequestPayment(
+            RenewalAttempt attempt
+    ) {
         try {
             return portOnePaymentGateway.getPayment(attempt.paymentId());
         } catch (HttpClientErrorException.NotFound notFound) {
@@ -184,10 +217,41 @@ public class SubscriptionRenewalService {
                         attempt.currency()
                 );
             } catch (HttpClientErrorException.Conflict conflict) {
-                // 같은 결제 ID의 요청이 먼저 접수됐을 수 있으므로 포트원 상태를 다시 확인한다.
+                // 같은 결제 ID가 이미 접수됐을 수 있어 상태를 다시 조회한다.
+            } catch (HttpClientErrorException error) {
+                if (!isInvalidBillingKey(error)) {
+                    throw error;
+                }
+
+                // 다른 요청에서 결제가 접수됐는지 먼저 확인한다.
+                try {
+                    return portOnePaymentGateway.getPayment(attempt.paymentId());
+                } catch (HttpClientErrorException.NotFound paymentNotFound) {
+                    return null;
+                }
             }
+
             return portOnePaymentGateway.getPayment(attempt.paymentId());
         }
+    }
+
+    // 빌링키 자체가 유효하지 않은 오류만 갱신 실패로 분류한다.
+    private boolean isInvalidBillingKey(HttpClientErrorException error) {
+        int status = error.getStatusCode().value();
+        if (status != 400 && status != 404) {
+            return false;
+        }
+
+        PortOneErrorResponse response =
+                error.getResponseBodyAs(PortOneErrorResponse.class);
+
+        return response != null && (
+                "BillingKeyAlreadyDeletedError".equals(response.type())
+                        || "BillingKeyNotFoundError".equals(response.type())
+        );
+    }
+
+    private record PortOneErrorResponse(String type) {
     }
 
     private void applyRenewalFailure(String paymentId, LocalDateTime now) {
@@ -243,7 +307,7 @@ public class SubscriptionRenewalService {
                 "SUBSCRIPTION_RENEWAL_FAILED",
                 "Subscription",
                 subscription.getId(),
-                "갱신 실패 후 구독 상태: "
+                "자동 갱신 실패 후 구독 상태: "
                         + previousStatus + " → " + subscription.getStatus()
                         + ", 재시도 횟수: " + subscription.getRetryCount()
         ));
@@ -273,9 +337,26 @@ public class SubscriptionRenewalService {
                 "SUBSCRIPTION_CANCELLED",
                 "Subscription",
                 subscription.getId(),
-                "기간 종료로 구독 상태 변경: "
+                "스케줄러의 기간 종료 처리로 구독 상태 변경: "
                         + previousStatus + " → " + subscription.getStatus()
         ));
+    }
+
+    // 최초 결제의 고유 ID와 갱신 기간·회차를 기반으로 일관된 ID를 만든다.
+    static String renewalPaymentId(
+            String initialPaymentId,
+            String billingPeriod,
+            int attemptNumber
+    ) {
+        String source = initialPaymentId
+                + ":" + billingPeriod
+                + ":" + attemptNumber;
+
+        UUID id = UUID.nameUUIDFromBytes(
+                source.getBytes(StandardCharsets.UTF_8)
+        );
+
+        return "wms-renew-" + id;
     }
 
     private record RenewalAttempt(

@@ -11,6 +11,7 @@ import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocation;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
+import com.foodlogistics.returnquality.returnorder.ReturnSubscriptionFixture;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +57,10 @@ class InventoryDisposalRequestServiceTest {
                 "폐기 담당자",
                 organization
         ));
+
+        ReturnSubscriptionFixture.create(
+                em, organization.getId(), user.getId()
+        );
 
         var product = persist(Product.builder()
                 .organization(organization)

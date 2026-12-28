@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -93,29 +94,65 @@ public class SubscriptionService {
             SubscriptionPlan plan = findActivePlan(request.planId());
             ensureNoActiveSubscription(organizationId);
 
-            Subscription subscription = subscriptionRepository.findFirstByOrganization_IdAndStatusInOrderByIdDesc(organizationId, List.of(SubscriptionStatus.PENDING))
+            Subscription subscription = subscriptionRepository
+                    .findFirstByOrganization_IdAndStatusInOrderByIdDesc(
+                            organizationId,
+                            List.of(SubscriptionStatus.PENDING)
+                    )
                     .map(pending -> {
                         Payment latestPayment = paymentRepository
                                 .findFirstBySubscription_IdOrderByIdDesc(pending.getId())
-                                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_STATE, "대기 구독의 결제 이력이 없습니다"));
+                                .orElseThrow(() -> new ApiException(
+                                        ErrorCode.INVALID_STATE,
+                                        "대기 구독의 결제 이력이 없습니다"
+                                ));
+
                         if (latestPayment.getStatus() == PaymentStatus.READY) {
-                            throw new ApiException(ErrorCode.DUPLICATE_REQUEST, "이미 결제가 진행 중입니다");
+                            throw new ApiException(
+                                    ErrorCode.DUPLICATE_REQUEST,
+                                    "이미 결제가 진행 중입니다"
+                            );
                         }
+
                         if (latestPayment.getStatus() != PaymentStatus.FAILED) {
-                            throw new ApiException(ErrorCode.INVALID_STATE, "재시도할 수 없는 결제 상태입니다");
+                            throw new ApiException(
+                                    ErrorCode.INVALID_STATE,
+                                    "재시도할 수 없는 결제 상태입니다"
+                            );
                         }
-                        if (!pending.getPlan().getId().equals(plan.getId())
-                                || !pending.getBillingKey().getPortoneBillingKey()
+
+                        if (!pending.getPlan().getId().equals(plan.getId())) {
+                            throw new ApiException(
+                                    ErrorCode.INVALID_STATE,
+                                    "대기 구독은 같은 플랜으로 재시도해야 합니다"
+                            );
+                        }
+
+                        if (!pending.getBillingKey().getPortoneBillingKey()
                                 .equals(request.billingKey())) {
-                            throw new ApiException(ErrorCode.INVALID_STATE, "대기 구독은 같은 플랜과 결제수단으로 재시도해야 합니다");
+
+                            BillingKey newBillingKey = getOrCreateBillingKey(
+                                    organization,
+                                    request.billingKey(),
+                                    billingKeyDetails.methodLabel()
+                            );
+
+                            pending.changePendingBillingKey(newBillingKey);
+                            subscriptionRepository.flush();
                         }
+
                         return pending;
                     })
                     .orElseGet(() -> {
-                        BillingKey billingKey = billingKeyRepository.save(
-                                BillingKey.create(organization, request.billingKey(), billingKeyDetails.methodLabel())
+                        BillingKey billingKey = getOrCreateBillingKey(
+                                organization,
+                                request.billingKey(),
+                                billingKeyDetails.methodLabel()
                         );
-                        return subscriptionRepository.save(Subscription.create(organization, plan, billingKey));
+
+                        return subscriptionRepository.save(
+                                Subscription.create(organization, plan, billingKey)
+                        );
                     });
             String paymentId = createPaymentId();
             paymentRepository.save(Payment.create(subscription, user, paymentId, plan.getMonthlyPrice()));
@@ -131,6 +168,35 @@ public class SubscriptionService {
                     plan.getCurrency()
             );
         });
+    }
+
+    // 같은 조직의 활성 빌링키를 재사용하거나 새로 저장한다.
+    private BillingKey getOrCreateBillingKey(
+            Organization organization,
+            String billingKeyValue,
+            String methodLabel
+    ) {
+        return billingKeyRepository
+                .findByPortoneBillingKey(billingKeyValue)
+                .map(existing -> {
+                    if (!existing.getOrganization().getId()
+                            .equals(organization.getId())
+                            || existing.getStatus() != BillingKeyStatus.ACTIVE) {
+                        throw new ApiException(
+                                ErrorCode.INVALID_STATE,
+                                "사용할 수 없는 결제수단입니다"
+                        );
+                    }
+
+                    return existing;
+                })
+                .orElseGet(() -> billingKeyRepository.save(
+                        BillingKey.create(
+                                organization,
+                                billingKeyValue,
+                                methodLabel
+                        )
+                ));
     }
 
     private ExistingReadyPayment findReadyPaymentForRecovery(
@@ -266,7 +332,29 @@ public class SubscriptionService {
         );
     }
 
-    public SubscriptionRes subscribe(Long organizationId, Long userId, SubscriptionReq request) {
+    public SubscriptionRes subscribe(
+            Long organizationId,
+            Long userId,
+            SubscriptionReq request
+    ) {
+        try {
+            return subscribeInternal(organizationId, userId, request);
+        } catch (HttpClientErrorException error) {
+            if (isInvalidBillingKey(error)) {
+                throw new ApiException(
+                        ErrorCode.INVALID_STATE,
+                        "사용할 수 없는 결제수단입니다."
+                );
+            }
+
+            throw new ApiException(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE);
+        } catch (RestClientException error) {
+            // 연결 실패·시간 초과·포트원 서버 오류는 결제 실패로 확정하지 않는다.
+            throw new ApiException(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE);
+        }
+    }
+
+    private SubscriptionRes subscribeInternal(Long organizationId, Long userId, SubscriptionReq request) {
         SubscriptionRes recovered = recoverReadyPayment(organizationId, userId, request);
         if (recovered != null) {
             return recovered;
@@ -370,6 +458,75 @@ public class SubscriptionService {
         return new SubscriptionRes(subscription);
     }
 
+    // 연체 구독의 결제수단을 변경한다.
+    // 포트원 조회는 DB 잠금을 잡기 전에 수행한다.
+    public SubscriptionRes changeBillingKey(
+            Long subscriptionId,
+            Long organizationId,
+            Long userId,
+            String billingKeyValue
+    ) {
+        PortOnePaymentGateway.BillingKeyDetails details;
+
+        try {
+            details = portOnePaymentGateway.getBillingKeyDetails(billingKeyValue);
+        } catch (HttpClientErrorException error) {
+            if (isInvalidBillingKey(error)) {
+                throw new ApiException(
+                        ErrorCode.INVALID_STATE,
+                        "사용할 수 없는 결제수단입니다"
+                );
+            }
+            throw new ApiException(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE);
+        } catch (RestClientException error) {
+            throw new ApiException(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE);
+        }
+
+        return transactionTemplate.execute(status -> {
+            Subscription subscription = subscriptionRepository
+                    .findByIdForUpdate(subscriptionId)
+                    .filter(item -> item.getOrganization().getId()
+                            .equals(organizationId))
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+            if (subscription.getStatus() != SubscriptionStatus.PAST_DUE) {
+                throw new ApiException(
+                        ErrorCode.INVALID_STATE,
+                        "갱신 실패 상태에서만 결제수단을 변경할 수 있습니다"
+                );
+            }
+
+            // 이미 진행 중인 결제는 기존 빌링키로 처리될 수 있다.
+            if (paymentRepository.existsBySubscription_IdAndStatus(
+                    subscriptionId, PaymentStatus.READY
+            )) {
+                throw new ApiException(
+                        ErrorCode.DUPLICATE_REQUEST,
+                        "갱신 결제가 진행 중입니다"
+                );
+            }
+
+            BillingKey billingKey = getOrCreateBillingKey(
+                    subscription.getOrganization(),
+                    billingKeyValue,
+                    details.methodLabel()
+            );
+
+            subscription.changePastDueBillingKey(billingKey);
+
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    organizationId,
+                    userId,
+                    "SUBSCRIPTION_BILLING_KEY_CHANGED",
+                    "Subscription",
+                    subscriptionId,
+                    "연체 구독의 결제수단 변경"
+            ));
+
+            return new SubscriptionRes(subscription);
+        });
+    }
+
     private void markPaymentFailed(String paymentId, String reason) {
         transactionTemplate.execute(status -> {
             Payment payment = paymentRepository.findByPaymentIdForUpdate(paymentId)
@@ -388,6 +545,30 @@ public class SubscriptionService {
             return null;
         });
     }
+
+    private boolean isInvalidBillingKey(HttpClientErrorException error) {
+        int status = error.getStatusCode().value();
+        if (status != 400 && status != 404) {
+            return false;
+        }
+
+        try {
+            PortOneErrorResponse response =
+                    error.getResponseBodyAs(PortOneErrorResponse.class);
+
+            return response != null && (
+                    "BillingKeyAlreadyDeletedError".equals(response.type())
+                            || "BillingKeyNotFoundError".equals(response.type())
+            );
+        } catch (RuntimeException ignored) {
+            // 오류 본문을 해석할 수 없으면 결제수단 오류로 단정하지 않는다.
+            return false;
+        }
+    }
+
+    private record PortOneErrorResponse(String type) {
+    }
+
     private record ExistingReadyPayment(
             String paymentId,
             String billingKey,
@@ -398,6 +579,7 @@ public class SubscriptionService {
             String currency
     ) {
     }
+
     private record PreparedPayment(
             Long subscriptionId,
             String paymentId,

@@ -30,7 +30,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns(
                         // 입고
                         "/api/inbound-orders/**",
-                        "/api/putaway-tasks/**" ,
+                        "/api/putaway-tasks/**",
 
                         // 재고·창고
                         "/api/product-categories/**",
@@ -38,6 +38,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/suppliers/**",
                         "/api/warehouses/**",
                         "/api/storage-locations/**",
+                        "/api/inventory/**",
+                        "/api/stocktakes/**",
 
                         // 출고
                         "/api/outbound-orders/**",
@@ -50,5 +52,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         // 반품·품질
                         "/api/returns/**"
                 );
+
     }
 }

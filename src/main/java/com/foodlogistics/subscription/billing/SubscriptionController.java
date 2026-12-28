@@ -54,4 +54,20 @@ public class SubscriptionController {
         );
         return ApiResponse.ok(result);
     }
+
+    @PatchMapping("/{subscriptionId}/billing-key")
+    public ResponseEntity<ApiResponse<SubscriptionRes>> changeBillingKey(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long subscriptionId,
+            @Valid @RequestBody ChangeBillingKeyReq request
+    ) {
+        SubscriptionRes result = subscriptionService.changeBillingKey(
+                subscriptionId,
+                principal.organizationId(),
+                principal.userId(),
+                request.billingKey()
+        );
+
+        return ApiResponse.ok(result);
+    }
 }

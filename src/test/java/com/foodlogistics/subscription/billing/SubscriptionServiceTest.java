@@ -21,6 +21,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.web.client.ResourceAccessException;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -70,6 +72,78 @@ class SubscriptionServiceTest {
     private PaymentRefundService paymentRefundService;
 
     @Test
+    void portOneTimeoutReturnsServiceUnavailable() {
+        RecoveryFixture fixture = createRecoveryFixture("portone-timeout");
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willThrow(notFoundException());
+
+        doThrow(new ResourceAccessException("포트원 응답 시간 초과"))
+                .when(portOnePaymentGateway)
+                .requestBillingPayment(
+                        anyString(), anyString(), anyString(), anyString(),
+                        anyString(), any(BigDecimal.class), anyString()
+                );
+
+        assertThatThrownBy(() -> subscriptionService.subscribe(
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                new SubscriptionReq(fixture.plan().getId(), fixture.billingKey())
+        ))
+                .isInstanceOfSatisfying(ApiException.class, error ->
+                        assertThat(error.getErrorCode())
+                                .isEqualTo(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE)
+                );
+
+        // 응답이 유실됐을 수 있으므로 결제 대기 상태를 유지한다.
+        assertThat(paymentRepository.findById(fixture.payment().getId())
+                .orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.READY);
+    }
+
+    @Test
+    void invalidBillingKeyReturnsInvalidState() {
+        RecoveryFixture fixture = createRecoveryFixture("invalid-billing-key");
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willThrow(notFoundException());
+
+        byte[] body = """
+            {"type":"BillingKeyAlreadyDeletedError","message":"Deleted"}
+            """.getBytes(StandardCharsets.UTF_8);
+
+        HttpClientErrorException rejected = HttpClientErrorException.create(
+                HttpStatus.BAD_REQUEST,
+                "Bad Request",
+                HttpHeaders.EMPTY,
+                body,
+                StandardCharsets.UTF_8
+        );
+
+        JsonMapper mapper = JsonMapper.builder().build();
+        rejected.setBodyConvertFunction(type ->
+                mapper.readValue(body, type.toClass()));
+
+        doThrow(rejected).when(portOnePaymentGateway)
+                .requestBillingPayment(
+                        anyString(), anyString(), anyString(), anyString(),
+                        anyString(), any(BigDecimal.class), anyString()
+                );
+
+        assertThatThrownBy(() -> subscriptionService.subscribe(
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                new SubscriptionReq(fixture.plan().getId(), fixture.billingKey())
+        ))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.getErrorCode())
+                            .isEqualTo(ErrorCode.INVALID_STATE);
+                    assertThat(error.getMessage())
+                            .isEqualTo("사용할 수 없는 결제수단입니다.");
+                });
+    }
+
+    @Test
     void retryRequestRateLimitKeepsPaymentReady() {
         RecoveryFixture fixture = createRecoveryFixture("retry-rate-limit");
 
@@ -89,10 +163,10 @@ class SubscriptionServiceTest {
                 fixture.user().getId(),
                 new SubscriptionReq(fixture.plan().getId(), fixture.billingKey())
         ))
-                .isInstanceOf(HttpClientErrorException.class)
-                .satisfies(error ->
-                        assertThat(((HttpClientErrorException) error).getStatusCode())
-                                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS));
+                .isInstanceOfSatisfying(ApiException.class, error ->
+                        assertThat(error.getErrorCode())
+                                .isEqualTo(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE)
+                );
 
         assertThat(paymentRepository.findById(fixture.payment().getId()).orElseThrow().getStatus())
                 .isEqualTo(PaymentStatus.READY);
@@ -744,6 +818,312 @@ class SubscriptionServiceTest {
                 fixture.user().getId(),
                 "사용 후 환불 테스트"
         )).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void pendingRefundCompletesWhenPortOneConfirmsCancellation() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-recovery");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        fixture.payment().requestRefund(
+                "테스트 환불",
+                fixture.user().getId(),
+                paidAt
+        );
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        fixture.paymentId(),
+                        "CANCELLED",
+                        fixture.amount(),
+                        paidAt
+                ));
+
+        PaymentRes result = paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "테스트 환불"
+        );
+
+        assertThat(result.status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(fixture.subscription().getStatus())
+                .isEqualTo(SubscriptionStatus.CANCELLED);
+
+        // 포트원에서 이미 취소했으므로 재전송하지 않는다.
+        verify(portOnePaymentGateway, never())
+                .cancelPayment(anyString(), anyString());
+    }
+
+    @Test
+    void pendingRefundDoesNotSendDuplicateCancellation() {
+        RecoveryFixture fixture = createRecoveryFixture("refund-pending-repeat");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+
+        fixture.payment().requestRefund(
+                "테스트 환불",
+                fixture.user().getId(),
+                paidAt
+        );
+
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        fixture.paymentId(),
+                        "PAID",
+                        fixture.amount(),
+                        paidAt
+                ));
+
+        assertThatThrownBy(() -> paymentRefundService.refund(
+                fixture.payment().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                "테스트 환불"
+        )).isInstanceOfSatisfying(ApiException.class, exception ->
+                assertThat(exception.getErrorCode())
+                        .isEqualTo(ErrorCode.DUPLICATE_REQUEST));
+
+        // 취소 결과가 확정되지 않았으면 중복 요청을 보내지 않는다.
+        verify(portOnePaymentGateway, never())
+                .cancelPayment(anyString(), anyString());
+    }
+
+    @Test
+    void cancelledSubscriptionCanReuseSameBillingKey() {
+        RecoveryFixture fixture = createRecoveryFixture("reuse-billing-key");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), paidAt);
+        fixture.subscription().activate(paidAt);
+        fixture.subscription().cancelByRefund();
+
+        given(portOnePaymentGateway.getBillingKeyDetails(fixture.billingKey()))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+
+        given(portOnePaymentGateway.getPayment(anyString()))
+                .willAnswer(invocation -> new PortOnePaymentGateway.PaymentDetails(
+                        invocation.getArgument(0),
+                        "PAID",
+                        fixture.amount(),
+                        paidAt
+                ));
+
+        SubscriptionRes result = subscriptionService.subscribe(
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                new SubscriptionReq(
+                        fixture.plan().getId(),
+                        fixture.billingKey()
+                )
+        );
+
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(result.id()).isNotEqualTo(fixture.subscription().getId());
+
+        Subscription saved = subscriptionRepository.findById(result.id())
+                .orElseThrow();
+
+        assertThat(saved.getBillingKey().getId())
+                .isEqualTo(fixture.subscription().getBillingKey().getId());
+    }
+
+    @Test
+    void failedFirstPaymentCanRetryWithNewBillingKey() {
+        RecoveryFixture fixture = createRecoveryFixture("change-billing-key");
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+
+        // 기존 첫 결제는 실패한 상태로 만든다.
+        fixture.payment().markFailed("첫 결제 실패");
+
+        String newBillingKey = "new-billing-" + UUID.randomUUID();
+
+        given(portOnePaymentGateway.getBillingKeyDetails(newBillingKey))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+
+        given(portOnePaymentGateway.getPayment(anyString()))
+                .willAnswer(invocation -> new PortOnePaymentGateway.PaymentDetails(
+                        invocation.getArgument(0),
+                        "PAID",
+                        fixture.amount(),
+                        paidAt
+                ));
+
+        SubscriptionRes result = subscriptionService.subscribe(
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                new SubscriptionReq(fixture.plan().getId(), newBillingKey)
+        );
+
+        assertThat(result.id()).isEqualTo(fixture.subscription().getId());
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+
+        Subscription saved = subscriptionRepository.findById(result.id())
+                .orElseThrow();
+
+        assertThat(saved.getBillingKey().getPortoneBillingKey())
+                .isEqualTo(newBillingKey);
+
+        // 실제 결제 요청에도 새 빌링키가 사용되는지 확인한다.
+        verify(portOnePaymentGateway, times(1)).requestBillingPayment(
+                eq(newBillingKey),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                eq(fixture.amount()),
+                anyString()
+        );
+    }
+
+    @Test
+    void pastDueSubscriptionCanChangeBillingKey() {
+        RecoveryFixture fixture = createRecoveryFixture("past-due-change");
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        java.time.LocalDateTime nextRetry = now.plusDays(1);
+
+        fixture.payment().markPaid(fixture.amount(), now);
+        fixture.subscription().activate(now);
+        fixture.subscription().markPastDue(nextRetry);
+
+        String newBillingKey = "new-billing-" + UUID.randomUUID();
+
+        given(portOnePaymentGateway.getBillingKeyDetails(newBillingKey))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+
+        SubscriptionRes result = subscriptionService.changeBillingKey(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                newBillingKey
+        );
+
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+
+        Subscription saved = subscriptionRepository.findById(result.id())
+                .orElseThrow();
+
+        assertThat(saved.getBillingKey().getPortoneBillingKey())
+                .isEqualTo(newBillingKey);
+
+        // 결제수단을 바꿔도 기존 재시도 일정은 유지한다.
+        assertThat(saved.getNextBillingAt()).isEqualTo(nextRetry);
+        assertThat(saved.getRetryCount()).isZero();
+    }
+
+    @Test
+    void billingKeyChangeIsRejectedWhileRenewalPaymentIsReady() {
+        RecoveryFixture fixture = createRecoveryFixture("past-due-ready");
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), now);
+        fixture.subscription().activate(now);
+        fixture.subscription().markPastDue(now.plusDays(1));
+
+        // 갱신 결제가 이미 진행 중인 상황을 만든다.
+        paymentRepository.save(Payment.create(
+                fixture.subscription(),
+                fixture.user(),
+                "renewal-ready-" + UUID.randomUUID(),
+                fixture.amount()
+        ));
+
+        String newBillingKey = "new-billing-" + UUID.randomUUID();
+
+        given(portOnePaymentGateway.getBillingKeyDetails(newBillingKey))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+
+        assertThatThrownBy(() -> subscriptionService.changeBillingKey(
+                fixture.subscription().getId(),
+                fixture.organization().getId(),
+                fixture.user().getId(),
+                newBillingKey
+        )).isInstanceOfSatisfying(ApiException.class, exception ->
+                assertThat(exception.getErrorCode())
+                        .isEqualTo(ErrorCode.DUPLICATE_REQUEST));
+
+        assertThat(fixture.subscription().getBillingKey().getPortoneBillingKey())
+                .isEqualTo(fixture.billingKey());
+    }
+
+    @Test
+    void otherOrganizationCannotChangeBillingKey() {
+        RecoveryFixture fixture = createRecoveryFixture("foreign-change");
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+
+        fixture.payment().markPaid(fixture.amount(), now);
+        fixture.subscription().activate(now);
+        fixture.subscription().markPastDue(now.plusDays(1));
+
+        Organization otherOrganization = organizationRepository.save(
+                new Organization("other-org-" + UUID.randomUUID())
+        );
+
+        String newBillingKey = "new-billing-" + UUID.randomUUID();
+
+        given(portOnePaymentGateway.getBillingKeyDetails(newBillingKey))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+
+        // 다른 조직의 구독 결제수단은 변경할 수 없다.
+        assertThatThrownBy(() -> subscriptionService.changeBillingKey(
+                fixture.subscription().getId(),
+                otherOrganization.getId(),
+                fixture.user().getId(),
+                newBillingKey
+        )).isInstanceOfSatisfying(ApiException.class, exception ->
+                assertThat(exception.getErrorCode())
+                        .isEqualTo(ErrorCode.NOT_FOUND));
+
+        assertThat(fixture.subscription().getBillingKey().getPortoneBillingKey())
+                .isEqualTo(fixture.billingKey());
+    }
+
+    @Test
+    void billingKeyFromAnotherOrganizationCannotBeReused() {
+        RecoveryFixture fixture = createRecoveryFixture("foreign-billing-key");
+
+        Organization otherOrganization = organizationRepository.save(
+                new Organization("other-org-" + UUID.randomUUID())
+        );
+
+        User otherUser = userRepository.save(new User(
+                null,
+                "other-user-" + UUID.randomUUID(),
+                "test-password",
+                "다른 조직 사용자",
+                otherOrganization,
+                UserStatus.ACTIVE
+        ));
+
+        given(portOnePaymentGateway.getBillingKeyDetails(fixture.billingKey()))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+
+        assertThatThrownBy(() -> subscriptionService.subscribe(
+                otherOrganization.getId(),
+                otherUser.getId(),
+                new SubscriptionReq(
+                        fixture.plan().getId(),
+                        fixture.billingKey()
+                )
+        )).isInstanceOfSatisfying(ApiException.class, exception ->
+                assertThat(exception.getErrorCode())
+                        .isEqualTo(ErrorCode.INVALID_STATE));
+
+        // 다른 조직의 빌링키로 결제를 요청하지 않는다.
+        verify(portOnePaymentGateway, never()).requestBillingPayment(
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                any(BigDecimal.class),
+                anyString()
+        );
     }
 
     private RecoveryFixture createRecoveryFixture(String prefix) {
