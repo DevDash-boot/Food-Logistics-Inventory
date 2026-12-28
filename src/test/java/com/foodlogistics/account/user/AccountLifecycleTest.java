@@ -181,6 +181,74 @@ class AccountLifecycleTest {
         }
     }
 
+    @Test
+    void 관리자_재인증은_로그인과_실패를_공유하고_직원에게_영향을_주지_않는다() throws Exception {
+        send(post("/api/auth/login"), Map.of("loginId", admin.loginId(), "password", "wrong-password"))
+                .andExpect(status().isUnauthorized());
+        for (int i = 0; i < 3; i++) {
+            wrongAdminPassword("roles", List.of("ORG_ADMIN"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ADMIN_PASSWORD_MISMATCH"))
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("(" + (i + 2) + "/5)")));
+        }
+        wrongAdminPassword("status", "INACTIVE")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("ADMIN_PASSWORD_LOCKED"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("(5/5)")));
+        var locked = accounts.findById(admin.id()).orElseThrow().getLoginLockedUntil();
+        assertThat(locked).isBetween(Instant.now().plusSeconds(885), Instant.now().plusSeconds(901));
+        login(admin.loginId()).andExpect(status().isUnauthorized());
+        change(authorization, staff.id(), "roles", List.of("ORG_ADMIN")).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("(5/5)")));
+        change(authorization, staff.id(), "status", "INACTIVE").andExpect(status().isTooManyRequests());
+        assertThat(accounts.findById(admin.id()).orElseThrow().getLoginLockedUntil()).isEqualTo(locked);
+        assertThat(accounts.findById(staff.id()).orElseThrow().getFailedLoginCount()).isZero();
+        var employee = signInStaff();
+        change(employee.getHeader(AUTHORIZATION), staff.id(), "roles", List.of("ORG_ADMIN"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 재인증_성공은_연속_실패를_초기화하고_재활성화는_비밀번호가_필요없다() throws Exception {
+        wrongAdminPassword("status", "INACTIVE").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("(1/5)")));
+        assertThat(accounts.findById(admin.id()).orElseThrow().getFailedLoginCount()).isOne();
+        change(authorization, staff.id(), "roles", List.of("QUALITY_STAFF")).andExpect(status().isOk());
+        assertThat(accounts.findById(admin.id()).orElseThrow().getFailedLoginCount()).isZero();
+        change(authorization, staff.id(), "status", "INACTIVE").andExpect(status().isOk());
+        send(patch("/api/users/{id}/status", staff.id()).header(AUTHORIZATION, authorization),
+                Map.of("status", "ACTIVE")).andExpect(status().isOk());
+    }
+
+    @Test
+    void 직원의_비밀번호로는_관리자_확인을_통과할_수_없고_관리자_로그인_성공시_초기화된다() throws Exception {
+        String employeePassword = UUID.randomUUID().toString();
+        var other = users.createUser(admin.organizationId(), new UserReq.CreateUserDto(
+                "other-" + UUID.randomUUID(), employeePassword, "다른 직원", Set.of(RoleCode.QUALITY_STAFF)));
+        send(patch("/api/users/{id}/status", other.id()).header(AUTHORIZATION, authorization),
+                Map.of("status", "INACTIVE", "adminPassword", employeePassword))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ADMIN_PASSWORD_MISMATCH"));
+        assertThat(accounts.findById(other.id()).orElseThrow().getStatus()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(accounts.findById(admin.id()).orElseThrow().getFailedLoginCount()).isOne();
+        login(admin.loginId()).andExpect(status().isOk());
+        assertThat(accounts.findById(admin.id()).orElseThrow().getFailedLoginCount()).isZero();
+    }
+
+    @Test
+    void 비밀번호_누락과_공백은_변경을_차단하고_실패로_세지_않는다() throws Exception {
+        send(patch("/api/users/{id}/roles", staff.id()).header(AUTHORIZATION, authorization),
+                Map.of("roleCodes", List.of("ORG_ADMIN"))).andExpect(status().isBadRequest());
+        send(patch("/api/users/{id}/status", staff.id()).header(AUTHORIZATION, authorization),
+                Map.of("status", "INACTIVE", "adminPassword", "   ")).andExpect(status().isBadRequest());
+        assertThat(accounts.findById(admin.id()).orElseThrow().getFailedLoginCount()).isZero();
+        assertThat(accounts.findById(staff.id()).orElseThrow().getStatus()).isEqualTo(UserStatus.ACTIVE);
+    }
+
+    private ResultActions wrongAdminPassword(String path, Object value) throws Exception {
+        return send(patch("/api/users/{id}/{path}", staff.id(), path).header(AUTHORIZATION, authorization),
+                Map.of(path.equals("roles") ? "roleCodes" : "status", value, "adminPassword", "wrong-password"));
+    }
+
     private MockHttpServletResponse signInStaff() throws Exception {
         return login(staff.loginId()).andExpect(status().isOk()).andExpect(header().exists(REFRESH))
                 .andExpect(jsonPath("$.data.refreshToken").doesNotExist()).andReturn().getResponse();
@@ -192,7 +260,7 @@ class AccountLifecycleTest {
 
     private ResultActions change(String access, Long id, String path, Object value) throws Exception {
         return send(patch("/api/users/{id}/{path}", id, path).header(AUTHORIZATION, access),
-                Map.of(path.equals("roles") ? "roleCodes" : "status", value));
+                Map.of(path.equals("roles") ? "roleCodes" : "status", value, "adminPassword", PASSWORD));
     }
 
     private ResultActions tokenRequest(String action, String token) throws Exception {

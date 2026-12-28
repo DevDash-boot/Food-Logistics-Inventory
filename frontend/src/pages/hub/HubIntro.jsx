@@ -26,6 +26,7 @@ function HubIntro() {
           <Link to="/login" className="hub-login">
             로그인
           </Link>
+          <Link to="/signup" className="account-signup-link">조직 가입</Link>
         </div>
       </div>
       <ul className="intro-features">

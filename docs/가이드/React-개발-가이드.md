@@ -60,7 +60,7 @@ frontend/
 
 | 파트 | 화면 (`pages/`) | API 호출 (`api/`) | 라우트 (`App.jsx`) |
 |---|---|---|---|
-| A 입고·사용자 | `pages/inbound/`, `pages/account/` | `api/inbound.js`, `api/users.js` | 입고·사용자 관리 주소 추가 |
+| A 입고·사용자 | `pages/inbound/`, `pages/account/` | `api/inbound.js`, `api/putaway.js`, `api/users.js`, `api/auth.js` | 입고관리, 사용자 관리, 내 정보, 가입·로그인 |
 | B 재고·창고 | `pages/inventory/` | `api/inventory.js` | 재고·창고 주소 추가 |
 | C 출고·게시판 | `pages/outbound/`, `pages/board/` | `api/outbound.js`, `api/board.js` | 출고·게시판 주소 추가 |
 | D 반품·품질·구독 | `pages/returnquality/`, `pages/subscription/` | `api/returns.js`, `api/subscription.js` | 반품·구독 주소 추가 |
@@ -68,6 +68,22 @@ frontend/
 - 여러 파트가 쓸 부품(버튼, 표, 페이지 이동 등)은 `components/`에 두되, 만들기 전에 팀에 알린다. 한 파트에서만 쓰는 부품은 자기 `pages/<영역>/` 안에 둔다.
 - API 호출 함수는 `api/client.js`의 `get`·`post`를 써서 파트별 파일에 모은다. 예: `api/board.js`에 `fetchNotices()`.
 - `App.jsx`는 모두가 고치는 파일이라 PR마다 충돌하기 쉽다. 라우트는 자기 영역끼리 모아서 한 덩어리로 추가한다.
+
+### 입고·계정 화면 확인 (#140 파트 A)
+
+| 화면 | React 주소 | 동작과 권한 |
+|---|---|---|
+| 가입·로그인 | `/signup`, `/login` | 새 조직과 첫 관리자 계정을 함께 생성한다. 가입 후 아이디만 로그인 화면에 전달한다. |
+| 내 정보 | `/me` | 로그인한 사용자가 상단이나 사이드바의 이름을 눌러 조직과 역할을 확인한다. |
+| 사용자 관리 | `/users`, `/users/new` | 조직 관리자만 직원을 검색·생성하고 역할과 활성 상태를 변경한다. 마지막 활성 관리자 보호는 서버가 검사한다. |
+| 입고 요청 | `/inbound`, `/inbound/new`, `/inbound/:id` | 입고 번호로 상세를 연다. 입고 담당자와 관리자가 요청 등록·수정·취소 및 합격분 확정을 진행한다. |
+| 입고 검수 | `/inbound/inspection`, `/inbound/inspection/:id` | 실제 도착을 확인한 입고 담당자 또는 관리자가 검수 대기 목록에서 검수 시작을 누른다. 검수 중 목록에서 검수 입력을 눌러 LOT별 판정을 저장한다. |
+| 격리·반송 | `/inbound/quality-holds`, `/inbound/return-to-supplier` | 불합격 수량은 자동 격리된다. 입고 담당자와 관리자가 거래처 반송을 확정한다. 전량 반송한 건은 이력에서 확인한다. |
+| 적치 | `/inbound/putaway`, `/inbound/putaway/:taskId` | 입고·재고 담당자와 관리자가 위치별 적치와 보류·재개를 처리한다. 입고 상세에서 이동하면 해당 입고 번호로 검색한다. |
+
+입고·격리·적치 목록과 상세는 로그인한 조직 안에서 조회한다. 반송과 적치 요청에는 화면에서 확인한 처리 전 잔량을 보낸다. 다른 사용자가 먼저 처리했거나 결과를 받지 못했다면 최신 잔량과 이력을 확인한 뒤 다시 진행한다.
+
+[A파트 수동 테스트](../테스트/수동/A-입고-사용자.md)에서 업무 순서와 검증 기준을 확인한다.
 
 ### 로그인 버튼을 누르면 일어나는 일
 
