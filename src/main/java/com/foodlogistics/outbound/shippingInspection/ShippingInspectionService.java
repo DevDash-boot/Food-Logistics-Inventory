@@ -42,7 +42,8 @@ public class ShippingInspectionService {
                 .findTopByOutboundOrderIdOrderByIdDesc(outboundOrderId)
                 .map(latest -> latest.getResult() == ShippingInspectionResult.PASSED)
                 .orElse(false);
-        if (alreadyPassed) {
+        // 확정 전 불합격 정정 허용
+        if (alreadyPassed && req.result() == ShippingInspectionResult.PASSED) {
             throw new ApiException(ErrorCode.INVALID_STATE, "이미 검수에 합격한 출고 요청입니다.");
         }
         boolean hold = Boolean.TRUE.equals(req.hold());

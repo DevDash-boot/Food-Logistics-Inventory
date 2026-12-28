@@ -1011,7 +1011,7 @@ LOT 상세의 `data` 예시
 - 피킹 완료 요청: `{"lines":[{"pickingLineId":1,"quantity":8,"shortReason":"파손 2개"}]}`. `quantity`는 0 이상, 할당 수량 이하다. 할당 수량보다 적은데 `shortReason`이 없거나 범위를 벗어나면 `400 VALIDATION_FAILED`, 대기 중이 아닌 작업의 시작이나 진행 중이 아닌 작업의 완료는 `409 INVALID_STATE`다.
 
 - 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다. 예외로, 검수 중(`INSPECTING`)인 요청에 출고 기준에 미달하거나 리콜 중인 LOT가 있으면 해제할 수 있다. 검수 불합격으로 다시 피킹하기 전(작업이 `PENDING`·`ON_HOLD`)에도 리콜 중인 LOT가 있으면 해제할 수 있다.
-- 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
+- 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청을 다시 합격으로 보내면 `409 INVALID_STATE`다. 합격을 잘못 기록했다면 출고 확정 전까지 `FAILED`를 보내 불합격으로 정정할 수 있고, 처리는 일반 불합격과 같다(`hold`도 쓸 수 있다). 정정 이력은 새 검수 기록과 감사 로그 `OUTBOUND_INSPECTED`로 남는다.
 - `hold: true`인 불합격은 작업이 `ON_HOLD`가 된다. 라인 입력값과 담당자는 비우고, 할당은 `ALLOCATED`, 출고 요청은 `PICKING`이다. 보류를 풀기 전에는 시작이 409이고, 할당 해제도 리콜 중인 LOT가 없으면 409다.
 - 피킹 시작·완료·담당자 변경·보류 해제와 출고 검수는 감사 로그(`PICKING_STARTED`, `PICKING_COMPLETED`, `PICKING_REASSIGNED`, `PICKING_RESUMED`, `OUTBOUND_INSPECTED`)를 남긴다. 대상은 모두 출고 요청이다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.

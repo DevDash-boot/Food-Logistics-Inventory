@@ -156,6 +156,16 @@ function OutboundDetailPage() {
     </button>
   )
 
+  const failReasonInput = (
+    <input
+      className="ob-input"
+      placeholder="불합격 사유"
+      aria-label="불합격 사유"
+      value={reason}
+      onChange={(e) => setReason(e.target.value)}
+    />
+  )
+
   return (
     <div className="ol">
       <div className="ob-head">
@@ -402,19 +412,28 @@ function OutboundDetailPage() {
           <section className="ob-section">
             <h2>출고 검수</h2>
             {order.inspectionResult === 'PASSED' ? (
-              <p role="status">검수에 합격했습니다.{pickedTotal > 0 && ' 아래에서 출고를 확정해 주세요.'}</p>
+              <>
+                <p role="status">검수에 합격했습니다.{pickedTotal > 0 && ' 아래에서 출고를 확정해 주세요.'}</p>
+                <p className="ob-muted">합격을 잘못 눌렀다면 확정하기 전에 불합격으로 정정할 수 있습니다. 정정하면 처음부터 다시 피킹합니다.</p>
+                <div className="ob-actions">
+                  {failReasonInput}
+                  {button(
+                    '불합격으로 정정',
+                    () =>
+                      run(
+                        () => api.inspectOrder(id, 'FAILED', reason),
+                        '합격을 불합격으로 바꿀까요? 입력한 피킹 수량이 지워지고 다시 피킹해야 합니다.',
+                      ),
+                    'ob-btn-danger',
+                  )}
+                </div>
+              </>
             ) : (
               <div className="ob-actions">
-                <input
-                  className="ob-input"
-                  placeholder="불합격 사유"
-                  aria-label="불합격 사유"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
+                {failReasonInput}
                 {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
                 {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true)), 'ob-btn-danger')}
-                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
+                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null), '검수 합격으로 기록할까요?'))}
               </div>
             )}
           </section>
