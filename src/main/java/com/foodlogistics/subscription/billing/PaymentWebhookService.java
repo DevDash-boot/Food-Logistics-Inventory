@@ -3,11 +3,14 @@ package com.foodlogistics.subscription.billing;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
 import com.foodlogistics.subscription.portone.PortOneWebhookPayload;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClientException;
 
 import java.time.LocalDateTime;
 @Slf4j
@@ -45,8 +48,16 @@ public class PaymentWebhookService {
             });
             return;
         }
-        PortOnePaymentGateway.PaymentDetails verifiedPayment =
-                portOnePaymentGateway.getPayment(paymentId);
+        PortOnePaymentGateway.PaymentDetails verifiedPayment;
+        try {
+            verifiedPayment = portOnePaymentGateway.getPayment(paymentId);
+        } catch (RestClientException e) {
+            // 조회 실패 시 이벤트를 저장하지 않아 웹훅 재시도를 허용한다.
+            log.warn("포트원 웹훅 결제 조회 실패. eventId={}, errorType={}",
+                    eventId, e.getClass().getSimpleName());
+
+            throw new ApiException(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE);
+        }
         transactionTemplate.executeWithoutResult(status -> {
             if (webhookEventRepository.existsByEventId(eventId)) {
                 return;

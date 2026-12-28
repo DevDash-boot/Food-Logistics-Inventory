@@ -115,6 +115,7 @@
 | 415 | `MEDIA_TYPE_NOT_SUPPORTED` | 지원하지 않는 요청 본문 형식(`Content-Type`). JSON 본문 API는 `application/json`만 받는다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 예상하지 못한 서버 오류 |
 | 503 | `AI_UNAVAILABLE` | AI 도우미(모델 서버)를 사용할 수 없음 |
+| 503 | `PAYMENT_SERVICE_UNAVAILABLE` | 포트원 결제 서비스에 연결할 수 없거나 일시적으로 응답하지 않음 |
 
 - 도메인 전용 코드(예: `EXPIRED_LOT`)는 담당 파트가 필요할 때 이 표에 행을 추가하고, HTTP 상태는 위 상태 규칙(`400/403/404/409`)을 따른다.
 - 하나의 `code`는 하나의 HTTP 상태에만 대응한다.
