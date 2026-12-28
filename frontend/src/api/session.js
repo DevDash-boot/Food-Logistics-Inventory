@@ -1,7 +1,8 @@
-// 로그인 정보(access 토큰, 사용자)를 브라우저 sessionStorage에 보관한다.
+// 로그인 정보(access·refresh 토큰, 사용자)를 브라우저 sessionStorage에 보관한다.
 // 새로 고침해도 유지되고 탭을 닫으면 사라진다. 저장·삭제는 이 파일을 통해서만 한다.
 
 const TOKEN_KEY = 'wms.accessToken'
+const REFRESH_KEY = 'wms.refreshToken'
 const USER_KEY = 'wms.user'
 
 export function getToken() {
@@ -10,6 +11,14 @@ export function getToken() {
 
 export function setToken(token) {
   sessionStorage.setItem(TOKEN_KEY, token)
+}
+
+export function getRefreshToken() {
+  return sessionStorage.getItem(REFRESH_KEY)
+}
+
+export function setRefreshToken(token) {
+  sessionStorage.setItem(REFRESH_KEY, token)
 }
 
 export function getStoredUser() {
@@ -29,5 +38,6 @@ export function setStoredUser(user) {
 
 export function clearSession() {
   sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(REFRESH_KEY)
   sessionStorage.removeItem(USER_KEY)
 }
