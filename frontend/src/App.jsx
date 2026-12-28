@@ -17,6 +17,9 @@ import QuarantinePage from './pages/inbound/QuarantinePage.jsx'
 import PutawayPage from './pages/inbound/PutawayPage.jsx'
 import PutawayDetailPage from './pages/inbound/PutawayDetailPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
+import AccountCreatePage from './pages/account/AccountCreatePage.jsx'
+import MyAccountPage from './pages/account/MyAccountPage.jsx'
+import UserManagementPage from './pages/account/UserManagementPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
 import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
@@ -31,6 +34,7 @@ function App() {
       <Route element={<Layout />}>
         {/* 로그인 없이 볼 수 있는 화면 */}
         <Route path="login" element={<LoginPage />} />
+        <Route path="signup" element={<AccountCreatePage signup />} />
 
         {/* 메인 3D 화면. 로그인 전에는 시연 화면이고 로그인 후에도 메인이다 */}
         <Route index element={<HubPage />} />
@@ -38,6 +42,11 @@ function App() {
         {/* 로그인해야 볼 수 있는 화면. 업무 화면은 여기 안에 추가한다 */}
         <Route element={<RequireAuth />}>
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="me" element={<MyAccountPage />} />
+          <Route element={<RequireRole roles={ADMIN} />}>
+            <Route path="users" element={<UserManagementPage />} />
+            <Route path="users/new" element={<AccountCreatePage />} />
+          </Route>
           <Route path="forbidden" element={<ForbiddenPage />} />
           {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}
 

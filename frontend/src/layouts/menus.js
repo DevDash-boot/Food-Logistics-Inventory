@@ -42,7 +42,16 @@ export const MENUS = [
     ],
   },
   { label: '구독·결제', icon: 'billing' },
-  { label: '사용자 관리', icon: 'users', roles: ADMIN },
+  {
+    label: '사용자 관리',
+    icon: 'users',
+    roles: ADMIN,
+    to: '/users',
+    items: [
+      { to: '/users', label: '사용자 목록', end: true },
+      { to: '/users/new', label: '직원 계정 생성' },
+    ],
+  },
 ]
 
 // 이 사용자에게 보여 줄 메뉴
