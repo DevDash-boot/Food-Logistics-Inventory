@@ -1,0 +1,56 @@
+.quarantine small {
+  display: block;
+  color: var(--color-muted);
+  margin-top: var(--space-1);
+}
+
+.inbound.quarantine table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.quarantine dialog {
+  width: min(30rem, 94vw);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  padding: var(--space-4);
+}
+
+.quarantine dialog::backdrop {
+  background: rgb(15 30 43 / 45%);
+}
+
+.quarantine dialog form {
+  display: grid;
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.quarantine textarea {
+  width: 100%;
+  resize: vertical;
+  padding: var(--space-2);
+  font: inherit;
+  color: inherit;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.quarantine dialog .receiving-actions:last-child {
+  margin-top: var(--space-3);
+  justify-content: flex-end;
+}
+
+@media (min-width: 1051px) {
+  .quarantine table {
+    table-layout: fixed;
+  }
+
+  .quarantine th:last-child:nth-child(6) {
+    width: 6.5rem;
+  }
+}

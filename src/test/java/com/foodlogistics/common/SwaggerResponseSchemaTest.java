@@ -179,6 +179,9 @@ class SwaggerResponseSchemaTest {
     OutboundOrderRepository outboundOrderRepository;
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     @Autowired
     PickingRepository pickingRepository;
     @Autowired
@@ -221,7 +224,7 @@ class SwaggerResponseSchemaTest {
         orderId = outboundOrderRepository.save(order).getId();
         userId = userRepository.save(User.builder()
                 .loginId("schema-" + organization.getId())
-                .encodedPassword("test-hash")
+                .encodedPassword(passwordEncoder.encode("test1234"))
                 .name("스키마 대조 테스트")
                 .organization(organization)
                 .build()).getId();
@@ -529,6 +532,7 @@ class SwaggerResponseSchemaTest {
         get("/api/inbound-orders");
         long inboundLineId = get("/api/inbound-orders/{id}", inboundId)
                 .path("data").path("lineDetailRes").get(0).path("inboundLineId").asLong();
+        post("/api/inbound-orders/{id}/inspection/start", 200, null, inboundId);
         post("/api/inbound-orders/{id}/inspection", 200, "{\"inspectionLines\":[{\"inboundLineId\":" + inboundLineId
                 + ",\"lots\":[{\"receivedQuantity\":10,\"manufactureDate\":\"" + LocalDate.now().minusDays(1) + "T00:00:00"
                 + "\",\"expirationDate\":\"" + LocalDate.now().plusDays(30) + "T00:00:00"
@@ -688,8 +692,8 @@ class SwaggerResponseSchemaTest {
         long staffId = dataId(post("/api/users", 201, "{\"loginId\":\"schema-staff\",\"password\":\"test1234\","
                 + "\"name\":\"직원\",\"roleCodes\":[\"INBOUND_STAFF\"]}"));
         get("/api/users");
-        patch("/api/users/{id}/roles", "{\"roleCodes\":[\"QUALITY_STAFF\"]}", staffId);
-        patch("/api/users/{id}/status", "{\"status\":\"INACTIVE\"}", staffId);
+        patch("/api/users/{id}/roles", "{\"roleCodes\":[\"QUALITY_STAFF\"],\"adminPassword\":\"test1234\"}", staffId);
+        patch("/api/users/{id}/status", "{\"status\":\"INACTIVE\",\"adminPassword\":\"test1234\"}", staffId);
     }
 
     // 인증 API는 응답 본문을 대조하고 다음 요청에 사용할 토큰은 헤더에서 읽는다.

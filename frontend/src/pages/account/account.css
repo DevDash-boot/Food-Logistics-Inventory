@@ -1,0 +1,301 @@
+.account-verification {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.account-verification input {
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+.account-verification small {
+  color: var(--color-muted);
+}
+
+.account-link {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.header-user .account-link {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.intro .account-signup-link {
+  display: inline-block;
+  color: inherit;
+  padding: 12px 20px;
+  font-weight: 600;
+}
+
+.account-links,
+.account-toolbar,
+.account-pages,
+.account-search,
+.account-actions,
+.account-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.account-links,
+.account-toolbar {
+  justify-content: space-between;
+}
+
+.account,
+.account .account-panel,
+.account-create .auth-card {
+  overflow-wrap: anywhere;
+}
+
+.account h1,
+.account h2 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.account h2 {
+  font-size: 1.15rem;
+}
+
+.account-create .auth-card {
+  margin-top: var(--space-3);
+  max-width: 38rem;
+}
+
+.auth-card small,
+.account table small,
+.account-profile dt,
+.account > p:not(.form-error) {
+  color: var(--color-muted);
+}
+
+.auth-card input {
+  min-width: 0;
+}
+
+.account-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.account-roles label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  font-size: .9rem;
+  cursor: pointer;
+}
+
+.account-roles input[type='checkbox'] {
+  margin: 0;
+  min-height: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--color-primary-text);
+}
+
+.account-panel,
+.account table {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
+}
+
+.account-panel {
+  padding: var(--space-4);
+}
+
+.account-profile {
+  max-width: 42rem;
+  margin-top: var(--space-3);
+}
+
+.account-profile dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  padding-block: var(--space-3);
+}
+
+.account-profile dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.account-search {
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.account-search label {
+  display: grid;
+  flex: 1 1 10rem;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: .875rem;
+}
+
+.account-search label:first-child {
+  flex-grow: 2;
+}
+
+.account :is(button, select, input[type='search'], .account-primary):not(.auth-card *) {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: inherit;
+  min-width: 0;
+  min-height: 42px;
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+}
+
+.account button,
+.account .account-primary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.account .account-primary:not(.auth-card *) {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-color: var(--color-primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.account button:enabled:hover,
+.account .account-primary:hover {
+  border-color: var(--color-primary-text);
+}
+
+.account button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.account-search + .account-toolbar,
+.account-pages {
+  margin-top: var(--space-4);
+}
+
+.account-toolbar {
+  margin-bottom: var(--space-2);
+}
+
+.account-pages {
+  justify-content: center;
+}
+
+.account table {
+  border-spacing: 0;
+  text-align: left;
+  width: 100%;
+  overflow: hidden;
+}
+
+.account th,
+.account td {
+  padding: var(--space-3);
+}
+
+.account th,
+.account-tags span:not(.badge),
+.account-notice {
+  background: var(--color-surface);
+}
+
+.account td {
+  border-top: 1px solid var(--color-border);
+}
+
+.account th:nth-child(3),
+.account td:nth-child(3) {
+  white-space: nowrap;
+}
+
+.account table small {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.account-tags span:not(.badge),
+.account-notice {
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2);
+  font-size: .875rem;
+}
+
+.account dialog {
+  width: min(94vw, 30rem);
+}
+
+.account dialog::backdrop {
+  background: rgb(15 30 43 / 45%);
+}
+
+.account dialog .account-actions {
+  margin-top: var(--space-4);
+  justify-content: end;
+}
+
+@media (max-width: 1050px) {
+  .account table,
+  .account tbody {
+    display: block;
+  }
+
+  .account thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .account tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+
+  .account tr + tr {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .account td {
+    padding: 0;
+    border: 0;
+  }
+
+  .account td:nth-child(3) {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .account td:nth-child(even) {
+    grid-column: 1 / -1;
+  }
+}

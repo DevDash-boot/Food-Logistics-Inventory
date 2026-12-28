@@ -393,8 +393,9 @@ docs:
 
 - path: docs/가이드/React-개발-가이드.md
   title: React 개발 가이드·frontend 사용 방법과 주의사항
-  summary: frontend 폴더의 구성과 실행 명령, 화면 추가·수정 방법, API 연결 전에 알아야 할 CORS·환경 변수·응답 형식·토큰 처리, 자주 막히는 상황, PR 전 확인 항목, GitHub Pages 배포와 남은 일, three.js 설치, 로그인 전 소개 화면과 로그인 후 메인 3D 화면의 실시간 값 연결을 정리한다
+  summary: frontend 폴더 구성과 실행 방법, 입고·격리·적치·계정 화면의 주소와 권한, API 연결과 토큰 처리, 문제 해결, PR 전 확인 항목, GitHub Pages 배포, three.js 설치와 메인 3D 화면의 실시간 값 연결을 정리한다
   keywords:
+  - 입고·계정 화면
   - React
   - three.js
   - 3D 창고

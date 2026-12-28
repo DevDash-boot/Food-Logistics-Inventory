@@ -33,6 +33,13 @@ public class InboundController {
         return ApiResponse.created(res);
     }
 
+    @PostMapping("/{id}/inspection/start")
+    public ResponseEntity<ApiResponse<Void>> startInspection(
+            @PathVariable("id") Long id, @AuthenticationPrincipal JwtPrincipal principal) {
+        inboundOrderService.startInspection(principal, id);
+        return ApiResponse.ok();
+    }
+
     /// 검수
     @PostMapping("/{id}/inspection")
     public ResponseEntity<ApiResponse<InboundOrderRes.ReceivingInspectionRes>> inspection(

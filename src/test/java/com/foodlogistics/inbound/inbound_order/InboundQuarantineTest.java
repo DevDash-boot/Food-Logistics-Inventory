@@ -102,6 +102,7 @@ class InboundQuarantineTest {
                 today.plusDays(10).atStartOfDay(), pass > 0 && pass < 100 ? "파손" : null,
                 BigDecimal.valueOf(temperature), pass, 100 - pass);
         var line = new InboundOrderReq.InspectionReq(order.lines().getFirst().inboundLineId(), List.of(lot));
+        inbound.startInspection(inspector, order.inboundOrderId());
         inbound.inspection(inspector, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
         return order.inboundOrderId();
     }
