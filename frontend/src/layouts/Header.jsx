@@ -1,4 +1,5 @@
 import { Link, NavLink, useLocation } from 'react-router'
+import { honorific } from '../auth/roleLabels.js'
 import { useAuth } from '../auth/useAuth.js'
 import brandMark from '../assets/brand-mark.svg'
 import Icon from './Icon.jsx'
@@ -44,7 +45,7 @@ function Header({ isHub, menuOpen, onOpenMenu, toggleRef }) {
             )}
           </nav>
           <div className="header-user">
-            <span>{user.name}님</span>
+            <span>{honorific(user)}</span>
             <button type="button" className="logout-btn" onClick={logout}>
               로그아웃
             </button>
