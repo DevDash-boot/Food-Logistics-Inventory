@@ -13,6 +13,7 @@ import BoardPage from './pages/board/BoardPage.jsx'
 import DashboardPage from './pages/dashboard/DashboardPage.jsx'
 import HubPage from './pages/hub/HubPage.jsx'
 import InboundPage from './pages/inbound/InboundPage.jsx'
+import QuarantinePage from './pages/inbound/QuarantinePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
@@ -40,6 +41,8 @@ function App() {
 
           {/* 입고관리(A) */}
           <Route path="inbound" element={<InboundPage />} />
+          <Route path="inbound/quality-holds" element={<QuarantinePage key="holds" />} />
+          <Route path="inbound/return-to-supplier" element={<QuarantinePage key="returns" history />} />
           <Route path="inbound/:id" element={<InboundDetailPage />} />
           <Route element={<RequireRole roles={INBOUND_WORKERS} />}>
             <Route path="inbound/new" element={<OrderForm />} />

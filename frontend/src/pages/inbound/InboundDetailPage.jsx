@@ -94,7 +94,9 @@ function Detail({ id }) {
             <span>합격분만 적치 대기로 전환합니다.</span>
             <button className="inbound-primary" disabled={busy} onClick={() => action(true)}>입고 확정</button>
           </div>}
-          {failed > 0 && <p>불합격 수량은 격리 대상으로 처리되며 입고 확정에서 제외됩니다.</p>}
+          {failed > 0 && <p>불합격 수량은 입고 확정에서 제외됩니다.{' '}
+            <Link to="/inbound/quality-holds">격리 재고 확인</Link> · <Link to="/inbound/return-to-supplier">반송 이력</Link>
+          </p>}
         </>}
     </div>
   )

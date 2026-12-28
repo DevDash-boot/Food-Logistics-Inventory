@@ -8,6 +8,9 @@ export const cancelOrder = (id) => post(`/api/inbound-orders/${id}/cancel`)
 export const inspectOrder = (id, body) => post(`/api/inbound-orders/${id}/inspection`, body)
 export const confirmOrder = (id) => post(`/api/inbound-orders/${id}/confirm`)
 export const fetchProduct = (id) => get(`/api/products/${id}`)
+export const fetchHolds = (query) => get('/api/inbound-orders/quality-holds', query)
+export const fetchSupplierReturns = (query) => get('/api/inbound-orders/return-to-supplier', query)
+export const returnToSupplier = (orderId, body) => post(`/api/inbound-orders/${orderId}/return-to-supplier`, body)
 
 async function activeOptions(path) {
   const options = []

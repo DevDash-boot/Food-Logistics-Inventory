@@ -95,7 +95,7 @@ function DashboardPage() {
     ...(canSeeStalled
       ? [{ label: '1시간 넘게 방치된 피킹', count: stalled?.length, to: '/outbound/picking/manage', tone: alert(stalled?.length) }]
       : []),
-    { label: '입고 격리 처리 대기', count: holds, tone: alert(holds) },
+    { label: '입고 격리 처리 대기', count: holds, to: '/inbound/quality-holds', tone: alert(holds) },
     { label: '만료 재고', count: stock?.expiredRows, tone: alert(stock?.expiredRows) },
     { label: '폐기 승인 대기', count: disposals, tone: disposals ? 'warn' : undefined },
     { label: '처리 중인 인수인계', count: open?.totalElements, to: '/board/handovers' },
