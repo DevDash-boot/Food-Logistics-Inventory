@@ -54,7 +54,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(130);
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(162);
         assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(204);
         assertThat(count("select count(*) from return_order_tb")).isEqualTo(100);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
@@ -129,10 +129,24 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(119);
-        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(7);
-        assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(3);
-        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(7);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(128);
+        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(16);
+    }
+
+    @Test
+    void 진행_중인_입고가_단계마다_두_자리다() {
+        assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(18);
+        assertThat(count("select count(*) from inbound_order_tb where status in ('PASSED', 'PARTIAL_PASSED')")).isEqualTo(12);
+        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(16);
+    }
+
+    @Test
+    void 긴급_대기는_한_자리이고_단계마다_있다() {
+        assertThat(count("select count(*) from outbound_order_tb where priority = 'HIGH' "
+                + "and status not in ('SHIPPED', 'CANCELLED')")).isEqualTo(7);
+        assertThat(jdbc.queryForList("select distinct status from outbound_order_tb where priority = 'HIGH' "
+                + "and status not in ('SHIPPED', 'CANCELLED')", String.class))
+                .containsExactlyInAnyOrder("REQUESTED", "WAITING_STOCK", "ALLOCATED", "PICKING");
     }
 
     @Test

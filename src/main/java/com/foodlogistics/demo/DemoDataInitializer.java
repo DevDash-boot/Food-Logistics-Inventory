@@ -99,6 +99,9 @@ public class DemoDataInitializer {
 
     // 기본 시나리오를 포함한 목표 건수
     private static final int INBOUND_COUNT = 100;
+    private static final int REQUESTED_INBOUND_COUNT = 18;
+    private static final int INSPECTED_INBOUND_COUNT = 8;
+    private static final int PUTAWAY_INBOUND_COUNT = 14;
     private static final int OUTBOUND_COUNT = 192;
     private static final int SHIPPED_COUNT = 105;
     // 출고 완료 이후의 단계별 끝 순번
@@ -224,13 +227,14 @@ public class DemoDataInitializer {
         order(orgId, userId, mart, OutboundPriority.NORMAL, line(dumpling, 1_000));
 
         List<DemoProduct> products = bulkProducts(orgId, categoryIds, warehouseId, milk, rice, dumpling);
-        bulkStocks(principal, suppliers(orgId, supplierId), products);
+        List<Long> suppliers = suppliers(orgId, supplierId);
+        bulkStocks(principal, suppliers, products);
         List<Long> customers = bulkCustomers(orgId, userId, mart, school);
         List<Long> waveOrderIds = new ArrayList<>();
         List<Shipped> shipped = bulkOrders(orgId, userId, staffId, products, customers, waveOrderIds);
         bulkReturns(orgId, userId, shipped);
         todayOrders(orgId, userId, products, customers);
-        openInbounds(principal, supplierId, products);
+        openInbounds(principal, suppliers, products);
         notices(orgId, userId);
         handovers(orgId, userId, staffId, shipped);
         cancelledOrders(orgId, userId, products, customers);
@@ -329,21 +333,27 @@ public class DemoDataInitializer {
         for (int i = 0; i < TODAY_ORDER_COUNT; i++) {
             Long orderId = outboundOrderService.create(orgId, userId, new OutboundOrderReq.CreateDto(
                     tonight, customers.get(i), List.of(line(products.get(i).id(), i < 4 ? 30 : 10)),
-                    OutboundPriority.HIGH)).id();
+                    i % 3 == 0 ? OutboundPriority.HIGH : OutboundPriority.NORMAL)).id();
             if (i < 4) {
                 allocate(orgId, userId, orderId);
             }
         }
     }
 
-    // 진행 중 입고, 검수 전 3건과 적치 대기 5건
-    private void openInbounds(JwtPrincipal principal, Long supplierId, List<DemoProduct> products) {
-        for (int i = 0; i < 3; i++) {
-            inbound(principal, supplierId, products.get(i).id(), 40, LocalDate.now(clock));
-        }
-        for (int i = 3; i < 8; i++) {
-            receive(principal, supplierId, products.get(i).id(), 40, LocalDate.now(clock).plusDays(60),
-                    temperature(products.get(i).type()), LocalDateTime.now(clock));
+    // 진행 중 입고, 검수 전과 검수 완료와 적치 대기
+    private void openInbounds(JwtPrincipal principal, List<Long> supplierIds, List<DemoProduct> products) {
+        for (int i = 0; i < REQUESTED_INBOUND_COUNT + INSPECTED_INBOUND_COUNT + PUTAWAY_INBOUND_COUNT; i++) {
+            DemoProduct product = products.get(i % products.size());
+            Long supplierId = supplierIds.get(i % supplierIds.size());
+            if (i < REQUESTED_INBOUND_COUNT) {
+                inbound(principal, supplierId, product.id(), 40, LocalDate.now(clock).plusDays(i / 6));
+                continue;
+            }
+            InboundOrderRes.InboundRes inspected = inspect(principal, supplierId, product.id(), 40,
+                    LocalDate.now(clock).plusDays(60), temperature(product.type()), LocalDateTime.now(clock));
+            if (i >= REQUESTED_INBOUND_COUNT + INSPECTED_INBOUND_COUNT) {
+                inboundOrderService.confirm(principal, inspected.inboundOrderId());
+            }
         }
     }
 
@@ -475,7 +485,10 @@ public class DemoDataInitializer {
             int quantity = i >= REQUESTED_END ? 1_000 + i % 4 * 100
                     : i >= ALLOCATED_END ? 5 + i % 6 * 2 : 30 + i % 6 * 12;
             Long customerId = customers.get(i % customers.size());
-            OutboundPriority priority = priorities[i % priorities.length];
+            // 처리 중인 요청의 긴급은 단계마다 한 건 정도
+            OutboundPriority priority = i < SHIPPED_COUNT ? priorities[i % priorities.length]
+                    : i % 20 == 0 ? OutboundPriority.HIGH
+                    : i % 3 == 0 ? OutboundPriority.LOW : OutboundPriority.NORMAL;
             int daysLater = 1 + i % 7;
             // 출고 완료 건만 지난 시각
             LocalDateTime shippedAt = i < SHIPPED_COUNT ? shipTimes.get(i) : null;
@@ -650,6 +663,15 @@ public class DemoDataInitializer {
     // 요청부터 검수·확정까지, 적치 대기 상태
     private InboundOrderRes.InboundRes receive(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
                                                LocalDate expirationDate, String temperature, LocalDateTime receivedAt) {
+        InboundOrderRes.InboundRes inbound = inspect(principal, supplierId, productId, quantity, expirationDate,
+                temperature, receivedAt);
+        inboundOrderService.confirm(principal, inbound.inboundOrderId());
+        return inbound;
+    }
+
+    // 전량 합격, 입고 확정 전 상태
+    private InboundOrderRes.InboundRes inspect(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
+                                               LocalDate expirationDate, String temperature, LocalDateTime receivedAt) {
         InboundOrderRes.InboundRes inbound =
                 inbound(principal, supplierId, productId, quantity, receivedAt.toLocalDate());
         LocalDateTime manufactured = receivedAt.minusDays(1);
@@ -660,7 +682,6 @@ public class DemoDataInitializer {
                                         expirationDate.atTime(manufactured.toLocalTime()), null,
                                         temperature == null ? null : new BigDecimal(temperature), quantity, 0))))
                         .toList()), inbound.inboundOrderId());
-        inboundOrderService.confirm(principal, inbound.inboundOrderId());
         return inbound;
     }
 
