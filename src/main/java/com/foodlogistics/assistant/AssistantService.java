@@ -234,8 +234,11 @@ public class AssistantService {
                 .toList();
         AssistantRes.MessageDto res = validator.validate(conversationId, draft, req.fields(), sources);
         AssistantRes.MessageDto guarded = AssistantAmbiguityGuard.apply(res, req.message(), req.fields());
-        if (res.getType() == AssistantResponseType.CHANGE && guarded.getType() == AssistantResponseType.CLARIFY) {
-            rememberPending(conversationId, res.getChanges());
+        if (guarded.getType() == AssistantResponseType.CLARIFY) {
+            // 지시에 적힌 값 우선
+            String requested = AssistantAmbiguityGuard.requestedValue(req.message());
+            rememberPending(conversationId, requested != null ? List.of(requested)
+                    : res.getChanges().stream().map(AssistantRes.ChangeDto::getAfter).distinct().toList());
         }
         // 입력란 없는 화면의 되묻기 문구 고정
         if (req.fields().isEmpty() && guarded.getType() == AssistantResponseType.CLARIFY
@@ -251,8 +254,7 @@ public class AssistantService {
     }
 
     // 되묻기 전에 모델이 넣으려던 값이 하나로 같으면, 다음 답을 위해 세션에 적어 둔다
-    private void rememberPending(String conversationId, List<AssistantRes.ChangeDto> changes) {
-        List<String> values = changes.stream().map(AssistantRes.ChangeDto::getAfter).distinct().toList();
+    private void rememberPending(String conversationId, List<String> values) {
         Session session = sessionRepository.findById(conversationId);
         if (values.size() != 1 || session == null) {
             return;
@@ -396,6 +398,10 @@ public class AssistantService {
             }
             String message = cause.getMessage();
             if (message != null && message.contains("No ToolCallback found for tool name")) {
+                return true;
+            }
+            // 모델이 만든 깨진 도구 호출
+            if (message != null && message.contains("XML syntax error")) {
                 return true;
             }
         }
