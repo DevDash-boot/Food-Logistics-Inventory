@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import * as api from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
@@ -37,6 +37,8 @@ async function load(id) {
 function OutboundDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  // AI 도우미가 변경 양식을 열며 이동한 요청 번호
+  const editRequest = useLocation().state?.orderId
   const { user } = useAuth()
   const canWork = hasRole(user, OUTBOUND_WORKERS)
   const [data, setData] = useState(null)
@@ -62,6 +64,10 @@ function OutboundDetailPage() {
       ignore = true
     }
   }, [id])
+
+  useEffect(() => {
+    if (editRequest === id) setEditing(true)
+  }, [editRequest, id])
 
   // 상태를 바꾸는 요청은 모두 여기를 거치고, 끝나면 서버 상태를 다시 읽는다.
   async function run(action, confirmMessage, showError = setError) {
@@ -213,6 +219,7 @@ function OutboundDetailPage() {
 
       {editing && editable && (
         <OutboundEditForm
+          key={order.id}
           order={order}
           priorityOnly={!beforeAllocation || hasAllocated}
           busy={busy}
