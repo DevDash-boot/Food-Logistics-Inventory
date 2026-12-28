@@ -10,6 +10,13 @@ import BoardFormPage from './pages/board/BoardFormPage.jsx'
 import BoardPage from './pages/board/BoardPage.jsx'
 import DashboardPage from './pages/dashboard/DashboardPage.jsx'
 import HubPage from './pages/hub/HubPage.jsx'
+import InventoryPage from './pages/inventory/InventoryPage.jsx'
+import Products from './pages/inventory/Products.jsx'
+import Masters from './pages/inventory/Masters.jsx'
+import Locations from './pages/inventory/Locations.jsx'
+import Movements from './pages/inventory/Movements.jsx'
+import Stocktakes from './pages/inventory/Stocktakes.jsx'
+import Transactions from './pages/inventory/Transactions.jsx'
 import InboundPage from './pages/inbound/InboundPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
@@ -38,6 +45,18 @@ function App() {
 
           {/* 입고관리(A) */}
           <Route path="inbound" element={<InboundPage />} />
+
+          {/* 재고·창고(B) */}
+          <Route path="inventory">
+            <Route index element={<InventoryPage />} />
+            <Route path="products" element={<Products />} />
+            <Route path="suppliers" element={<Masters key="supplier" />} />
+            <Route path="warehouses" element={<Masters key="warehouse" warehouse />} />
+            <Route path="locations" element={<Locations />} />
+            <Route path="movements" element={<Movements />} />
+            <Route path="stocktakes" element={<Stocktakes />} />
+            <Route path="transactions" element={<Transactions />} />
+          </Route>
 
           {/* 출고관리(C) */}
           <Route path="outbound">

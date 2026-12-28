@@ -1,5 +1,15 @@
 // 창고와 보관 위치 조회. 메인 화면이 쓴다.
-import { get } from './client.js'
+import { del, get, patch, post } from './client.js'
+
+export const warehouses = page => get('/api/warehouses', { page })
+export const saveWarehouse = (id, body) => id ? patch('/api/warehouses/' + id, body) : post('/api/warehouses', body)
+export const deleteWarehouse = id => del('/api/warehouses/' + id)
+export const locations = query => get('/api/storage-locations', query)
+export function saveLocation(warehouseId, id, body) {
+  return id ? patch('/api/storage-locations/' + id + '?warehouseId=' + warehouseId, body)
+    : post('/api/warehouses/' + warehouseId + '/locations', body)
+}
+export const deleteLocation = (warehouseId, id) => del('/api/storage-locations/' + id + '?warehouseId=' + warehouseId)
 
 // 서버의 목록 크기 상한
 const MAX_SIZE = 100
