@@ -120,6 +120,8 @@ function OutboundDetailPage() {
   const beforeAllocation = status === 'REQUESTED' || status === 'WAITING_STOCK'
   const editable = canWork && status !== 'SHIPPED' && status !== 'CANCELLED'
   const allocatedTotal = task ? task.lines.reduce((sum, line) => sum + line.allocatedQuantity, 0) : 0
+  // 시작과 완료를 묶음 단위로만 받는 작업
+  const inWave = task?.waveId != null
   const pickedTotal = task ? task.lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : 0
   const shortTotal = allocatedTotal - pickedTotal
 
@@ -287,7 +289,7 @@ function OutboundDetailPage() {
                     <td data-label="LOT">{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
                     <td data-label="유통기한">{line.expirationDate ?? '-'}</td>
                     <td className="ob-num" data-label="할당 수량">{line.allocatedQuantity}</td>
-                    {canWork && status === 'PICKING' && task.pickingStatus === 'IN_PROGRESS' ? (
+                    {canWork && status === 'PICKING' && task.pickingStatus === 'IN_PROGRESS' && !inWave ? (
                       <>
                         <td data-label="피킹 수량">
                           <input
@@ -322,6 +324,12 @@ function OutboundDetailPage() {
             </table>
           </div>
         </section>
+      )}
+
+      {canWork && inWave && (status === 'ALLOCATED' || status === 'PICKING') && (
+        <p className="ob-muted" role="status">
+          묶음 #{task.waveId}에 속한 작업입니다. <Link to="/outbound/picking">피킹 화면</Link>에서 묶음 단위로 처리해 주세요.
+        </p>
       )}
 
       <ErrorText className="ob-section">{error}</ErrorText>
@@ -366,7 +374,7 @@ function OutboundDetailPage() {
       {canWork && status === 'ALLOCATED' && task && (
         <div className="ob-actions">
           {button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))}
-          {button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
+          {!inWave && button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
         </div>
       )}
 
@@ -377,8 +385,9 @@ function OutboundDetailPage() {
               run(() => api.releaseOrder(id), '리콜된 LOT가 있을 때만 풀 수 있습니다. 잡아 둔 재고를 풀까요?'),
             )}
           {task.pickingStatus === 'PENDING' &&
+            !inWave &&
             button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
-          {task.pickingStatus === 'IN_PROGRESS' && button('피킹 완료', completePicking, 'ob-btn-primary')}
+          {task.pickingStatus === 'IN_PROGRESS' && !inWave && button('피킹 완료', completePicking, 'ob-btn-primary')}
           {task.pickingStatus === 'ON_HOLD' && (
             <>
               <span className="ob-muted">검수 불합격으로 보류 중입니다.</span>
