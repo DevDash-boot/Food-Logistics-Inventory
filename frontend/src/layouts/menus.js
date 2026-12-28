@@ -5,7 +5,21 @@ import { ADMIN, OUTBOUND_WORKERS, hasRole } from '../auth/roles.js'
 export const MENUS = [
   { label: '대시보드', icon: 'dashboard', to: '/dashboard' },
   { label: '입고관리', icon: 'inbound' },
-  { label: '재고·창고', icon: 'inventory' },
+  {
+    label: '재고·창고',
+    icon: 'inventory',
+    to: '/inventory',
+    items: [
+      { to: '/inventory', label: '재고 현황', end: true },
+      { to: '/inventory/movements', label: '재고 이동' },
+      { to: '/inventory/stocktakes', label: '재고 실사' },
+      { to: '/inventory/transactions', label: '재고 거래 이력' },
+      { to: '/inventory/products', label: '상품 관리' },
+      { to: '/inventory/suppliers', label: '거래처 관리' },
+      { to: '/inventory/warehouses', label: '창고 관리' },
+      { to: '/inventory/locations', label: '보관 위치' },
+    ],
+  },
   {
     label: '출고관리',
     icon: 'outbound',
