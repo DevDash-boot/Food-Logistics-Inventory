@@ -6,7 +6,7 @@ import { useAuth } from '../../auth/useAuth.js'
 import OutboundTable from './OutboundTable.jsx'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingTaskBoard from './PickingTaskBoard.jsx'
-import { DUE_LABELS, IN_PROGRESS, ORDER_SORT, STAGE_STATUSES, STATUS_LABELS, countOf, toDateInput } from './status.js'
+import { DUE_LABELS, IN_PROGRESS, OPEN_ORDER_SORT, ORDER_SORT, STAGE_STATUSES, STATUS_LABELS, countOf, toDateInput } from './status.js'
 import './outbound.css'
 
 // 메뉴 5개는 같은 목록 화면이고, 보여 주는 상태만 다르다.
@@ -41,7 +41,7 @@ const STAGES = {
 // 출고 요청 화면 위의 요약 카드. 이름과 기준은 3D 메인 화면과 같다
 const KPIS = [
   { label: '오늘 출고 예정', count: (summary) => summary.todayScheduled },
-  { label: '처리 중 주문', count: (summary) => countOf(summary, IN_PROGRESS) },
+  { label: '처리 중 출고', count: (summary) => countOf(summary, IN_PROGRESS) },
   { label: '할당 대기', tone: 'warn', count: (summary) => countOf(summary, STAGE_STATUSES.allocation) },
   { label: '피킹', tone: 'info', count: (summary) => countOf(summary, STAGE_STATUSES.picking) },
   { label: '출고 검수', tone: 'warn', count: (summary) => countOf(summary, STAGE_STATUSES.inspection) },
@@ -54,6 +54,7 @@ function OutboundPage({ stage }) {
   const [params, setParams] = useSearchParams()
   const due = params.get('due') in DUE_LABELS ? params.get('due') : ''
   const [status, setStatus] = useState(statuses[0])
+  const [urgent, setUrgent] = useState(false)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [page, setPage] = useState(0)
@@ -70,7 +71,8 @@ function OutboundPage({ stage }) {
     if (invalidRange) return
     // 조건을 빠르게 바꿨을 때 늦게 온 이전 응답은 버린다.
     let ignore = false
-    fetchOrders({ status, from, to, dueFilter: due, page, size: 10, sort: ORDER_SORT })
+    const sort = IN_PROGRESS.includes(status) ? OPEN_ORDER_SORT : ORDER_SORT
+    fetchOrders({ status, priority: urgent ? 'HIGH' : '', from, to, dueFilter: due, page, size: 10, sort })
       .then((data) => {
         if (!ignore) {
           setResult(data)
@@ -83,7 +85,7 @@ function OutboundPage({ stage }) {
     return () => {
       ignore = true
     }
-  }, [status, from, to, due, page, invalidRange, reloadKey])
+  }, [status, urgent, from, to, due, page, invalidRange, reloadKey])
 
   useEffect(() => {
     fetchSummary()
@@ -103,6 +105,7 @@ function OutboundPage({ stage }) {
     setPage(0)
   }
   const selectStatus = change(setStatus)
+  const selectUrgent = change(setUrgent)
   const selectDue = change((value) => setParams(value ? { due: value } : {}, { replace: true }))
 
   return (
@@ -134,8 +137,9 @@ function OutboundPage({ stage }) {
       {stage === 'all' && (
         <section className="kpis ol-kpis" aria-label="요약">
           <div className="kpi" data-tone="ok">
-            <small>오늘 출고 완료</small>
-            <strong>{shipped ? `${shipped.quantity.toLocaleString('ko-KR')}개` : '-'}</strong>
+            <small>오늘 출고</small>
+            <strong>{shipped ? `${shipped.orders.toLocaleString('ko-KR')}건` : '-'}</strong>
+            {shipped && <span>{shipped.quantity.toLocaleString('ko-KR')}개</span>}
           </div>
           {KPIS.map(({ label, tone, count }) => (
             <div key={label} className="kpi" data-tone={tone}>
@@ -186,6 +190,20 @@ function OutboundPage({ stage }) {
             <input type="date" aria-label="종료 출고일" value={to} min={from || undefined} onChange={(e) => change(setTo)(e.target.value)} />
           </label>
         </div>
+      </div>
+
+      <div className="ob-chips ob-chips-above" role="group" aria-label="우선순위">
+        {[false, true].map((value) => (
+          <button
+            key={String(value)}
+            type="button"
+            className="ob-chip"
+            aria-pressed={urgent === value}
+            onClick={() => selectUrgent(value)}
+          >
+            {value ? '긴급' : '전체'}
+          </button>
+        ))}
       </div>
 
       <ErrorText>{invalidRange && '시작일은 종료일보다 늦을 수 없습니다.'}</ErrorText>

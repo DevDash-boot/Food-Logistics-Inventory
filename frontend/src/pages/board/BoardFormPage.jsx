@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import {
   createHandover,
   createNotice,
@@ -43,7 +44,7 @@ function BoardFormPage({ kind }) {
           outboundOrderId: post.outboundOrderId ?? null,
         })
       })
-      .catch((e) => !ignore && setError(e.message))
+      .catch((e) => !ignore && setError(errorMessage(e)))
     return () => {
       ignore = true
     }
@@ -68,7 +69,7 @@ function BoardFormPage({ kind }) {
       }
       navigate(`/board/${kind}/${saved.id}`)
     } catch (err) {
-      setError(err.message)
+      setError(errorMessage(err))
       setSubmitting(false)
     }
   }

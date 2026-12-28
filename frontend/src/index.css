@@ -362,6 +362,13 @@ a.kpi:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.kpi span {
+  margin-left: var(--space-2);
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .kpi[data-tone='warn'] :is(small, strong) {
   color: var(--color-current);
 }

@@ -40,7 +40,8 @@ function optionText(option) {
 }
 
 // fields: 서버에 보낼 목록, elements: fieldId로 실제 입력란을 다시 찾기 위한 Map
-export function collectFields(root = document.querySelector('main')) {
+// 창이 열려 있으면 뒤 화면은 조작할 수 없으므로 창 안의 입력란만 모은다
+export function collectFields(root = document.querySelector('main dialog[open]') ?? document.querySelector('main')) {
   const fields = []
   const elements = new Map()
   if (!root) return { fields, elements }

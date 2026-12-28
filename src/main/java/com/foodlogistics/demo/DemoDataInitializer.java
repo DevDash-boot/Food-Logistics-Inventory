@@ -98,36 +98,55 @@ public class DemoDataInitializer {
     static final String STAFF_ID = "demo-staff";
 
     // 기본 시나리오를 포함한 목표 건수
-    private static final int INBOUND_COUNT = 100;
-    private static final int OUTBOUND_COUNT = 192;
-    private static final int SHIPPED_COUNT = 105;
+    private static final int PRODUCT_COUNT = 300;
+    private static final int DAILY_INBOUND_COUNT = 30;
+    private static final int REQUESTED_INBOUND_COUNT = 18;
+    private static final int INSPECTED_INBOUND_COUNT = 8;
+    private static final int PUTAWAY_INBOUND_COUNT = 14;
+    private static final int WEEKDAY_ORDER_COUNT = 60;
+    private static final int WEEKEND_ORDER_COUNT = 50;
+    private static final int TODAY_SHIPPED_COUNT = 55;
+    private static final int SHIPPED_COUNT = 795;
     // 출고 완료 이후의 단계별 끝 순번
     private static final int INSPECTING_END = SHIPPED_COUNT + 13;
     private static final int PICKING_END = INSPECTING_END + 13;
     private static final int ALLOCATED_END = PICKING_END + 27;
     private static final int REQUESTED_END = ALLOCATED_END + 22;
+    private static final int BULK_ORDER_COUNT = REQUESTED_END + 7;
     private static final int WAVE_ORDER_COUNT = 6;
-    private static final int RETURN_COUNT = 100;
-    private static final int TODAY_ORDER_COUNT = 6;
+    private static final int RETURN_COUNT = 36;
+    private static final int TODAY_ORDER_COUNT = 20;
+    private static final int TODAY_ALLOCATED_COUNT = 14;
     private static final int NOTICE_COUNT = 10;
     private static final int HANDOVER_COUNT = 50;
 
     // 지난 실적의 기간, 재고가 먼저 쌓이고 출고가 뒤따르는 순서
     private static final int INBOUND_DAYS = 28;
     private static final int OUTBOUND_DAYS = 14;
-    private static final int LOT_QUANTITY = 150;
+    private static final int LOT_QUANTITY = 18;
 
     // 대량 데이터용 상품
-    private record DemoProduct(Long id, StorageType type, Long locationId) {
+    private record DemoProduct(Long id, String name, StorageType type, Long locationId) {
     }
 
-    private static final Map<String, ProductCategoryGroup> CATEGORIES = Map.of(
-            "DEMO-MILK", ProductCategoryGroup.DAIRY, "DEMO-YOGURT", ProductCategoryGroup.DAIRY,
-            "DEMO-RICE", ProductCategoryGroup.AGRICULTURE, "DEMO-EGG", ProductCategoryGroup.LIVESTOCK,
-            "DEMO-PORK", ProductCategoryGroup.LIVESTOCK, "DEMO-FISH", ProductCategoryGroup.SEAFOOD);
+    // 부서별 담당자 2명
+    private record DemoTeam(List<Long> inbound, List<Long> inventory, List<Long> outbound, List<Long> quality) {
+        List<Long> of(BoardPostCategory category) {
+            return switch (category) {
+                case INBOUND -> inbound;
+                case INVENTORY -> inventory;
+                case OUTBOUND -> outbound;
+                case QUALITY -> quality;
+            };
+        }
+    }
+
+    private record Customer(Long id, String name) {
+    }
 
     // 반품 대상이 되는 출고 완료 건
-    private record Shipped(Long orderId, Long lotId, DemoProduct product, LocalDateTime shippedAt) {
+    private record Shipped(Long orderId, Long lotId, DemoProduct product, String customerName,
+                           LocalDateTime shippedAt) {
     }
 
     private final TransactionTemplate transactionTemplate;
@@ -176,26 +195,26 @@ public class DemoDataInitializer {
 
     private void create() {
         UserRes.SignupDto admin = userService.signup(
-                new UserReq.SignupDto(ADMIN_ID, password, "김도윤", "새솔 식품물류센터"));
+                new UserReq.SignupDto(ADMIN_ID, password, "강현우", "FLoW 식품물류센터"));
         Long orgId = admin.organizationId();
         Long userId = admin.id();
-        Long staffId = userService.createUser(orgId,
-                new UserReq.CreateUserDto(STAFF_ID, password, "이서연", Set.of(RoleCode.OUTBOUND_STAFF))).id();
+        DemoTeam team = team(orgId);
+        Long staffId = team.outbound().get(0);
 
-        demoStaff(orgId);
         subscribe(orgId, userId);
         // 만드는 동안 늦은 시각에도 당일 출고 허용
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(23, 59, 59));
         Map<ProductCategoryGroup, Long> categoryIds = categories(orgId);
 
         Long warehouseId = warehouseService.addWarehouse(orgId,
-                new WarehouseRequest.AddWarehouse("DEMO-WH", "새솔 제1창고")).getId();
+                new WarehouseRequest.AddWarehouse("DEMO-WH", "FLoW 제1창고")).getId();
         Long supplierId = supplierService.addSupplier(orgId,
                 new SupplierRequest.AddSupplier("DEMO-SUP", "대한식품유통")).getId();
 
-        Long milk = product(orgId, categoryIds, "DEMO-MILK", "우유 1L", StorageType.CHILLED);
-        Long rice = product(orgId, categoryIds, "DEMO-RICE", "쌀 10kg", StorageType.AMBIENT);
-        Long dumpling = product(orgId, categoryIds, "DEMO-DUMPLING", "냉동 만두 1kg", StorageType.FROZEN);
+        Long milk = product(orgId, categoryIds, "DEMO-MILK", "우유 1L", StorageType.CHILLED, ProductCategoryGroup.DAIRY);
+        Long rice = product(orgId, categoryIds, "DEMO-RICE", "쌀 10kg", StorageType.AMBIENT, ProductCategoryGroup.AGRICULTURE);
+        Long dumpling = product(orgId, categoryIds, "DEMO-DUMPLING", "냉동 만두 1kg", StorageType.FROZEN,
+                ProductCategoryGroup.PROCESSED_FOOD);
 
         JwtPrincipal principal = new JwtPrincipal(userId, orgId, ADMIN_ID, List.of());
         // 같은 상품의 LOT 2개로 FEFO 분할 시연
@@ -221,22 +240,24 @@ public class DemoDataInitializer {
         // 할당 시연용 요청
         order(orgId, userId, school, OutboundPriority.NORMAL, line(milk, 15), line(rice, 4));
         // 재고 부족 시연용 요청
-        order(orgId, userId, mart, OutboundPriority.NORMAL, line(dumpling, 1_000));
+        order(orgId, userId, mart, OutboundPriority.NORMAL, line(dumpling, 300));
 
         List<DemoProduct> products = bulkProducts(orgId, categoryIds, warehouseId, milk, rice, dumpling);
-        bulkStocks(principal, suppliers(orgId, supplierId), products);
-        List<Long> customers = bulkCustomers(orgId, userId, mart, school);
+        List<Long> suppliers = suppliers(orgId, supplierId);
+        bulkStocks(principal, suppliers, products);
+        List<Customer> customers = bulkCustomers(orgId, userId, mart, school);
         List<Long> waveOrderIds = new ArrayList<>();
-        List<Shipped> shipped = bulkOrders(orgId, userId, staffId, products, customers, waveOrderIds);
+        List<Shipped> shipped = bulkOrders(orgId, userId, team, products, customers, waveOrderIds);
         bulkReturns(orgId, userId, shipped);
         todayOrders(orgId, userId, products, customers);
-        openInbounds(principal, supplierId, products);
-        notices(orgId, userId);
-        handovers(orgId, userId, staffId, shipped);
+        openInbounds(principal, suppliers, products);
+        // 인수인계 번호를 1번부터 매기는 순서
+        handovers(orgId, userId, team, products, shipped);
+        notices(principal);
         cancelledOrders(orgId, userId, products, customers);
         featureData.inboundCases(principal, supplierId, milk);
         featureData.pickingWaves(orgId, userId, staffId, waveOrderIds);
-        featureData.lotRecalls(orgId, userId, shipped.stream().map(Shipped::lotId).distinct().limit(5).toList());
+        featureData.lotRecalls(orgId, userId, shipped.stream().map(Shipped::lotId).distinct().toList());
         featureData.movements(orgId, userId, Map.of(
                 StorageType.AMBIENT, location(orgId, warehouseId, "A-08-01", StorageType.AMBIENT),
                 StorageType.CHILLED, location(orgId, warehouseId, "B-08-01", StorageType.CHILLED),
@@ -248,21 +269,44 @@ public class DemoDataInitializer {
         }
         featureData.disposalRequests(orgId, userId, expiredLocationId);
         featureData.stocktakes(orgId, userId, warehouseId);
+        partialAllocation(principal, supplierId, categoryIds, warehouseId, mart);
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
         history.apply();
     }
 
-    // 역할별 직원
-    private void demoStaff(Long orgId) {
-        staff(orgId, "demo-inbound", "박준호", RoleCode.INBOUND_STAFF);
-        staff(orgId, "demo-inbound2", "최유진", RoleCode.INBOUND_STAFF);
-        staff(orgId, "demo-inventory", "정민수", RoleCode.INVENTORY_STAFF);
-        staff(orgId, "demo-inventory2", "한지원", RoleCode.INVENTORY_STAFF);
-        staff(orgId, "demo-quality", "오세영", RoleCode.QUALITY_STAFF);
+    // 하루 넘게 기다리는 부분 할당, 48시간이 지나면 자동 해제
+    private void partialAllocation(JwtPrincipal principal, Long supplierId, Map<ProductCategoryGroup, Long> categoryIds,
+                                   Long warehouseId, Long customerId) {
+        Long orgId = principal.organizationId();
+        Long userId = principal.userId();
+        // 다른 시연 재고를 잡지 않는 전용 상품
+        Long shrimp = product(orgId, categoryIds, "DEMO-SHRIMP", "냉동 새우 500g", StorageType.FROZEN,
+                ProductCategoryGroup.SEAFOOD);
+        stock(principal, supplierId, shrimp, 20, 90, "-20",
+                location(orgId, warehouseId, "C-09-01", StorageType.FROZEN));
+        history.at(LocalDateTime.now(clock).minusHours(30), () -> {
+            Long orderId = order(orgId, userId, customerId, OutboundPriority.NORMAL, line(shrimp, 50));
+            allocate(orgId, userId, orderId);
+            return orderId;
+        });
     }
 
-    private void staff(Long orgId, String loginId, String name, RoleCode role) {
-        userService.createUser(orgId, new UserReq.CreateUserDto(loginId, password, name, Set.of(role)));
+    // 부서별 담당자, 관리자까지 9명
+    private DemoTeam team(Long orgId) {
+        return new DemoTeam(
+                List.of(staff(orgId, "demo-inbound", "박준호", RoleCode.INBOUND_STAFF),
+                        staff(orgId, "demo-inbound2", "최유진", RoleCode.INBOUND_STAFF)),
+                List.of(staff(orgId, "demo-inventory", "정민수", RoleCode.INVENTORY_STAFF),
+                        staff(orgId, "demo-inventory2", "한지원", RoleCode.INVENTORY_STAFF)),
+                List.of(staff(orgId, STAFF_ID, "이서연", RoleCode.OUTBOUND_STAFF),
+                        staff(orgId, "demo-outbound2", "윤지호", RoleCode.OUTBOUND_STAFF)),
+                List.of(staff(orgId, "demo-quality", "오세영", RoleCode.QUALITY_STAFF),
+                        staff(orgId, "demo-quality2", "임수빈", RoleCode.QUALITY_STAFF)));
+    }
+
+    private Long staff(Long orgId, String loginId, String name, RoleCode role) {
+        return userService.createUser(orgId,
+                new UserReq.CreateUserDto(loginId, password, name, Set.of(role))).id();
     }
 
     private LocalDateTime daysAgo(int days) {
@@ -288,7 +332,8 @@ public class DemoDataInitializer {
 
     private List<Long> suppliers(Long orgId, Long firstId) {
         List<Long> suppliers = new ArrayList<>(List.of(firstId));
-        List<String> names = List.of("한강유업", "들녘농산", "동해수산", "우리식품");
+        List<String> names = List.of("한강유업", "들녘농산", "동해수산", "우리식품",
+                "새벽청과", "한빛식품", "남도수산", "대관령목장", "맑은두부");
         for (int i = 0; i < names.size(); i++) {
             suppliers.add(supplierService.addSupplier(orgId,
                     new SupplierRequest.AddSupplier("DEMO-SUP" + (i + 2), names.get(i))).getId());
@@ -296,77 +341,115 @@ public class DemoDataInitializer {
         return suppliers;
     }
 
-    private void cancelledOrders(Long orgId, Long userId, List<DemoProduct> products, List<Long> customers) {
+    private void cancelledOrders(Long orgId, Long userId, List<DemoProduct> products, List<Customer> customers) {
         OutboundCancelReason[] reasons = OutboundCancelReason.values();
         for (int i = 0; i < reasons.length; i++) {
-            Long orderId = order(orgId, userId, customers.get(i), OutboundPriority.NORMAL,
-                    line(products.get(i).id(), 20));
+            Long orderId = order(orgId, userId, customers.get(i).id(), OutboundPriority.NORMAL,
+                    line(products.get(i).id(), 10));
             outboundOrderService.cancel(orgId, userId, orderId,
                     new OutboundOrderReq.CancelDto(reasons[i], "담당자 확인 후 취소"));
         }
     }
 
-    // 오늘 출고 예정, 4건은 피킹 대기
-    private void todayOrders(Long orgId, Long userId, List<DemoProduct> products, List<Long> customers) {
+    // 오늘 출고 예정, 앞쪽은 피킹 대기
+    private void todayOrders(Long orgId, Long userId, List<DemoProduct> products, List<Customer> customers) {
         LocalDateTime tonight = LocalDate.now(clock).atTime(23, 59);
         for (int i = 0; i < TODAY_ORDER_COUNT; i++) {
             Long orderId = outboundOrderService.create(orgId, userId, new OutboundOrderReq.CreateDto(
-                    tonight, customers.get(i), List.of(line(products.get(i).id(), 30)),
-                    OutboundPriority.HIGH)).id();
-            if (i < 4) {
+                    tonight, customers.get(i % customers.size()).id(),
+                    List.of(line(products.get((BULK_ORDER_COUNT + i) % products.size()).id(), 4 + i % 3)),
+                    i % 10 == 0 ? OutboundPriority.HIGH : OutboundPriority.NORMAL)).id();
+            if (i < TODAY_ALLOCATED_COUNT) {
                 allocate(orgId, userId, orderId);
             }
         }
     }
 
-    // 진행 중 입고, 검수 전 3건과 적치 대기 5건
-    private void openInbounds(JwtPrincipal principal, Long supplierId, List<DemoProduct> products) {
-        for (int i = 0; i < 3; i++) {
-            inbound(principal, supplierId, products.get(i).id(), 40, LocalDate.now(clock));
-        }
-        for (int i = 3; i < 8; i++) {
-            receive(principal, supplierId, products.get(i).id(), 40, LocalDate.now(clock).plusDays(60),
-                    temperature(products.get(i).type()), LocalDateTime.now(clock));
+    // 진행 중 입고, 검수 전과 검수 완료와 적치 대기
+    private void openInbounds(JwtPrincipal principal, List<Long> supplierIds, List<DemoProduct> products) {
+        for (int i = 0; i < REQUESTED_INBOUND_COUNT + INSPECTED_INBOUND_COUNT + PUTAWAY_INBOUND_COUNT; i++) {
+            DemoProduct product = products.get(i % products.size());
+            Long supplierId = supplierIds.get(i % supplierIds.size());
+            if (i < REQUESTED_INBOUND_COUNT) {
+                inbound(principal, supplierId, product.id(), LOT_QUANTITY, LocalDate.now(clock).plusDays(i / 6));
+                continue;
+            }
+            InboundOrderRes.InboundRes inspected = inspect(principal, supplierId, product.id(), LOT_QUANTITY,
+                    LocalDate.now(clock).plusDays(60), temperature(product.type()), LocalDateTime.now(clock));
+            if (i >= REQUESTED_INBOUND_COUNT + INSPECTED_INBOUND_COUNT) {
+                inboundOrderService.confirm(principal, inspected.inboundOrderId());
+            }
         }
     }
 
     // 상단 고정 2건
-    private void notices(Long orgId, Long userId) {
-        List<String> titles = List.of("냉동 창고 정기 점검 안내", "유통기한 임박 상품 우선 출고", "지게차 안전 교육 일정",
-                "출고 마감 시각 준수 요청", "재고 실사 일정 안내", "입고장 동선 변경", "냉장 온도 기록 방법",
-                "반품 상품 격리 구역 안내", "연말 근무 일정", "피킹 카트 반납 위치");
+    private void notices(JwtPrincipal principal) {
+        List<List<String>> posts = List.of(
+                List.of("피킹 카트 반납 위치", "사용한 피킹 카트는 출고장 왼쪽 거치대에 반납해 주세요."),
+                List.of("반품 상품 격리 구역 안내", "반품 상품은 검수가 끝날 때까지 품질 격리 구역에만 보관합니다."),
+                List.of("냉장 온도 기록 방법", "냉장 창고 온도는 오전 9시와 오후 4시에 기록합니다. 5도를 넘으면 품질 담당에게 알려 주세요."),
+                List.of("입고장 동선 변경", "2번 도크 앞 통로는 지게차 전용입니다. 걸어서 이동할 때는 벽 쪽 통로를 이용해 주세요."),
+                List.of("재고 실사 일정 안내", "매주 금요일 오후에 구역별로 실사합니다. 실사 중인 위치의 재고는 옮기지 마세요."),
+                List.of("지게차 안전 교육 일정", "지게차 운전자는 이번 달 안전 교육을 모두 받아야 합니다. 신청은 관리자에게 해 주세요."),
+                List.of("연말 근무 일정", "연말에는 부서마다 한 명 이상 근무합니다. 휴무 희망일을 관리자에게 알려 주세요."),
+                List.of("냉동 창고 정기 점검 안내", "점검하는 두 시간 동안 냉동 창고 문을 열지 않습니다. 필요한 상품은 미리 꺼내 주세요."),
+                List.of("유통기한 임박 상품 우선 출고", "유통기한이 7일 안으로 남은 상품은 먼저 출고합니다. 임박 재고 목록을 매일 확인해 주세요."),
+                List.of("출고 마감 시각 준수 요청", "당일 출고는 오후 3시까지 등록한 요청만 받습니다. 늦은 요청은 다음 날 출고로 안내해 주세요."));
         for (int i = 0; i < NOTICE_COUNT; i++) {
             BoardPostReq.CreateNoticeDto notice = new BoardPostReq.CreateNoticeDto(
-                    titles.get(i), titles.get(i) + " 내용입니다. 근무 전에 확인해 주세요.", i < 2, null, null);
-            history.at(daysAgo(NOTICE_COUNT - 1 - i), () -> boardPostService.createNotice(orgId, userId, notice));
+                    posts.get(i).get(0), posts.get(i).get(1), i >= NOTICE_COUNT - 2, null, null);
+            history.at(daysAgo((NOTICE_COUNT - 1 - i) * 3), () -> boardPostService.createNotice(principal, notice));
         }
     }
 
-    // 분류 4종, 3건 중 1건 완료, 2건 중 1건 댓글
-    private void handovers(Long orgId, Long userId, Long staffId, List<Shipped> shipped) {
+    // 제목, 내용, 답변. %s는 상품이나 출고처 이름
+    private static final Map<BoardPostCategory, List<List<String>>> HANDOVERS = Map.of(
+            BoardPostCategory.INBOUND, List.of(
+                    List.of("%s 입고 수량 확인 요청", "납품서와 하차 수량이 다릅니다. 검수 전에 다시 세어 주세요.", "다시 세어 보니 납품서와 맞습니다."),
+                    List.of("%s 상자 파손 확인", "겉 상자가 눌린 것이 있습니다. 안쪽 포장까지 확인해 주세요.", "안쪽 포장은 이상 없습니다."),
+                    List.of("%s 납품 차량 도착 지연", "한 시간쯤 늦는다고 연락이 왔습니다. 1번 도크를 비워 두세요.", "1번 도크를 비워 두었습니다."),
+                    List.of("%s 유통기한 표시 확인", "상자와 낱개의 유통기한 표시가 다릅니다. 공급사에 확인해 주세요.", "공급사에 확인했고 낱개 표시가 맞습니다.")),
+            BoardPostCategory.INVENTORY, List.of(
+                    List.of("%s 보관 위치 정리", "같은 상품이 두 곳에 나뉘어 있습니다. 한 곳으로 모아 주세요.", "한 곳으로 옮겼습니다."),
+                    List.of("%s 실사 수량 차이", "전산보다 1개 적습니다. 주변 위치를 한 번 더 확인해 주세요.", "옆 칸에서 찾아 제자리에 두었습니다."),
+                    List.of("%s 유통기한 임박 재고 확인", "일주일 안에 만료되는 LOT가 있습니다. 먼저 나갈 수 있게 앞쪽으로 옮겨 주세요.", "앞쪽으로 옮겼습니다."),
+                    List.of("%s 선반 이름표 교체", "이름표가 떨어져 있습니다. 새로 붙여 주세요.", "새 이름표를 붙였습니다.")),
+            BoardPostCategory.OUTBOUND, List.of(
+                    List.of("%s 출고 차량 시간 변경", "배송 차량이 오후 2시로 바뀌었습니다. 상차 순서를 조정해 주세요.", "상차 순서를 바꿨습니다."),
+                    List.of("%s 납품 장소 변경", "이번 주는 후문 하차장으로 납품합니다. 기사님께 전달해 주세요.", "기사님께 전달했습니다."),
+                    List.of("%s 포장 방법 요청", "냉장과 상온 상품을 다른 상자에 담아 달라고 합니다.", "나눠서 포장했습니다."),
+                    List.of("%s 거래명세서 추가 요청", "명세서를 한 부 더 넣어 달라고 합니다.", "두 부 넣었습니다.")),
+            BoardPostCategory.QUALITY, List.of(
+                    List.of("%s 포장 상태 점검", "포장이 들뜬 상품이 있습니다. 같은 LOT를 점검해 주세요.", "같은 LOT를 확인했고 다른 상품은 이상 없습니다."),
+                    List.of("%s 보관 온도 확인", "오전에 보관 온도가 기준보다 높았습니다. 상품 온도를 재 주세요.", "상품 온도는 기준 안에 있습니다."),
+                    List.of("%s 반품 재검수 요청", "반품 사유와 실제 상태가 다릅니다. 다시 검수해 주세요.", "다시 검수해 처리했습니다."),
+                    List.of("%s 표시 사항 확인", "원산지 표시가 흐립니다. 출고해도 되는지 확인해 주세요.", "표시 라벨을 다시 붙였습니다.")));
+
+    // 분류별 담당자가 쓰고 동료가 답변, 오래된 글은 대부분 완료
+    private void handovers(Long orgId, Long userId, DemoTeam team, List<DemoProduct> products, List<Shipped> shipped) {
         BoardPostCategory[] categories = BoardPostCategory.values();
         for (int i = 0; i < HANDOVER_COUNT; i++) {
             BoardPostCategory category = categories[i % categories.length];
-            String subject = switch (category) {
-                case INBOUND -> "입고 검수 확인 요청";
-                case INVENTORY -> "보관 위치 재고 확인";
-                case OUTBOUND -> "출고 차량 시간 변경";
-                case QUALITY -> "포장 상태 점검 필요";
-            };
-            Long writerId = i % 2 == 0 ? userId : staffId;
-            Long orderId = category == BoardPostCategory.OUTBOUND ? shipped.get(i).orderId() : null;
+            int round = i / categories.length;
+            List<String> texts = HANDOVERS.get(category).get(round % 4);
+            Shipped target = shipped.get(i * shipped.size() / HANDOVER_COUNT);
+            boolean outbound = category == BoardPostCategory.OUTBOUND;
+            String subject = outbound ? target.customerName() : products.get(i * 7 % products.size()).name();
+            List<Long> members = team.of(category);
+            Long writerId = i % 10 == 3 ? userId : members.get(round % 2);
+            Long replierId = members.get((round + 1) % 2);
+            boolean done = i < 40 ? i % 10 != 9 : i % 5 == 0;
+            boolean commented = done || i % 4 == 0;
             BoardPostReq.CreateHandoverDto handover = new BoardPostReq.CreateHandoverDto(category,
-                    subject + " " + (i + 1), subject + " 건입니다. 다음 근무자가 확인해 주세요.", orderId);
-            boolean commented = i % 2 == 0;
-            boolean done = i % 3 == 0;
+                    texts.get(0).formatted(subject), texts.get(1), outbound ? target.orderId() : null);
             history.at(daysAgo((HANDOVER_COUNT - 1 - i) * OUTBOUND_DAYS / HANDOVER_COUNT), () -> {
                 Long postId = boardPostService.createHandover(orgId, writerId, handover).getId();
                 if (commented) {
-                    boardCommentService.createComment(orgId, postId, staffId,
-                            new BoardCommentReq.CreateCommentDto("확인했습니다."));
+                    boardCommentService.createComment(orgId, postId, replierId,
+                            new BoardCommentReq.CreateCommentDto(done ? texts.get(2) : "확인하고 있습니다."));
                 }
                 if (done) {
-                    boardPostService.changeStatus(new JwtPrincipal(writerId, orgId, ADMIN_ID, List.of()), postId,
+                    boardPostService.changeStatus(new JwtPrincipal(replierId, orgId, ADMIN_ID, List.of()), postId,
                             new BoardPostReq.StatusDto(BoardPostStatus.DONE));
                 }
                 return postId;
@@ -382,50 +465,114 @@ public class DemoDataInitializer {
         };
     }
 
-    // 상품 10종과 상품별 보관 위치
+    // 온도대별 품목과 규격 5종으로 만드는 상품
+    private record Item(String name, ProductCategoryGroup group) {
+    }
+
+    private static final List<String> SIZES = List.of("소형", "중형", "대형", "묶음", "업소용");
+    private static final Map<StorageType, List<Item>> ITEMS = Map.of(
+            StorageType.CHILLED, List.of(
+                    new Item("저지방 우유", ProductCategoryGroup.DAIRY), new Item("딸기 요거트", ProductCategoryGroup.DAIRY),
+                    new Item("슬라이스 치즈", ProductCategoryGroup.DAIRY), new Item("모차렐라 치즈", ProductCategoryGroup.DAIRY),
+                    new Item("버터", ProductCategoryGroup.DAIRY), new Item("생크림", ProductCategoryGroup.DAIRY),
+                    new Item("연두부", ProductCategoryGroup.PROCESSED_FOOD), new Item("메추리알", ProductCategoryGroup.LIVESTOCK),
+                    new Item("닭가슴살", ProductCategoryGroup.LIVESTOCK), new Item("한우 불고기", ProductCategoryGroup.LIVESTOCK),
+                    new Item("돼지 앞다리살", ProductCategoryGroup.LIVESTOCK), new Item("소시지", ProductCategoryGroup.LIVESTOCK),
+                    new Item("어묵", ProductCategoryGroup.SEAFOOD), new Item("맛살", ProductCategoryGroup.SEAFOOD),
+                    new Item("손질 오징어", ProductCategoryGroup.SEAFOOD), new Item("포기김치", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("단무지", ProductCategoryGroup.PROCESSED_FOOD), new Item("생면", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("샐러드 채소", ProductCategoryGroup.AGRICULTURE), new Item("콩나물", ProductCategoryGroup.AGRICULTURE)),
+            StorageType.AMBIENT, List.of(
+                    new Item("현미", ProductCategoryGroup.AGRICULTURE), new Item("찹쌀", ProductCategoryGroup.AGRICULTURE),
+                    new Item("감자", ProductCategoryGroup.AGRICULTURE), new Item("양파", ProductCategoryGroup.AGRICULTURE),
+                    new Item("볶음 멸치", ProductCategoryGroup.SEAFOOD), new Item("건미역", ProductCategoryGroup.SEAFOOD),
+                    new Item("구운 김", ProductCategoryGroup.SEAFOOD), new Item("멸균 우유", ProductCategoryGroup.DAIRY),
+                    new Item("분유", ProductCategoryGroup.DAIRY), new Item("밀가루", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("설탕", ProductCategoryGroup.PROCESSED_FOOD), new Item("소금", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("간장", ProductCategoryGroup.PROCESSED_FOOD), new Item("고추장", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("된장", ProductCategoryGroup.PROCESSED_FOOD), new Item("참치 통조림", ProductCategoryGroup.SEAFOOD),
+                    new Item("당면", ProductCategoryGroup.PROCESSED_FOOD), new Item("즉석밥", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("카레 가루", ProductCategoryGroup.PROCESSED_FOOD), new Item("생수", ProductCategoryGroup.PROCESSED_FOOD)),
+            StorageType.FROZEN, List.of(
+                    new Item("냉동 돈가스", ProductCategoryGroup.LIVESTOCK), new Item("냉동 닭다리", ProductCategoryGroup.LIVESTOCK),
+                    new Item("냉동 차돌박이", ProductCategoryGroup.LIVESTOCK), new Item("냉동 떡갈비", ProductCategoryGroup.LIVESTOCK),
+                    new Item("냉동 갈치", ProductCategoryGroup.SEAFOOD), new Item("냉동 오징어", ProductCategoryGroup.SEAFOOD),
+                    new Item("냉동 바지락", ProductCategoryGroup.SEAFOOD), new Item("냉동 동태", ProductCategoryGroup.SEAFOOD),
+                    new Item("냉동 피자", ProductCategoryGroup.PROCESSED_FOOD), new Item("냉동 볶음밥", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("냉동 핫도그", ProductCategoryGroup.PROCESSED_FOOD), new Item("냉동 감자튀김", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("냉동 우동", ProductCategoryGroup.PROCESSED_FOOD), new Item("냉동 찐빵", ProductCategoryGroup.PROCESSED_FOOD),
+                    new Item("냉동 치즈볼", ProductCategoryGroup.DAIRY), new Item("아이스크림", ProductCategoryGroup.DAIRY),
+                    new Item("냉동 옥수수", ProductCategoryGroup.AGRICULTURE), new Item("냉동 블루베리", ProductCategoryGroup.AGRICULTURE),
+                    new Item("냉동 망고", ProductCategoryGroup.AGRICULTURE), new Item("냉동 완두콩", ProductCategoryGroup.AGRICULTURE)));
+
+    // 대표 상품 10종과 품목·규격을 조합한 나머지 상품
     private List<DemoProduct> bulkProducts(Long orgId, Map<ProductCategoryGroup, Long> categoryIds, Long warehouseId, Long milk, Long rice, Long dumpling) {
-        List<DemoProduct> products = new ArrayList<>();
-        products.add(bulkProduct(orgId, warehouseId, milk, StorageType.CHILLED, "B-02-01"));
-        products.add(bulkProduct(orgId, warehouseId, rice, StorageType.AMBIENT, "A-02-01"));
-        products.add(bulkProduct(orgId, warehouseId, dumpling, StorageType.FROZEN, "C-02-01"));
-        newProduct(orgId, categoryIds, warehouseId, products, "DEMO-YOGURT", "플레인 요거트", StorageType.CHILLED, "B-02-02");
-        newProduct(orgId, categoryIds, warehouseId, products, "DEMO-TOFU", "두부 300g", StorageType.CHILLED, "B-02-03");
-        newProduct(orgId, categoryIds, warehouseId, products, "DEMO-EGG", "달걀 30구", StorageType.CHILLED, "B-02-04");
-        newProduct(orgId, categoryIds, warehouseId, products, "DEMO-RAMEN", "라면 5입", StorageType.AMBIENT, "A-02-02");
-        newProduct(orgId, categoryIds, warehouseId, products, "DEMO-OIL", "식용유 1.8L", StorageType.AMBIENT, "A-02-03");
-        newProduct(orgId, categoryIds, warehouseId, products, "DEMO-FISH", "냉동 고등어 1kg", StorageType.FROZEN, "C-02-02");
-        newProduct(orgId, categoryIds, warehouseId, products, "DEMO-PORK", "냉동 삼겹살 1kg", StorageType.FROZEN, "C-02-03");
+        Map<StorageType, List<Long>> locations = Map.of(
+                StorageType.AMBIENT, bulkLocations(orgId, warehouseId, "A", StorageType.AMBIENT),
+                StorageType.CHILLED, bulkLocations(orgId, warehouseId, "B", StorageType.CHILLED),
+                StorageType.FROZEN, bulkLocations(orgId, warehouseId, "C", StorageType.FROZEN));
+        List<DemoProduct> products = new ArrayList<>(List.of(
+                new DemoProduct(milk, "우유 1L", StorageType.CHILLED, locations.get(StorageType.CHILLED).get(0)),
+                new DemoProduct(rice, "쌀 10kg", StorageType.AMBIENT, locations.get(StorageType.AMBIENT).get(0)),
+                new DemoProduct(dumpling, "냉동 만두 1kg", StorageType.FROZEN, locations.get(StorageType.FROZEN).get(0))));
+        newProduct(orgId, categoryIds, locations, products, "DEMO-YOGURT", "플레인 요거트", StorageType.CHILLED, ProductCategoryGroup.DAIRY);
+        newProduct(orgId, categoryIds, locations, products, "DEMO-TOFU", "두부 300g", StorageType.CHILLED, ProductCategoryGroup.PROCESSED_FOOD);
+        newProduct(orgId, categoryIds, locations, products, "DEMO-EGG", "달걀 30구", StorageType.CHILLED, ProductCategoryGroup.LIVESTOCK);
+        newProduct(orgId, categoryIds, locations, products, "DEMO-RAMEN", "라면 5입", StorageType.AMBIENT, ProductCategoryGroup.PROCESSED_FOOD);
+        newProduct(orgId, categoryIds, locations, products, "DEMO-OIL", "식용유 1.8L", StorageType.AMBIENT, ProductCategoryGroup.PROCESSED_FOOD);
+        newProduct(orgId, categoryIds, locations, products, "DEMO-FISH", "냉동 고등어 1kg", StorageType.FROZEN, ProductCategoryGroup.SEAFOOD);
+        newProduct(orgId, categoryIds, locations, products, "DEMO-PORK", "냉동 삼겹살 1kg", StorageType.FROZEN, ProductCategoryGroup.LIVESTOCK);
+        List<StorageType> types = List.of(StorageType.CHILLED, StorageType.AMBIENT, StorageType.FROZEN);
+        for (int i = 0; products.size() < PRODUCT_COUNT; i++) {
+            StorageType type = types.get(i % types.size());
+            List<Item> items = ITEMS.get(type);
+            int order = i / types.size();
+            Item item = items.get(order % items.size());
+            newProduct(orgId, categoryIds, locations, products, "DEMO-%04d".formatted(i + 1),
+                    item.name() + " " + SIZES.get(order / items.size()), type, item.group());
+        }
         return products;
     }
 
-    private void newProduct(Long orgId, Map<ProductCategoryGroup, Long> categoryIds, Long warehouseId,
-                            List<DemoProduct> products,
-                            String sku, String name, StorageType type, String locationCode) {
-        products.add(bulkProduct(orgId, warehouseId, product(orgId, categoryIds, sku, name, type), type, locationCode));
+    private void newProduct(Long orgId, Map<ProductCategoryGroup, Long> categoryIds, Map<StorageType, List<Long>> locations,
+                            List<DemoProduct> products, String sku, String name, StorageType type,
+                            ProductCategoryGroup group) {
+        List<Long> places = locations.get(type);
+        products.add(new DemoProduct(product(orgId, categoryIds, sku, name, type, group), name, type,
+                places.get(products.size() / 3 % places.size())));
     }
 
-    private DemoProduct bulkProduct(Long orgId, Long warehouseId, Long productId, StorageType type, String code) {
-        return new DemoProduct(productId, type, storageLocationService.addStorageLocation(orgId, warehouseId,
-                new StorageLocationRequest.AddStorageLocation(code, type, 2000)).getId());
+    // 온도대마다 8칸
+    private List<Long> bulkLocations(Long orgId, Long warehouseId, String zone, StorageType type) {
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            ids.add(storageLocationService.addStorageLocation(orgId, warehouseId,
+                    new StorageLocationRequest.AddStorageLocation(
+                            "%s-%02d-%02d".formatted(zone, 2 + i / 4, 1 + i % 4), type, 900)).getId());
+        }
+        return ids;
     }
 
     // 먼저 들어온 LOT일수록 유통기한이 빠른 입고, 냉장 상품은 짧은 유통기한
     private void bulkStocks(JwtPrincipal principal, List<Long> supplierIds, List<DemoProduct> products) {
-        for (int i = 0; i < INBOUND_COUNT - 4; i++) {
+        for (int i = 0; i < DAILY_INBOUND_COUNT * INBOUND_DAYS; i++) {
             DemoProduct product = products.get(i % products.size());
-            int daysToExpire = product.type() == StorageType.CHILLED ? 8 + i / 4 : 20 + i * 2;
+            int daysToExpire = product.type() == StorageType.CHILLED ? 8 + i / 35 : 20 + i / 5;
             stock(principal, supplierIds.get(i % supplierIds.size()), product.id(), LOT_QUANTITY, daysToExpire,
                     temperature(product.type()), product.locationId(),
-                    daysAgo(INBOUND_DAYS - 1 - i * INBOUND_DAYS / (INBOUND_COUNT - 4)));
+                    daysAgo(INBOUND_DAYS - 1 - i / DAILY_INBOUND_COUNT));
         }
     }
 
-    private List<Long> bulkCustomers(Long orgId, Long userId, Long mart, Long school) {
-        List<Long> customers = new ArrayList<>(List.of(mart, school));
+    private List<Customer> bulkCustomers(Long orgId, Long userId, Long mart, Long school) {
+        List<Customer> customers = new ArrayList<>(List.of(
+                new Customer(mart, "행복마트"), new Customer(school, "한빛초등학교 급식실")));
         List<String> names = List.of("새벽마트", "푸른유치원", "든든식당", "우리편의점",
-                "햇살병원 급식실", "중앙시장 상회", "바다분식", "늘봄카페");
+                "햇살병원 급식실", "중앙시장 상회", "바다분식", "늘봄카페",
+                "가온도시락", "은행나무 어린이집", "한결마트", "솔빛고등학교 급식실", "하루반찬",
+                "참좋은식당", "강변요양원", "온누리마트", "별빛베이커리", "청솔한식");
         for (int i = 0; i < names.size(); i++) {
-            customers.add(customer(orgId, userId, "DEMO-C" + (i + 1), names.get(i), "서울시"));
+            customers.add(new Customer(customer(orgId, userId, "DEMO-C" + (i + 1), names.get(i), "서울시"), names.get(i)));
         }
         return customers;
     }
@@ -436,27 +583,41 @@ public class DemoDataInitializer {
         LocalDate today = LocalDate.now(clock);
         for (int day = OUTBOUND_DAYS - 1; day >= 0; day--) {
             LocalDate date = today.minusDays(day);
-            int count = date.getDayOfWeek().getValue() >= 6 ? 4 : 9;
-            for (int i = 0; i < count; i++) {
-                times.add(untilNow(date.atTime(10, 0).plusMinutes(45L * i)));
+            int count = date.getDayOfWeek().getValue() >= 6 ? WEEKEND_ORDER_COUNT : WEEKDAY_ORDER_COUNT;
+            for (int i = 0; i < count && day > 0; i++) {
+                times.add(date.atTime(9, 0).plusMinutes(8L * i));
             }
         }
-        return times;
+        // 오늘은 지금까지 5분 간격
+        LocalDateTime now = LocalDateTime.now(clock);
+        for (int i = TODAY_SHIPPED_COUNT; i > 0; i--) {
+            LocalDateTime time = now.minusMinutes(5L * i);
+            times.add(time.isBefore(today.atStartOfDay()) ? today.atStartOfDay() : time);
+        }
+        // 주말에 만들면 첫날 물량이 줄어 건수가 같다
+        return times.subList(times.size() - SHIPPED_COUNT, times.size());
     }
 
     // 출고 완료, 검수 중, 피킹 중, 피킹 대기, 할당 전, 재고 부족 순서
-    private List<Shipped> bulkOrders(Long orgId, Long userId, Long staffId,
-                                     List<DemoProduct> products, List<Long> customers, List<Long> waveOrderIds) {
+    private List<Shipped> bulkOrders(Long orgId, Long userId, DemoTeam team,
+                                     List<DemoProduct> products, List<Customer> customers, List<Long> waveOrderIds) {
         List<Shipped> shipped = new ArrayList<>();
         OutboundPriority[] priorities = OutboundPriority.values();
         List<LocalDateTime> shipTimes = shipTimes();
         List<String> shortReasons = List.of("포장 파손", "수량 불일치", "표시 불량");
-        for (int i = 0; i < OUTBOUND_COUNT - 5; i++) {
+        for (int i = 0; i < BULK_ORDER_COUNT; i++) {
             DemoProduct product = products.get(i % products.size());
             // 재고 부족 건은 가용 재고보다 조금 많은 수량
-            int quantity = i >= REQUESTED_END ? 1_000 + i % 4 * 100 : 30 + i % 6 * 12;
-            Long customerId = customers.get(i % customers.size());
-            OutboundPriority priority = priorities[i % priorities.length];
+            // 처리 중인 요청은 남은 재고로 할당되는 작은 수량
+            int quantity = i >= REQUESTED_END ? 100 + i % 4 * 20
+                    : i >= SHIPPED_COUNT ? 4 + i % 3 : 4 + i % 5 * 2;
+            Customer customer = customers.get(i % customers.size());
+            Long customerId = customer.id();
+            Long staffId = team.outbound().get(i % 2);
+            // 처리 중인 요청의 긴급은 단계마다 한 건 정도
+            OutboundPriority priority = i < SHIPPED_COUNT ? priorities[i % priorities.length]
+                    : (i - SHIPPED_COUNT) % 20 == 15 ? OutboundPriority.HIGH
+                    : i % 3 == 0 ? OutboundPriority.LOW : OutboundPriority.NORMAL;
             int daysLater = 1 + i % 7;
             // 출고 완료 건만 지난 시각
             LocalDateTime shippedAt = i < SHIPPED_COUNT ? shipTimes.get(i) : null;
@@ -483,8 +644,8 @@ public class DemoDataInitializer {
             if (i >= INSPECTING_END) {
                 continue;
             }
-            // 12건 중 1건은 2개 부족
-            String shortReason = i % 12 == 0 ? shortReasons.get(i / 12 % shortReasons.size()) : null;
+            // 80건 중 1건은 2개 부족
+            String shortReason = i % 80 == 0 ? shortReasons.get(i / 80 % shortReasons.size()) : null;
             Long firstLineId = task.lines().get(0).id();
             history.at(pickedAt, () -> pickingService.complete(orgId, staffId, task.id(),
                     new PickingReq.CompleteDto(task.lines().stream()
@@ -504,7 +665,7 @@ public class DemoDataInitializer {
             history.change("picking_task_tb", "completed_at", task.id(), pickedAt);
             history.change("outbound_order_tb", "requested_date", orderId, shippedAt.toLocalDate().atTime(18, 0));
             history.change("outbound_order_tb", "shipped_at", orderId, shippedAt);
-            shipped.add(new Shipped(orderId, task.lines().get(0).inventoryLotId(), product, shippedAt));
+            shipped.add(new Shipped(orderId, task.lines().get(0).inventoryLotId(), product, customer.name(), shippedAt));
         }
         return shipped;
     }
@@ -513,11 +674,11 @@ public class DemoDataInitializer {
         return time == null ? null : time.minusMinutes(minutes);
     }
 
-    // 검수 전 40, 검수 중 20, 재입고 20, 폐기 10, 격리 10. 최근 출고일수록 처리 전
+    // 검수 전 8, 검수 중 6, 재입고 12, 폐기 5, 격리 5. 최근 출고일수록 처리 전
     private void bulkReturns(Long orgId, Long userId, List<Shipped> shipped) {
         List<String> reasons = List.of("포장 파손", "오배송", "수량 초과 납품", "온도 이탈 의심", "주문 취소");
         for (int i = 0; i < RETURN_COUNT; i++) {
-            Shipped target = shipped.get(RETURN_COUNT - 1 - i);
+            Shipped target = shipped.get(shipped.size() - 1 - i * shipped.size() / RETURN_COUNT);
             int index = i;
             history.at(untilNow(target.shippedAt().plusHours(26)), () -> {
                 returnOrder(orgId, userId, target, index, reasons.get(index % reasons.size()));
@@ -530,20 +691,20 @@ public class DemoDataInitializer {
         int quantity = 2;
         Long returnId = returnOrderService.register(orgId, userId, new ReturnOrderReq(target.orderId(), reason,
                 List.of(new ReturnOrderReq.ReturnLineReq(target.product().id(), quantity)))).getId();
-        if (index < 40) {
+        if (index < 8) {
             return;
         }
-        InspectionResult result = index >= 90 ? InspectionResult.QUARANTINE
-                : index >= 80 ? InspectionResult.DISPOSE : InspectionResult.RESTOCKABLE;
+        InspectionResult result = index >= 31 ? InspectionResult.QUARANTINE
+                : index >= 26 ? InspectionResult.DISPOSE : InspectionResult.RESTOCKABLE;
         returnOrderService.inspection(orgId, userId, returnId, new ReturnInspectionReq(result, "검수 완료"));
         String key = "demo-return-" + returnId;
-        if (index >= 90) {
+        if (index >= 31) {
             returnOrderService.quarantine(orgId, userId, returnId, key, new ReturnQuarantineReq(
                     target.lotId(), target.product().locationId(), quantity, "품질 확인 필요"));
-        } else if (index >= 80) {
+        } else if (index >= 26) {
             returnOrderService.dispose(orgId, userId, returnId, key,
                     new ReturnDisposalReq(quantity, "재판매 불가"));
-        } else if (index >= 60) {
+        } else if (index >= 14) {
             returnOrderService.restock(orgId, userId, returnId, key, new ReturnRestockReq(
                     target.lotId(), target.product().locationId(), quantity));
         }
@@ -582,8 +743,7 @@ public class DemoDataInitializer {
     }
 
     private Long product(Long orgId, Map<ProductCategoryGroup, Long> categoryIds,
-                         String sku, String name, StorageType type) {
-        ProductCategoryGroup group = CATEGORIES.getOrDefault(sku, ProductCategoryGroup.PROCESSED_FOOD);
+                         String sku, String name, StorageType type, ProductCategoryGroup group) {
         Long id = productService.addProduct(orgId, new ProductRequest.AddProduct(
                 sku, name, type, group, categoryIds.get(group), null, null)).getId();
         // 신규 상품의 기본 상태는 비활성
@@ -631,6 +791,15 @@ public class DemoDataInitializer {
     // 요청부터 검수·확정까지, 적치 대기 상태
     private InboundOrderRes.InboundRes receive(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
                                                LocalDate expirationDate, String temperature, LocalDateTime receivedAt) {
+        InboundOrderRes.InboundRes inbound = inspect(principal, supplierId, productId, quantity, expirationDate,
+                temperature, receivedAt);
+        inboundOrderService.confirm(principal, inbound.inboundOrderId());
+        return inbound;
+    }
+
+    // 전량 합격, 입고 확정 전 상태
+    private InboundOrderRes.InboundRes inspect(JwtPrincipal principal, Long supplierId, Long productId, int quantity,
+                                               LocalDate expirationDate, String temperature, LocalDateTime receivedAt) {
         InboundOrderRes.InboundRes inbound =
                 inbound(principal, supplierId, productId, quantity, receivedAt.toLocalDate());
         LocalDateTime manufactured = receivedAt.minusDays(1);
@@ -641,7 +810,6 @@ public class DemoDataInitializer {
                                         expirationDate.atTime(manufactured.toLocalTime()), null,
                                         temperature == null ? null : new BigDecimal(temperature), quantity, 0))))
                         .toList()), inbound.inboundOrderId());
-        inboundOrderService.confirm(principal, inbound.inboundOrderId());
         return inbound;
     }
 

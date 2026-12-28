@@ -24,6 +24,8 @@ export const countOf = (summary, statuses) =>
 
 // 목록 정렬. 3D 메인 화면의 작업 현황과 같은 순서
 export const ORDER_SORT = 'requestedDate,desc'
+// 처리할 상태만 볼 때는 납기가 가까운 순
+export const OPEN_ORDER_SORT = 'requestedDate,asc'
 
 // 출고 상태 배지의 색
 export const STATUS_TONES = {

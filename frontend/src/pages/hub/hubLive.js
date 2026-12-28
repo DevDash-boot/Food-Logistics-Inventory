@@ -1,5 +1,5 @@
 // 서버 응답을 메인 화면 값으로 바꾼다
-import { IN_PROGRESS, STAGE_STATUSES, STATUS_LABELS, countOf } from '../outbound/status.js'
+import { STAGE_STATUSES, STATUS_LABELS, countOf } from '../outbound/status.js'
 import { BAYS_PER_ROW, DOCK_BAYS, RACK_RECTS } from './hubLayout.js'
 
 const INBOUND_LABELS = {
@@ -119,13 +119,25 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
   const rooms = locations ? { frozen: roomOf('FROZEN'), chilled: roomOf('CHILLED') } : null
   const total = locations ? percentOf(locations) : null
 
-  const inProgress = summary ? countOf(summary, IN_PROGRESS) : outboundActive.length
+  // 입고부터 출고까지 단계별 건수
+  const inboundCount = (...statuses) => (inboundCounts ? statuses.reduce((sum, status) => sum + inboundCounts[status], 0) : null)
+  const outboundCount = (stage) => (summary ? countOf(summary, STAGE_STATUSES[stage]) : null)
+  const flow = [
+    { key: 'expected', label: '입고 예정', tone: 'blue', value: inboundCount('REQUESTED') },
+    { key: 'receive', label: '입고 검수', tone: 'blue', value: inboundCount('INSPECTING', 'PASSED', 'PARTIAL_PASSED') },
+    { key: 'putaway', label: '적치', tone: 'blue', value: inboundCount('PUTAWAY_PENDING') },
+    { key: 'allocate', label: '할당 대기', tone: 'amber', value: outboundCount('allocation') },
+    { key: 'pick', label: '피킹', tone: 'amber', value: outboundCount('picking') },
+    { key: 'ship', label: '출고 검수', tone: 'amber', value: outboundCount('inspection') },
+  ]
+  // 입고와 출고를 합친 처리 중 건수, 한쪽이라도 못 읽으면 빈 값
+  const open = flow.some((step) => step.value == null) ? null : flow.reduce((sum, step) => sum + step.value, 0)
 
   const kpis = [
     { key: 'stock', label: '전체 재고', value: count(stock), unit: '개', tone: 'amber' },
-    { key: 'out', label: '오늘 출고 완료', value: count(shipped?.quantity), unit: '개', tone: 'green' },
-    { key: 'in', label: '오늘 입고', value: count(received), unit: '개', tone: 'blue' },
-    { key: 'order', label: '처리 중 주문', value: count(summary || outbound ? inProgress : null), unit: '건', tone: 'purple' },
+    { key: 'out', label: '오늘 출고', value: count(shipped?.orders), unit: shipped ? `건 · ${count(shipped.quantity)}개` : '건', tone: 'green' },
+    { key: 'in', label: '오늘 입고', value: count(received?.orders), unit: received ? `건 · ${count(received.quantity)}개` : '건', tone: 'blue' },
+    { key: 'order', label: '처리 중 입출고', value: count(open), unit: '건', tone: 'purple' },
   ]
 
   const rings = [
@@ -140,18 +152,6 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
   ]
   const putaway = inboundActive.some((order) => order.status === 'PUTAWAY_PENDING')
   const picking = outboundActive.some((order) => order.status === 'PICKING')
-
-  // 입고부터 출고까지 단계별 건수
-  const inboundCount = (...statuses) => (inboundCounts ? statuses.reduce((sum, status) => sum + inboundCounts[status], 0) : null)
-  const outboundCount = (stage) => (summary ? countOf(summary, STAGE_STATUSES[stage]) : null)
-  const flow = [
-    { key: 'expected', label: '입고 예정', tone: 'blue', value: inboundCount('REQUESTED') },
-    { key: 'receive', label: '입고 검수', tone: 'blue', value: inboundCount('INSPECTING', 'PASSED', 'PARTIAL_PASSED') },
-    { key: 'putaway', label: '적치', tone: 'blue', value: inboundCount('PUTAWAY_PENDING') },
-    { key: 'allocate', label: '할당 대기', tone: 'amber', value: outboundCount('allocation') },
-    { key: 'pick', label: '피킹', tone: 'amber', value: outboundCount('picking') },
-    { key: 'ship', label: '출고 검수', tone: 'amber', value: outboundCount('inspection') },
-  ]
 
   // 평면도에 칠할 상온 보관 위치
   const shelves = locations
@@ -180,5 +180,10 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
     .slice(0, 4)
     .map((event, index) => ({ ...event, id: index, time: shortTime(event.at) }))
 
-  return { kpis, rings, docks, events, cold, rooms, putaway, picking, flow, shelves }
+  // 냉동·냉장 위치 코드. 지게차가 랙 대신 창고 문 앞으로 간다
+  const coldCodes = Object.fromEntries(
+    [...byType('FROZEN'), ...byType('CHILLED')].map((item) => [item.code, item.storageType === 'FROZEN' ? 'frozen' : 'chilled']),
+  )
+
+  return { kpis, rings, docks, events, cold, rooms, putaway, picking, flow, shelves, coldCodes }
 }
