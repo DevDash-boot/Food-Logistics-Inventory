@@ -998,7 +998,7 @@ LOT 상세의 `data` 예시
 | PATCH | `/api/customers/{id}` | 출고처 이름·주소 수정(#8) |
 | POST | `/api/customers/{id}/deactivate` | 출고처 사용 중지(#8) |
 | POST | `/api/customers/{id}/activate` | 출고처 다시 사용(#8) |
-| GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9). 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순으로 고정되고 `sort`는 순서에 영향이 없다 |
+| GET | `/api/picking-tasks?status=&outboundOrderId=&priority=&page=&size=` | 피킹 작업 목록(#9). `priority`(`HIGH`·`NORMAL`·`LOW`, 선택)는 출고 요청의 우선순위로 거른다. 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순으로 고정되고 `sort`는 순서에 영향이 없다 |
 | GET | `/api/picking-tasks/productivity?from=&to=` | 작업자별 피킹 생산성(#9). 완료일 기준 기간(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `assigneeId`, `assigneeName`, `completedCount`, `averageSeconds`(시작→완료 평균 초), `shortRate`(부족 라인/전체 라인, 0.0~1.0). `from`이 `to`보다 늦으면 400 |
 | GET | `/api/picking-tasks/productivity/daily?from=&to=&assigneeId=` | 생산성 일자별 추이(#9). `from`·`to`(`yyyy-MM-dd`)는 필수이고 둘 다 포함, 최대 92일. `assigneeId`는 선택(특정 작업자만). 응답 `[{ date, completedCount, averageSeconds, shortRate }]`를 날짜 오름차순으로 주며 작업이 없는 날은 0으로 채운다. 기간 누락·역전·92일 초과는 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/stalled?minutes=60` | 오래 방치된 진행 중 작업(#9). 시작한 지 `minutes`분(기본 60, 1 이상)이 넘은 `IN_PROGRESS` 작업을 오래된 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, startedAt, elapsedMinutes }]`. 담당자 재배정(`PATCH .../assignee`)과 이어 쓴다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |

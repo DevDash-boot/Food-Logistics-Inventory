@@ -130,7 +130,7 @@ class OutboundSameDayTargetApiTest {
         Long sameTimeSameDay = task(OutboundPriority.NORMAL, true, REQUESTED_AT);
         Long laterSameDay = task(OutboundPriority.HIGH, true, REQUESTED_AT.plusDays(3));
 
-        assertThat(pickingRepository.search(organization.getId(), null, null, PageRequest.of(0, 10)))
+        assertThat(pickingRepository.search(organization.getId(), null, null, null, PageRequest.of(0, 10)))
                 .extracting(PickingTask::getId)
                 .containsExactly(first, sameTimeSameDay, laterSameDay);
     }

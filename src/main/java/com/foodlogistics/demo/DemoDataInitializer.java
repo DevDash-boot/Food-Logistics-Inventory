@@ -637,7 +637,7 @@ public class DemoDataInitializer {
                 continue;
             }
             PickingRes.PickingTaskDto task = pickingService
-                    .search(orgId, null, orderId, PageRequest.of(0, 1)).content().get(0);
+                    .search(orgId, null, orderId, null, PageRequest.of(0, 1)).content().get(0);
             LocalDateTime startedAt = before(shippedAt, 50 + i % 10);
             LocalDateTime pickedAt = before(shippedAt, 40);
             history.at(startedAt, () -> pickingService.start(orgId, staffId, task.id()));

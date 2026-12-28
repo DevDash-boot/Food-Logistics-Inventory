@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router'
 import { sendAssistantMessage } from '../../api/assistant.js'
-import { applyChanges, clearMarks, hasApplied, undoChanges } from './applyChanges.js'
+import { applyChanges, clearMarks, hasApplied, undoChanges, undoLastChange } from './applyChanges.js'
 import { collectFields } from './collectFields.js'
-import { findScreen } from './screens.js'
+import { findNewOrder, findOrderEdit, findScreen, isChangeRequest, trimOptions } from './screens.js'
 import { useOpenDialog } from './useOpenDialog.js'
 import assistantIcon from '../../assets/ai-assistant.png'
 import './AssistantPanel.css'
@@ -21,6 +21,9 @@ function errorText(error) {
   }
 }
 
+// 출고 요청 변경 양식의 수량 입력란
+const EDIT_QUANTITY = 'main input[id^="edit-line-"]'
+
 // 화면 오른쪽 아래의 AI 도우미 지시창
 function AssistantPanel() {
   const location = useLocation()
@@ -28,7 +31,6 @@ function AssistantPanel() {
   // 다른 화면에서 이동해 오면서 이어서 보낼 지시
   const pending = location.state?.assistantMessage
   const [open, setOpen] = useState(Boolean(pending))
-  const [suggestion, setSuggestion] = useState(null)
   const [message, setMessage] = useState('')
   const [conversationId, setConversationId] = useState(null)
   const [response, setResponse] = useState(null)
@@ -66,7 +68,19 @@ function AssistantPanel() {
   }
 
   // 지금 화면의 입력란과 함께 지시를 서버에 보내고 응답을 표시한다
-  async function send(text) {
+  async function send(text, moved = false) {
+    const target = findOrderEdit(text)
+    const onTarget = target?.path === location.pathname && Boolean(document.querySelector(EDIT_QUANTITY))
+    // 갈 화면이 정해진 지시는 모델을 부르지 않고 바로 이동
+    const direct = target && !onTarget ? target : findNewOrder(text, location.pathname)
+    if (direct) {
+      setResponse(null)
+      setError('')
+      setMessage('')
+      setNotice(moved ? '수량을 바꿀 수 없는 요청입니다. 할당 전(요청됨·재고 대기) 요청만 바꿀 수 있습니다.' : '')
+      if (!moved) moveTo(direct, text)
+      return
+    }
     const { fields, elements } = collectFields()
     elementsRef.current = elements
     setLabels(new Map(fields.map((f) => [f.fieldId, f.label])))
@@ -74,20 +88,21 @@ function AssistantPanel() {
     setError('')
     setNotice('')
     setResponse(null)
-    setSuggestion(null)
     try {
       const data = await sendAssistantMessage({
-        message: text,
+        // 화면에서 정해진 요청 번호는 모델에 보내지 않음
+        message: onTarget ? text.replace(/\d+\s*번\s*출고(\s*요청)?(의)?\s*/, '') : text,
         conversationId,
         screenId: location.pathname,
-        fields,
+        fields: trimOptions(fields, text),
       })
       setConversationId(data.conversationId)
       setResponse(data)
       const screen = data.type === 'CHANGE' ? null : findScreen(text, location.pathname, fields.map((field) => field.label))
-      setSuggestion(screen && { ...screen, message: text })
       setSelected(new Set(data.changes.map((_, index) => index)))
       setMessage('')
+      // 한 번 이동한 지시는 다시 이동하지 않음
+      if (screen && !moved && isChangeRequest(text)) moveTo(screen, text)
     } catch (e) {
       // 서버를 재시작하면 대화 ID가 사라져 403이 온다. 버리고 새 대화로 시작한다
       if (e.code === 'FORBIDDEN') setConversationId(null)
@@ -97,14 +112,29 @@ function AssistantPanel() {
     }
   }
 
+  // 그 입력란이 있는 화면으로 이동해 같은 지시를 이어서 처리
+  function moveTo(screen, text) {
+    navigate(screen.path, { state: { assistantMessage: text, orderId: screen.orderId } })
+  }
+
   useEffect(() => {
     if (!pending) return
-    // 새 화면의 선택 목록 로딩 대기
-    const timer = setTimeout(() => {
+    const { orderId } = location.state
+    let tries = 0
+    // 새 화면의 선택 목록과 변경 양식 로딩 대기
+    const timer = setInterval(() => {
+      tries += 1
+      const loading = [...document.querySelectorAll('main select')].some((select) => select.options.length <= 1)
+      const ready = orderId
+        ? document.querySelector('main h1')?.textContent.startsWith(`#${orderId} `) &&
+          document.querySelector(EDIT_QUANTITY)
+        : !loading
+      if (!ready && tries < 8) return
+      clearInterval(timer)
       navigate(location.pathname, { replace: true, state: null })
-      send(pending)
+      send(pending, true)
     }, 500)
-    return () => clearTimeout(timer)
+    return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending])
 
@@ -129,17 +159,16 @@ function AssistantPanel() {
   }
 
   // AI가 넣은 값을 적용 전으로 되돌린다
-  async function handleUndo() {
-    await undoChanges()
-    setCanUndo(false)
-    setNotice('적용 전 값으로 되돌렸습니다.')
+  async function handleUndo(undo, done) {
+    await undo()
+    setCanUndo(hasApplied())
+    setNotice(done)
   }
 
   // 대화 ID와 화면 표시를 비워 새 대화로 시작한다
   function handleNewConversation() {
     setConversationId(null)
     setResponse(null)
-    setSuggestion(null)
     setError('')
     setNotice('')
   }
@@ -217,23 +246,25 @@ function AssistantPanel() {
             {response.answer || '어느 입력란을 말하는지 조금 더 알려 주세요.'}
           </p>
         )}
-        {suggestion && (
-          <div>
-            <p>‘{suggestion.title}’ 화면에 해당 입력란이 있어요. 이동해서 이어서 할까요?</p>
-            <button
-              type="button"
-              onClick={() => navigate(suggestion.path, { state: { assistantMessage: suggestion.message } })}
-            >
-              이동해서 계속
-            </button>
-          </div>
-        )}
         {response?.warning && <p className="form-error">{response.warning}</p>}
 
         {canUndo && (
-          <button type="button" onClick={handleUndo} disabled={loading}>
-            적용한 값 되돌리기
-          </button>
+          <div>
+            <button
+              type="button"
+              onClick={() => handleUndo(undoLastChange, '직전에 적용한 값을 되돌렸습니다.')}
+              disabled={loading}
+            >
+              직전 적용 되돌리기
+            </button>{' '}
+            <button
+              type="button"
+              onClick={() => handleUndo(undoChanges, '적용 전 값으로 모두 되돌렸습니다.')}
+              disabled={loading}
+            >
+              모두 되돌리기
+            </button>
+          </div>
         )}
       </div>
 
