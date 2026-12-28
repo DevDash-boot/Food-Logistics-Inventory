@@ -6,7 +6,7 @@ import { useAuth } from '../../auth/useAuth.js'
 import OutboundTable from './OutboundTable.jsx'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingTaskBoard from './PickingTaskBoard.jsx'
-import { DUE_LABELS, IN_PROGRESS, ORDER_SORT, STAGE_STATUSES, STATUS_LABELS, countOf, toDateInput } from './status.js'
+import { DUE_LABELS, IN_PROGRESS, OPEN_ORDER_SORT, ORDER_SORT, STAGE_STATUSES, STATUS_LABELS, countOf, toDateInput } from './status.js'
 import './outbound.css'
 
 // 메뉴 5개는 같은 목록 화면이고, 보여 주는 상태만 다르다.
@@ -54,6 +54,7 @@ function OutboundPage({ stage }) {
   const [params, setParams] = useSearchParams()
   const due = params.get('due') in DUE_LABELS ? params.get('due') : ''
   const [status, setStatus] = useState(statuses[0])
+  const [urgent, setUrgent] = useState(false)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [page, setPage] = useState(0)
@@ -70,7 +71,8 @@ function OutboundPage({ stage }) {
     if (invalidRange) return
     // 조건을 빠르게 바꿨을 때 늦게 온 이전 응답은 버린다.
     let ignore = false
-    fetchOrders({ status, from, to, dueFilter: due, page, size: 10, sort: ORDER_SORT })
+    const sort = IN_PROGRESS.includes(status) ? OPEN_ORDER_SORT : ORDER_SORT
+    fetchOrders({ status, priority: urgent ? 'HIGH' : '', from, to, dueFilter: due, page, size: 10, sort })
       .then((data) => {
         if (!ignore) {
           setResult(data)
@@ -83,7 +85,7 @@ function OutboundPage({ stage }) {
     return () => {
       ignore = true
     }
-  }, [status, from, to, due, page, invalidRange, reloadKey])
+  }, [status, urgent, from, to, due, page, invalidRange, reloadKey])
 
   useEffect(() => {
     fetchSummary()
@@ -103,6 +105,7 @@ function OutboundPage({ stage }) {
     setPage(0)
   }
   const selectStatus = change(setStatus)
+  const selectUrgent = change(setUrgent)
   const selectDue = change((value) => setParams(value ? { due: value } : {}, { replace: true }))
 
   return (
@@ -186,6 +189,20 @@ function OutboundPage({ stage }) {
             <input type="date" aria-label="종료 출고일" value={to} min={from || undefined} onChange={(e) => change(setTo)(e.target.value)} />
           </label>
         </div>
+      </div>
+
+      <div className="ob-chips" role="group" aria-label="우선순위">
+        {[false, true].map((value) => (
+          <button
+            key={String(value)}
+            type="button"
+            className="ob-chip"
+            aria-pressed={urgent === value}
+            onClick={() => selectUrgent(value)}
+          >
+            {value ? '긴급' : '전체'}
+          </button>
+        ))}
       </div>
 
       <ErrorText>{invalidRange && '시작일은 종료일보다 늦을 수 없습니다.'}</ErrorText>
