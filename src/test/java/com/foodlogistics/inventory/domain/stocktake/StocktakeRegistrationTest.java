@@ -143,11 +143,7 @@ class StocktakeRegistrationTest {
                 logins.put(role, login);
             }
 
-            var plan = persist(SubscriptionPlan.create("ST-" + suffix, "Fixture", BigDecimal.TEN, "KRW"));
-            var key = persist(BillingKey.create(org, "fixture-" + suffix, "Fixture"));
-            var subscription = Subscription.create(org, plan, key);
-            subscription.activate(LocalDateTime.now());
-            persist(subscription);
+            subscribe(org, "ST-" + suffix);
 
             var main = warehouse(org, "MAIN", WAREHOUSE_NAME, InventoryStatus.ACTIVE);
             var other = warehouse(org, "OTHER", "Other warehouse", InventoryStatus.ACTIVE);
@@ -737,6 +733,8 @@ class StocktakeRegistrationTest {
             var foreignWarehouse = warehouse(foreign, "MAIN", "Foreign read warehouse", InventoryStatus.ACTIVE);
             long foreignBalanceId = balance(foreign, "FOREIGN", location(foreignWarehouse, "FOREIGN", 15), 15, 0, 0, 42);
             var empty = persist(new Organization("Empty " + suffix));
+            subscribe(empty, "EM-" + suffix);
+            subscribe(org, "RD-" + suffix);
             var admin = readUser(org, adminLogin, RoleCode.ORG_ADMIN);
             // 업무 변경 API 접근에 필요한 활성 구독을 생성한다.
             ReturnSubscriptionFixture.create(em, org.getId(), admin.getId());
@@ -851,6 +849,15 @@ class StocktakeRegistrationTest {
                 single, multiple, ids.get(3), data.organization, data.trapOrganization, Map.copyOf(pages),
                 List.copyOf(readLogins));
         return readFixture;
+    }
+
+    // 변경 요청에 필요한 구독
+    private void subscribe(Organization org, String code) {
+        var plan = persist(SubscriptionPlan.create(code, "Fixture", BigDecimal.TEN, "KRW"));
+        var key = persist(BillingKey.create(org, "fixture-" + code, "Fixture"));
+        var subscription = Subscription.create(org, plan, key);
+        subscription.activate(LocalDateTime.now());
+        persist(subscription);
     }
 
     private User readUser(Organization org, String loginId, RoleCode role) {

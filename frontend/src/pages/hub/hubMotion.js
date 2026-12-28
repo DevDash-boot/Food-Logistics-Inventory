@@ -12,6 +12,7 @@ import {
   TRUCK_Z,
 } from './hubLayout.js'
 import { createCell } from './hubCell.js'
+import { createFollowers } from './hubJobDrive.js'
 import { drive, liftTo, pause, roundPath, shift, slideTo, turnTo, waitFor } from './hubDrive.js'
 
 const FACE_FRONT = 0 // +z, 하역장 쪽
@@ -22,7 +23,8 @@ const FORK_LOW = 0.12
 const ITEM_GAP = 1.35
 const TRUCK_TRAVEL = { arrive: 7, leave: 6 }
 
-export function createMotion({ onTruck } = {}) {
+// followJobs면 적치·피킹 지게차가 실제 작업을 따라간다
+export function createMotion({ onTruck, followJobs = false } = {}) {
   let nextLoad = 0
   const loads = new Set()
   const makeLoad = (x, y, z) => {
@@ -294,9 +296,11 @@ export function createMotion({ onTruck } = {}) {
       }
     }
 
-  addVehicle('F-01', 'forklift', in2.x, LANES.front, FACE_FRONT, putawayScript, '적치')
+  const followers = createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays, inBay: in2, roomAt })
+
+  addVehicle('F-01', 'forklift', in2.x, LANES.front, FACE_FRONT, followJobs ? followers.putawayScript : putawayScript, '적치')
   addVehicle('F-02', 'forklift', in1.x, LANES.dock, FACE_FRONT, unloader(in1), '하차')
-  addVehicle('F-03', 'forklift', 7, LANES.front, FACE_BACK, pickScript, '피킹')
+  addVehicle('F-03', 'forklift', 7, LANES.front, FACE_BACK, followJobs ? followers.pickScript : pickScript, '피킹')
   addVehicle('F-04', 'forklift', in2.x, LANES.dock, FACE_FRONT, unloader(in2), '하차')
   addVehicle('A-01', 'agv', out1.x, AGV_STOPS.pick, FACE_FRONT, loader(out1), '상차')
   addVehicle('A-02', 'agv', out2.x, AGV_STOPS.pick, FACE_FRONT, loader(out2), '상차')
@@ -390,5 +394,5 @@ export function createMotion({ onTruck } = {}) {
     })
   }
 
-  return { step, settle, setWork, vehicles, loads, bays, cell }
+  return { step, settle, setWork, setJobs: followers.setJobs, setPlaces: followers.setPlaces, vehicles, loads, bays, cell }
 }

@@ -362,6 +362,13 @@ a.kpi:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.kpi span {
+  margin-left: var(--space-2);
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .kpi[data-tone='warn'] :is(small, strong) {
   color: var(--color-current);
 }
@@ -424,6 +431,20 @@ a.kpi:hover {
 .form-error {
   margin: 0;
   color: var(--color-error);
+}
+
+/* 화면 공통 오류, 불러오는 중, 빈 목록 */
+.page-loading {
+  color: var(--color-muted);
+}
+
+.page-empty {
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-muted);
+  text-align: center;
 }
 
 /* 로그인 */

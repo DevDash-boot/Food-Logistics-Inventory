@@ -1,2 +1,48 @@
-// [B 담당] 상품·창고·재고 API 호출 함수를 모아 둔다. api/client.js의 get·post·patch·del을 써서 만든다.
-// 화면에서는 fetch를 직접 쓰지 않고 여기 함수를 가져다 쓴다.
+import { del, get, patch, post } from './client.js'
+
+export const products = query => get('/api/products', query)
+export const product = id => get('/api/products/' + id)
+export const saveProduct = (id, body) => id ? patch('/api/products/' + id, body) : post('/api/products', body)
+export const deleteProduct = id => del('/api/products/' + id)
+export const categories = categoryGroup => get('/api/product-categories', { categoryGroup })
+export const saveCategory = (id, body) => id ? patch('/api/product-categories/' + id, body) : post('/api/product-categories', body)
+export const deleteCategory = id => del('/api/product-categories/' + id)
+export const suppliers = query => get('/api/suppliers', query)
+export const saveSupplier = (id, body) => id ? patch('/api/suppliers/' + id, body) : post('/api/suppliers', body)
+export const deleteSupplier = id => del('/api/suppliers/' + id)
+
+export const locationStock = (id, query) => get('/api/inventory/locations/' + id, query)
+export const transactions = page => get('/api/inventory/transactions', { page })
+export const movements = query => get('/api/inventory/movements', query)
+export const createMovement = body => post('/api/inventory/movements', body)
+export const startMovement = id => post('/api/inventory/movements/' + id + '/start')
+export const cancelMovement = id => post('/api/inventory/movements/' + id + '/cancel')
+export const completeMovement = id => post('/api/inventory/movements/' + id + '/complete')
+
+export const stocktakes = page => get('/api/stocktakes', { page })
+export const stocktake = id => get('/api/stocktakes/' + id)
+export const createStocktake = body => post('/api/stocktakes', body)
+export const completeStocktake = (id, lines) => post('/api/stocktakes/' + id + '/complete', { lines })
+export const cancelStocktake = id => post('/api/stocktakes/' + id + '/cancel')
+export const adjust = body => post('/api/inventory/adjustments', body)
+
+export const fetchLot = (lotNumber) => get('/api/inventory/lots/' + encodeURIComponent(lotNumber))
+
+// 목록 API에 검색·합계가 없어 메인 화면처럼 최대 네 쪽씩 조회한다.
+export async function fetchInventory(filter, signal) {
+  const load = (page) => filter === 'EXPIRING'
+    ? get('/api/inventory/expiring', { page })
+    : get('/api/inventory', { page, status: filter || undefined })
+
+  const first = await load(0)
+  const rows = [...first.content]
+  for (let start = 1; start < first.totalPages; start += 4) {
+    signal.throwIfAborted()
+    const batch = Array.from({ length: Math.min(4, first.totalPages - start) }, (_, i) => load(start + i))
+    for (const page of await Promise.all(batch)) rows.push(...page.content)
+  }
+  if (rows.length !== first.totalElements || new Set(rows.map(row => row.id)).size !== rows.length) {
+    throw new Error('조회 중 재고 목록이 변경되었습니다. 다시 조회해 주세요.')
+  }
+  return { rows, size: first.size }
+}

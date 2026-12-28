@@ -1,11 +1,13 @@
 // [기능] 지시창. 입력 -> 응답 표시 -> 변경안 미리보기
 
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router'
 import { sendAssistantMessage } from '../../api/assistant.js'
 import { applyChanges, clearMarks, hasApplied, undoChanges } from './applyChanges.js'
 import { collectFields } from './collectFields.js'
 import { findScreen } from './screens.js'
+import { useOpenDialog } from './useOpenDialog.js'
 import assistantIcon from '../../assets/ai-assistant.png'
 import './AssistantPanel.css'
 
@@ -37,6 +39,9 @@ function AssistantPanel() {
   const [canUndo, setCanUndo] = useState(false)
   const [labels, setLabels] = useState(new Map())
   const elementsRef = useRef(new Map())
+  const dialog = useOpenDialog()
+  // 모달 밖은 눌리지 않아, 창이 열리면 그 안에 그린다
+  const place = (panel) => (dialog ? createPortal(panel, dialog) : panel)
 
   useEffect(() => {
     // 저장(폼 제출)하면 강조를 지운다
@@ -140,17 +145,17 @@ function AssistantPanel() {
   }
 
   if (!open) {
-    return (
+    return place(
       <div className="assistant">
         <button type="button" className="assistant-open" onClick={() => setOpen(true)}>
           <img src={assistantIcon} alt="" />
           AI 도우미
         </button>
-      </div>
+      </div>,
     )
   }
 
-  return (
+  return place(
     <aside className="assistant assistant-panel" aria-label="AI 도우미">
       <div className="assistant-head">
         <strong>
@@ -244,7 +249,7 @@ function AssistantPanel() {
           보내기
         </button>
       </form>
-    </aside>
+    </aside>,
   )
 }
 

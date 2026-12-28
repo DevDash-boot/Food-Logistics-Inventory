@@ -1,5 +1,6 @@
 package com.foodlogistics.demo;
 
+import com.foodlogistics.outbound.allocation.AllocationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -49,30 +50,31 @@ class DemoDataInitializerTest {
 
     @Autowired DemoDataInitializer initializer;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AllocationService allocationService;
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(123);
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(203);
-        assertThat(count("select count(*) from return_order_tb")).isEqualTo(100);
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(906);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(908);
+        assertThat(count("select count(*) from return_order_tb")).isEqualTo(36);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
     }
 
     @Test
     void 출고_상태가_단계별로_나뉜다() {
-        assertThat(orders("SHIPPED")).isEqualTo(105);
+        assertThat(orders("SHIPPED")).isEqualTo(795);
         assertThat(orders("INSPECTING")).isEqualTo(15);
         assertThat(orders("PICKING")).isEqualTo(15);
-        assertThat(orders("ALLOCATED")).isEqualTo(30);
-        assertThat(orders("WAITING_STOCK")).isEqualTo(8);
-        assertThat(orders("REQUESTED")).isEqualTo(25);
+        assertThat(orders("ALLOCATED")).isEqualTo(40);
+        assertThat(orders("WAITING_STOCK")).isEqualTo(9);
+        assertThat(orders("REQUESTED")).isEqualTo(29);
         assertThat(orders("CANCELLED")).isEqualTo(5);
-        assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(30);
+        assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(40);
     }
 
     @Test
     void 재고_부족_요청은_가용_재고보다_많지만_지나치게_크지_않다() {
-        assertThat(count("select max(requested_quantity) from outbound_line_tb")).isLessThanOrEqualTo(1_300);
+        assertThat(count("select max(requested_quantity) from outbound_line_tb")).isLessThanOrEqualTo(300);
         assertThat(count("select count(*) from outbound_order_tb o join outbound_line_tb l on l.outbound_order_id = o.id "
                 + "where o.status = 'WAITING_STOCK' and l.requested_quantity <= (select sum(b.available_quantity) "
                 + "from inventory_balance_tb b join inventory_lot_tb t on t.id = b.inventory_lot_id "
@@ -80,12 +82,37 @@ class DemoDataInitializerTest {
     }
 
     @Test
+    void 하루_넘게_기다리는_부분_할당을_만든다() {
+        Long orgId = jdbc.queryForObject("select organization_id from user_tb where login_id = 'demo-admin'", Long.class);
+
+        assertThat(allocationService.partialAllocations(orgId, 24 * 60)).singleElement()
+                .satisfies(partial -> {
+                    assertThat(partial.allocatedQuantity()).isEqualTo(20);
+                    // 자동 해제 전
+                    assertThat(partial.elapsedMinutes()).isBetween(24 * 60L, 48 * 60L - 1);
+                });
+    }
+
+    @Test
+    void 할당_시연용_요청은_수량이_작다() {
+        assertThat(count("select count(*) from outbound_order_tb o join outbound_line_tb l on l.outbound_order_id = o.id "
+                + "where o.status = 'REQUESTED' and l.requested_quantity > 20")).isZero();
+    }
+
+    @Test
+    void 리콜_LOT는_처리_중인_출고를_막지_않는다() {
+        assertThat(count("select count(*) from lot_recall_tb where active = true")).isEqualTo(3);
+        assertThat(count("select count(*) from allocation_tb a join lot_recall_tb r on r.lot_id = a.inventory_lot_id "
+                + "where r.active = true and a.status in ('ALLOCATED', 'PICKED')")).isZero();
+    }
+
+    @Test
     void 반품_상태가_단계별로_나뉜다() {
-        assertThat(returns("REQUESTED")).isEqualTo(40);
-        assertThat(returns("INSPECTING")).isEqualTo(20);
-        assertThat(returns("RESTOCKED")).isEqualTo(20);
-        assertThat(returns("DISPOSED")).isEqualTo(10);
-        assertThat(returns("QUARANTINED")).isEqualTo(10);
+        assertThat(returns("REQUESTED")).isEqualTo(8);
+        assertThat(returns("INSPECTING")).isEqualTo(6);
+        assertThat(returns("RESTOCKED")).isEqualTo(12);
+        assertThat(returns("DISPOSED")).isEqualTo(5);
+        assertThat(returns("QUARANTINED")).isEqualTo(5);
     }
 
     @Test
@@ -102,40 +129,58 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(112);
-        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(7);
-        assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(3);
-        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(7);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(872);
+        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(16);
+    }
+
+    @Test
+    void 진행_중인_입고가_단계마다_두_자리다() {
+        assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(18);
+        assertThat(count("select count(*) from inbound_order_tb where status in ('PASSED', 'PARTIAL_PASSED')")).isEqualTo(12);
+        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(16);
+    }
+
+    @Test
+    void 긴급_대기는_한_자리이고_단계마다_있다() {
+        assertThat(count("select count(*) from outbound_order_tb where priority = 'HIGH' "
+                + "and status not in ('SHIPPED', 'CANCELLED')")).isEqualTo(7);
+        assertThat(jdbc.queryForList("select distinct status from outbound_order_tb where priority = 'HIGH' "
+                + "and status not in ('SHIPPED', 'CANCELLED')", String.class))
+                .containsExactlyInAnyOrder("REQUESTED", "WAITING_STOCK", "ALLOCATED", "PICKING");
     }
 
     @Test
     void 다시_실행해도_중복_생성하지_않는다() {
         initializer.run();
 
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(203);
-        assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(2);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(908);
+        assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(9);
     }
 
     @Test
     void 오늘_출고_예정과_게시판_데이터를_만든다() {
         assertThat(jdbc.queryForObject("select count(*) from outbound_order_tb where status <> 'SHIPPED' and cast(requested_date as date) = ?",
                 Integer.class, TODAY))
-                .isEqualTo(6);
+                .isEqualTo(20);
         assertThat(count("select count(*) from board_post_tb where post_type = 'NOTICE'")).isEqualTo(10);
         assertThat(count("select count(*) from board_post_tb where post_type = 'HANDOVER'")).isEqualTo(50);
-        assertThat(count("select count(*) from board_post_tb where status = 'DONE'")).isEqualTo(17);
-        assertThat(count("select count(*) from board_comment_tb")).isEqualTo(25);
+        assertThat(count("select count(*) from board_post_tb where status = 'DONE'")).isEqualTo(38);
+        assertThat(count("select count(*) from board_comment_tb")).isEqualTo(40);
     }
 
     @Test
     void 부가_기능_데이터를_만든다() {
         assertThat(count("select count(*) from product_category")).isEqualTo(5);
         assertThat(count("select count(*) from picking_wave_tb")).isEqualTo(3);
-        assertThat(count("select count(*) from lot_recall_tb")).isEqualTo(2);
+        assertThat(count("select count(*) from lot_recall_tb")).isEqualTo(5);
         assertThat(count("select count(*) from return_to_supplier_tb")).isEqualTo(2);
-        assertThat(count("select count(*) from inventory_disposal_request_tb")).isEqualTo(4);
-        assertThat(count("select count(*) from stocktake_tb")).isEqualTo(3);
-        assertThat(count("select count(*) from inventory_adjustment_tb")).isEqualTo(1);
+        assertThat(count("select count(*) from inventory_disposal_request_tb")).isEqualTo(10);
+        assertThat(count("select count(*) from stocktake_tb")).isEqualTo(8);
+        assertThat(count("select count(*) from inventory_adjustment_tb")).isEqualTo(4);
+        assertThat(count("select count(*) from inventory_movement_tb")).isEqualTo(24);
+        assertThat(count("select count(*) from inventory_movement_tb where status = 'COMPLETED'")).isEqualTo(18);
+        assertThat(count("select count(*) from payment_tb")).isEqualTo(5);
+        assertThat(count("select count(*) from subscription_tb")).isEqualTo(1);
         assertThat(jdbc.queryForList("select cutoff_time from outbound_setting_tb", LocalTime.class))
                 .containsExactly(LocalTime.of(15, 0));
     }
@@ -166,6 +211,37 @@ class DemoDataInitializerTest {
         assertThat(count("select count(*) from inventory_lot_tb where expiration_date <= manufactured_date")).isZero();
     }
 
+    // 중소 규모 물류센터 기준, 재고 8,000~15,000개와 하루 입고·출고 300~600개
+    @Test
+    void 하루_물량과_재고가_중소_규모_물류센터에_맞는다() {
+        assertThat(count("select count(*) from product")).isBetween(300, 800);
+        assertThat(count("select sum(available_quantity + allocated_quantity + quarantined_quantity) from inventory_balance_tb"))
+                .isBetween(8_000, 15_000);
+        assertThat(count("select count(*) from user_role_tb")).isEqualTo(9);
+        for (LocalDate day : lastDays(14)) {
+            assertThat(onDay("select count(*) from outbound_order_tb where cast(shipped_at as date) = ?", day))
+                    .as("출고 건수 %s", day).isBetween(50, 120);
+            assertThat(onDay("select sum(l.quantity) from picking_line_tb l join picking_task_tb p on p.id = l.picking_task_id "
+                    + "join outbound_order_tb o on o.id = p.outbound_order_id where cast(o.shipped_at as date) = ?", day))
+                    .as("출고 수량 %s", day).isBetween(300, 600);
+            assertThat(onDay("select count(distinct inbound_order_id) from putaway_task_tb "
+                    + "where status = 'COMPLETED' and cast(completed_at as date) = ?", day))
+                    .as("입고 건수 %s", day).isBetween(30, 60);
+            assertThat(onDay("select sum(available_delta) from inventory_transaction_tb "
+                    + "where type = 'PUTAWAY' and cast(created_at as date) = ?", day))
+                    .as("입고 수량 %s", day).isBetween(300, 600);
+        }
+    }
+
+    @Test
+    void 인수인계는_분류별_담당자가_쓰고_번호_없는_제목이다() {
+        assertThat(count("select count(distinct writer_id) from board_post_tb where post_type = 'HANDOVER'")).isEqualTo(9);
+        assertThat(jdbc.queryForList("select title from board_post_tb where post_type = 'HANDOVER'", String.class))
+                .doesNotHaveDuplicates()
+                .noneMatch(title -> title.matches(".* \\d+$"));
+        assertThat(count("select max(id) from board_post_tb where post_type = 'HANDOVER'")).isEqualTo(50);
+    }
+
     @Test
     void 오늘_출고량이_오늘_입고량과_비슷한_규모다() {
         int received = jdbc.queryForObject("select sum(available_delta) from inventory_transaction_tb "
@@ -185,6 +261,10 @@ class DemoDataInitializerTest {
 
     private List<LocalDate> lastDays(int count) {
         return IntStream.range(0, count).mapToObj(i -> TODAY.minusDays(count - 1L - i)).toList();
+    }
+
+    private int onDay(String sql, LocalDate day) {
+        return jdbc.queryForObject(sql, Integer.class, day);
     }
 
     private int orders(String status) {

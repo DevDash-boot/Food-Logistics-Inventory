@@ -341,12 +341,44 @@ class PickingFlowApiTest {
     }
 
     @Test
-    void 합격한_출고_요청은_다시_검수할_수_없다() throws Exception {
+    void 합격한_출고_요청을_다시_합격으로_검수하면_409다() throws Exception {
         completedTask();
         inspect("PASSED", null).andExpect(status().isCreated());
 
         expectInvalidState(inspect("PASSED", null));
-        expectInvalidState(inspect("FAILED", "다시 검수"));
+        assertThat(shippingInspectionRepository.findAll()).filteredOn(
+                inspection -> inspection.getOutboundOrder().getId().equals(orderId)).hasSize(1);
+    }
+
+    @Test
+    void 합격을_불합격으로_정정하면_확정이_막히고_다시_피킹해_합격할_수_있다() throws Exception {
+        PickingTask task = completedTask();
+        inspect("PASSED", null).andExpect(status().isCreated());
+
+        inspect("FAILED", "합격을 잘못 누름")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.outboundStatus").value("PICKING"));
+
+        expectInvalidState(mockMvc.perform(post(ORDER + "/confirm", orderId)));
+        expectAllocationStatus("ALLOCATED");
+        assertThat(stock.balance(1).getAllocated()).isEqualTo(6);
+        assertThat(stock.balance(2).getAllocated()).isEqualTo(4);
+
+        start(task).andExpect(status().isOk());
+        complete(task, line(task, 0, 6, null), line(task, 1, 4, null)).andExpect(status().isOk());
+        // 정정 전 합격으로는 확정 불가
+        expectInvalidState(mockMvc.perform(post(ORDER + "/confirm", orderId)));
+        inspect("PASSED", null).andExpect(status().isCreated());
+    }
+
+    @Test
+    void 합격을_정정할_때도_사유가_필요하고_보류할_수_있다() throws Exception {
+        PickingTask task = completedTask();
+        inspect("PASSED", null).andExpect(status().isCreated());
+
+        expectValidationFailed(inspect("FAILED", " "));
+        hold("FAILED").andExpect(status().isCreated());
+        expectInvalidState(start(task));
     }
 
     // ---------- 입력 검증 ----------

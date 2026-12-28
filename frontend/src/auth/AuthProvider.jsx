@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fetchMe, login } from '../api/auth.js'
+import { fetchMe, login, logout as endSession } from '../api/auth.js'
 import { setUnauthorizedHandler } from '../api/client.js'
-import { clearSession, getStoredUser, setStoredUser } from '../api/session.js'
+import { getStoredUser, setStoredUser } from '../api/session.js'
 import { AuthContext } from './authContext.js'
 
 function AuthProvider({ children }) {
@@ -9,7 +9,7 @@ function AuthProvider({ children }) {
   const [user, setUser] = useState(getStoredUser)
 
   const logout = useCallback(() => {
-    clearSession()
+    endSession()
     setUser(null)
   }, [])
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as api from '../../api/outbound.js'
-import { ErrorText } from './PageState.jsx'
+import { ErrorText } from '../../components/PageState.jsx'
 import { PRIORITY_LABELS } from './status.js'
 
 // 출고 요청 변경. 할당 뒤에는 우선순위만 바꿀 수 있고, 달라진 값만 서버에 보낸다

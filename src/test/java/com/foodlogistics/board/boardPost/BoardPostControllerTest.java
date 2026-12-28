@@ -953,11 +953,42 @@ class BoardPostControllerTest {
 
         assertThat(auditLogs()).extracting(AuditLog::getAction, AuditLog::getTargetId, log -> log.getUser().getId())
                 .containsExactly(
+                        tuple("NOTICE_CREATED", notice, adminId),
                         tuple("BOARD_COMMENT_DELETED", comment, writerId),
                         tuple("HANDOVER_DELETED", handover, writerId),
                         tuple("NOTICE_DELETED", notice, adminId));
-        assertThat(auditLogs().get(2).getChangeSummary())
+        assertThat(auditLogs().get(3).getChangeSummary())
                 .isEqualTo("작성자 " + adminId + ", 제목: " + "가".repeat(200));
+    }
+
+    @Test
+    void 공지를_등록하고_수정하면_바뀐_항목을_감사_로그에_남긴다() throws Exception {
+        long notice = createNotice("처음 제목", false);
+
+        send(patch(NOTICES + "/{id}", notice), noticeJson("바꾼 제목", "본문", true)).andExpect(status().isOk());
+        send(patch(NOTICES + "/{id}", notice), """
+                { "title": "바꾼 제목", "content": "바꾼 본문", "pinned": true, "displayStartDate": "2030-01-01" }
+                """).andExpect(status().isOk());
+
+        assertThat(auditLogs()).extracting(AuditLog::getAction, AuditLog::getTargetId,
+                        log -> log.getUser().getId(), AuditLog::getChangeSummary)
+                .containsExactly(
+                        tuple("NOTICE_CREATED", notice, adminId, "제목: 처음 제목"),
+                        tuple("NOTICE_UPDATED", notice, adminId, "변경: 제목, 고정 여부 / 제목: 바꾼 제목"),
+                        tuple("NOTICE_UPDATED", notice, adminId, "변경: 본문, 노출 기간 / 제목: 바꾼 제목"));
+    }
+
+    @Test
+    void 공지_저장이_거부되거나_바뀐_내용이_없으면_감사_로그를_남기지_않는다() throws Exception {
+        long notice = createNotice("그대로", false);
+
+        send(patch(NOTICES + "/{id}", notice), noticeJson("그대로", "본문", false)).andExpect(status().isOk());
+        send(patch(NOTICES + "/{id}", notice), noticeJson(" ", "본문", false)).andExpect(status().isBadRequest());
+        loginStaff(writerId);
+        send(post(NOTICES), noticeJson("직원 공지", "본문", false)).andExpect(status().isForbidden());
+        send(patch(NOTICES + "/{id}", notice), noticeJson("직원 수정", "본문", false)).andExpect(status().isForbidden());
+
+        assertThat(auditLogs()).extracting(AuditLog::getAction).containsExactly("NOTICE_CREATED");
     }
 
     @Test

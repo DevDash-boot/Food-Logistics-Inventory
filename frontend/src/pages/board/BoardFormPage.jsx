@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import {
   createHandover,
   createNotice,
@@ -8,6 +9,7 @@ import {
   updateHandover,
   updateNotice,
 } from '../../api/board.js'
+import { ErrorText } from '../../components/PageState.jsx'
 import { CATEGORY_LABELS } from './labels.js'
 import './board.css'
 
@@ -42,7 +44,7 @@ function BoardFormPage({ kind }) {
           outboundOrderId: post.outboundOrderId ?? null,
         })
       })
-      .catch((e) => !ignore && setError(e.message))
+      .catch((e) => !ignore && setError(errorMessage(e)))
     return () => {
       ignore = true
     }
@@ -67,7 +69,7 @@ function BoardFormPage({ kind }) {
       }
       navigate(`/board/${kind}/${saved.id}`)
     } catch (err) {
-      setError(err.message)
+      setError(errorMessage(err))
       setSubmitting(false)
     }
   }
@@ -107,11 +109,7 @@ function BoardFormPage({ kind }) {
             목록 맨 위에 고정
           </label>
         )}
-        {error && (
-          <p className="bd-error" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText className="bd-gap">{error}</ErrorText>
         <div className="bd-actions">
           <button type="submit" className="bd-btn bd-btn-main" disabled={submitting}>
             {editing ? '수정 저장' : '글 올리기'}

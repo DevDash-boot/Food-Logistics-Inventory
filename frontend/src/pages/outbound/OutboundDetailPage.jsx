@@ -6,7 +6,7 @@ import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import OutboundEditForm from './OutboundEditForm.jsx'
 import OutboundHistory from './OutboundHistory.jsx'
-import { ErrorText, Loading } from './PageState.jsx'
+import { ErrorText, Loading } from '../../components/PageState.jsx'
 import { CANCEL_REASON_LABELS, PRIORITY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './status.js'
 import './outbound.css'
 
@@ -120,6 +120,8 @@ function OutboundDetailPage() {
   const beforeAllocation = status === 'REQUESTED' || status === 'WAITING_STOCK'
   const editable = canWork && status !== 'SHIPPED' && status !== 'CANCELLED'
   const allocatedTotal = task ? task.lines.reduce((sum, line) => sum + line.allocatedQuantity, 0) : 0
+  // 시작과 완료를 묶음 단위로만 받는 작업
+  const inWave = task?.waveId != null
   const pickedTotal = task ? task.lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : 0
   const shortTotal = allocatedTotal - pickedTotal
 
@@ -152,6 +154,16 @@ function OutboundDetailPage() {
     <button type="button" className={`ob-btn ${kind}`} disabled={busy} onClick={onClick}>
       {label}
     </button>
+  )
+
+  const failReasonInput = (
+    <input
+      className="ob-input"
+      placeholder="불합격 사유"
+      aria-label="불합격 사유"
+      value={reason}
+      onChange={(e) => setReason(e.target.value)}
+    />
   )
 
   return (
@@ -287,7 +299,7 @@ function OutboundDetailPage() {
                     <td data-label="LOT">{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
                     <td data-label="유통기한">{line.expirationDate ?? '-'}</td>
                     <td className="ob-num" data-label="할당 수량">{line.allocatedQuantity}</td>
-                    {canWork && status === 'PICKING' && task.pickingStatus === 'IN_PROGRESS' ? (
+                    {canWork && status === 'PICKING' && task.pickingStatus === 'IN_PROGRESS' && !inWave ? (
                       <>
                         <td data-label="피킹 수량">
                           <input
@@ -322,6 +334,12 @@ function OutboundDetailPage() {
             </table>
           </div>
         </section>
+      )}
+
+      {canWork && inWave && (status === 'ALLOCATED' || status === 'PICKING') && (
+        <p className="ob-muted" role="status">
+          묶음 #{task.waveId}에 속한 작업입니다. <Link to="/outbound/picking">피킹 화면</Link>에서 묶음 단위로 처리해 주세요.
+        </p>
       )}
 
       <ErrorText className="ob-section">{error}</ErrorText>
@@ -366,7 +384,7 @@ function OutboundDetailPage() {
       {canWork && status === 'ALLOCATED' && task && (
         <div className="ob-actions">
           {button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))}
-          {button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
+          {!inWave && button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
         </div>
       )}
 
@@ -377,8 +395,9 @@ function OutboundDetailPage() {
               run(() => api.releaseOrder(id), '리콜된 LOT가 있을 때만 풀 수 있습니다. 잡아 둔 재고를 풀까요?'),
             )}
           {task.pickingStatus === 'PENDING' &&
+            !inWave &&
             button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
-          {task.pickingStatus === 'IN_PROGRESS' && button('피킹 완료', completePicking, 'ob-btn-primary')}
+          {task.pickingStatus === 'IN_PROGRESS' && !inWave && button('피킹 완료', completePicking, 'ob-btn-primary')}
           {task.pickingStatus === 'ON_HOLD' && (
             <>
               <span className="ob-muted">검수 불합격으로 보류 중입니다.</span>
@@ -393,19 +412,28 @@ function OutboundDetailPage() {
           <section className="ob-section">
             <h2>출고 검수</h2>
             {order.inspectionResult === 'PASSED' ? (
-              <p role="status">검수에 합격했습니다.{pickedTotal > 0 && ' 아래에서 출고를 확정해 주세요.'}</p>
+              <>
+                <p role="status">검수에 합격했습니다.{pickedTotal > 0 && ' 아래에서 출고를 확정해 주세요.'}</p>
+                <p className="ob-muted">합격을 잘못 눌렀다면 확정하기 전에 불합격으로 정정할 수 있습니다. 정정하면 처음부터 다시 피킹합니다.</p>
+                <div className="ob-actions">
+                  {failReasonInput}
+                  {button(
+                    '불합격으로 정정',
+                    () =>
+                      run(
+                        () => api.inspectOrder(id, 'FAILED', reason),
+                        '합격을 불합격으로 바꿀까요? 입력한 피킹 수량이 지워지고 다시 피킹해야 합니다.',
+                      ),
+                    'ob-btn-danger',
+                  )}
+                </div>
+              </>
             ) : (
               <div className="ob-actions">
-                <input
-                  className="ob-input"
-                  placeholder="불합격 사유"
-                  aria-label="불합격 사유"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
+                {failReasonInput}
                 {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
                 {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true)), 'ob-btn-danger')}
-                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null)))}
+                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null), '검수 합격으로 기록할까요?'))}
               </div>
             )}
           </section>

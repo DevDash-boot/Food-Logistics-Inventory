@@ -14,7 +14,7 @@ import {
 } from '../../api/outbound.js'
 import { ADMIN, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
-import { Empty, ErrorText, Loading } from './PageState.jsx'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { formatDateTime, toDateInput } from './status.js'
 import './outbound.css'
 import './picking.css'

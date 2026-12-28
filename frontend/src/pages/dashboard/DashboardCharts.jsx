@@ -89,7 +89,7 @@ function DashboardCharts({ summary, summaryFailed }) {
           state={progress.state}
           table={{ head: ['단계', '건수'], rows: progress.rows.map((row) => [row.label, count(row)]), empty: '처리 중인 출고가 없습니다.' }}
         >
-          <Donut rows={progress.rows} unit="건" caption="처리 중 주문" />
+          <Donut rows={progress.rows} unit="건" caption="처리 중 출고" />
         </ChartCard>
         <ChartCard
           title="온도대별 보관 사용률"

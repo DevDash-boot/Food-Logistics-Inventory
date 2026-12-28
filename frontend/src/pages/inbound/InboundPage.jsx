@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { errorMessage } from '../../api/client.js'
 import { fetchInboundOrders } from '../../api/inbound.js'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import './inbound.css'
 
 const statuses = {
@@ -97,16 +98,13 @@ function InboundPage() {
       </div>
 
       {error ? (
-        <div className="inbound-message" role="alert">
-          <p className="form-error">{error}</p>
-          <button type="button" onClick={() => load({})}>다시 시도</button>
-        </div>
+        <ErrorText onRetry={() => load({})}>{error}</ErrorText>
       ) : !result ? (
-        <div className="inbound-message" role="status">입고 요청을 불러오는 중입니다.</div>
+        <Loading />
       ) : !result.content.length ? (
-        <div className="inbound-message" role="status">
+        <Empty>
           {query.status || query.supplierId ? '조건에 맞는 입고 요청이 없습니다.' : '등록된 입고 요청이 없습니다.'}
-        </div>
+        </Empty>
       ) : (
         <>
           <InboundTable orders={result.content} />

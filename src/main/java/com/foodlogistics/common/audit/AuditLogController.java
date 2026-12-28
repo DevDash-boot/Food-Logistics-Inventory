@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 
@@ -25,11 +26,15 @@ public class AuditLogController {
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<AuditLogRes>>> search(
             @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) String targetType,
+            @RequestParam(required = false) Long targetId,
             @ParameterObject @AllowedSort({"createdAt", "id", "action", "targetType"}) Pageable pageable
             ) {
         PageResponse<AuditLogRes> result =
                 auditLogService.searchByOrganization(
                         principal.organizationId(),
+                        targetType,
+                        targetId,
                         pageable
                 );
 

@@ -96,6 +96,60 @@ class AuditLogControllerTest {
     }
 
     @Test
+    void 감사로그는_대상_유형과_ID로_걸러진다() throws Exception {
+        Organization organization = organizationRepository.save(
+                new Organization(null, OrganizationStatus.ACTIVE, "필터 조직")
+        );
+        User user = userRepository.save(
+                new User(null, "audit-filter-user", "encoded-password",
+                        "감사 사용자", organization, UserStatus.ACTIVE)
+        );
+        Organization otherOrganization = organizationRepository.save(
+                new Organization(null, OrganizationStatus.ACTIVE, "필터 다른 조직")
+        );
+        User otherUser = userRepository.save(
+                new User(null, "audit-filter-other", "encoded-password",
+                        "다른 사용자", otherOrganization, UserStatus.ACTIVE)
+        );
+        auditLogRepository.save(AuditLog.create(
+                organization, user, "A", "ReturnOrder", 1L, "대상", LocalDateTime.now()));
+        auditLogRepository.save(AuditLog.create(
+                organization, user, "B", "ReturnOrder", 2L, "다른 ID", LocalDateTime.now()));
+        auditLogRepository.save(AuditLog.create(
+                organization, user, "C", "OutboundOrder", 1L, "다른 유형", LocalDateTime.now()));
+        auditLogRepository.save(AuditLog.create(
+                otherOrganization, otherUser, "D", "ReturnOrder", 1L, "다른 조직", LocalDateTime.now()));
+
+        RequestPostProcessor admin = admin(user.getId(), organization.getId());
+
+        mockMvc.perform(get("/api/audit-logs?targetType=ReturnOrder&targetId=1").with(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].action").value("A"));
+        mockMvc.perform(get("/api/audit-logs?targetType=ReturnOrder").with(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+        mockMvc.perform(get("/api/audit-logs").with(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(3));
+    }
+
+    @Test
+    void 대상_유형_없이_ID만_보내면_400() throws Exception {
+        mockMvc.perform(get("/api/audit-logs?targetId=1").with(admin(1L, 1L)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    private RequestPostProcessor admin(Long userId, Long organizationId) {
+        JwtPrincipal principal = new JwtPrincipal(
+                userId, organizationId, "audit-admin",
+                List.of(new SimpleGrantedAuthority("ROLE_ORG_ADMIN")));
+        return authentication(new UsernamePasswordAuthenticationToken(
+                principal, null, principal.authorities()));
+    }
+
+    @Test
     void 조직_관리자가_아니면_감사로그_조회는_403_FORBIDDEN() throws Exception {
         JwtPrincipal principal = new JwtPrincipal(
                 1L,

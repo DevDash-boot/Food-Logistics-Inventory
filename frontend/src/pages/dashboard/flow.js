@@ -4,15 +4,15 @@ import { STAGE_STATUSES, STATUS_LABELS, countOf } from '../outbound/status.js'
 const sumOf = (counts, codes) => codes.reduce((total, code) => total + counts[code], 0)
 const detail = (summary, statuses) => statuses.map((code) => `${STATUS_LABELS[code]} ${summary.statusCounts[code] ?? 0}`)
 
-export const inboundStages = (counts) => [
+export const inboundStages = (counts, received) => [
   { label: '입고 예정', value: counts && counts.REQUESTED },
   { label: '입고 검수', value: counts && sumOf(counts, ['INSPECTING', 'PASSED', 'PARTIAL_PASSED']) },
   { label: '적치', value: counts && counts.PUTAWAY_PENDING },
-  { label: '입고 완료', value: counts && counts.COMPLETED, done: true },
+  // 요약 카드와 같은 오늘 적치 완료 건수
+  { label: '오늘 입고', value: received && received.orders, notes: counts && [`누적 ${counts.COMPLETED}`], done: true },
 ]
 
 export function outboundStages(summary, shipped) {
-  const done = summary && countOf(summary, ['SHIPPED'])
   const stage = (label, name, to) => ({
     label,
     to,
@@ -23,8 +23,8 @@ export function outboundStages(summary, shipped) {
     stage('할당 대기', 'allocation', '/outbound/allocation'),
     stage('피킹', 'picking', '/outbound/picking'),
     stage('출고 검수', 'inspection', '/outbound/inspection'),
-    // 누적 건수라서 오늘 확정한 건수를 나눠 보여 준다
-    { label: '출고 완료', to: '/outbound', value: done, notes: summary && shipped && [`오늘 ${shipped.orders}`, `이전 ${done - shipped.orders}`], done: true },
+    // 요약 카드와 같은 오늘 출고 확정 건수
+    { label: '오늘 출고', to: '/outbound', value: shipped && shipped.orders, notes: summary && [`누적 ${countOf(summary, ['SHIPPED'])}`], done: true },
   ]
 }
 

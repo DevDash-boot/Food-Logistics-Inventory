@@ -23,24 +23,23 @@ public class AuditLogService {
     private final UserRepository userRepository;
 
     public PageResponse<AuditLogRes> searchByOrganization(
-            Long organizationId,
-            Pageable pageable
-    ) {
-        // 정렬을 지정하지 않으면 최신 로그부터 조회한다.
+            Long organizationId, String targetType, Long targetId, Pageable pageable) {
+        String type = targetType == null || targetType.isBlank() ? null : targetType;
+        // 대상 ID 단독 조회 차단
+        if (targetId != null && type == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "targetId는 targetType과 함께 보내야 합니다");
+        }
+        // 정렬 미지정 시 최신순
         Pageable effectivePageable = pageable.getSort().isUnsorted()
-                ? PageRequest.of(
-                pageable.getPageNumber(),
-                pageable.getPageSize(),
-                Sort.by(Sort.Direction.DESC, "createdAt", "id")
-        )
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                        Sort.by(Sort.Direction.DESC, "createdAt", "id"))
                 : pageable;
-
         return PageResponse.from(
                 auditLogRepository
-                        .searchByOrganization(organizationId, effectivePageable)
-                        .map(AuditLogRes::new)
-        );
+                        .searchByTargetFilter(organizationId, type, targetId, effectivePageable)
+                        .map(AuditLogRes::new));
     }
+  
     @Transactional
     public void record(
             Long organizationId,

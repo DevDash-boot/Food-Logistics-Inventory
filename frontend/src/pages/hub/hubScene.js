@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { createBackdrop, drawsOnCpu, markStill, setStill } from './hubBackdrop.js'
 import { buildClutter, buildColdRooms, buildConveyor, buildHall, buildRacks, buildScanners, buildYard, buildYardStack, mergeStatic, paintFloor } from './hubBuild.js'
 import { BAY, BAYS_PER_ROW, BELT, CELL, COLD_ROOMS, DOCK_BAYS, INSPECT_DESK, RACK_RECTS, SCALE, SCANNER } from './hubLayout.js'
+import { placeShelves } from './hubLive.js'
 import { createKit, disposeTag, makeAgv, makeBadge, makeForklift, makeLoad, makePin, makeRoute, makeTag, makeTruck, makeWorker } from './hubModels.js'
 import { createMotion } from './hubMotion.js'
 import { buildCell, buildOffice, buildPillars, buildScale, makeAmr, makeArm, makeCart, makePod } from './hubProps.js'
@@ -145,7 +146,7 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
   }
 
   // ---- 움직이는 것들 ----
-  const motion = createMotion({ onTruck: handleTruck })
+  const motion = createMotion({ onTruck: handleTruck, followJobs: !quiet })
 
   const movers = motion.vehicles.map((vehicle) => {
     const object = MODELS[vehicle.kind](kit)
@@ -338,10 +339,13 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
       object.rotation.y = vehicle.heading
       object.userData.pose(vehicle, time)
       if (vehicle.job) {
-        const text = vehicle.plan ? `${vehicle.job} 중` : vehicle.moving ? '이동 중' : '대기'
-        if (text !== mover.text) {
-          mover.text = text
-          mover.tag = putTag(object, mover.tag, { title: `${NAMES[vehicle.kind]} ${vehicle.name} · ${text}`, color: TAG_COLOR[vehicle.kind], priority: vehicle.plan ? 3 : 2 }, [0, TAG_HEIGHT[vehicle.kind], 0])
+        // 실제 작업을 맡은 지게차는 상품, 수량, 위치를 함께 적는다
+        const { task } = vehicle
+        const text = vehicle.note || (vehicle.plan ? `${vehicle.job} 중` : vehicle.moving ? '이동 중' : '대기')
+        const sub = task ? `${task.product} ${task.quantity}개 · ${task.locationCode ?? '위치 미정'}` : ''
+        if (`${text}|${sub}` !== mover.text) {
+          mover.text = `${text}|${sub}`
+          mover.tag = putTag(object, mover.tag, { title: `${NAMES[vehicle.kind]} ${vehicle.name} · ${text}`, sub, color: TAG_COLOR[vehicle.kind], priority: task ? 6 : vehicle.plan ? 3 : 2 }, [0, TAG_HEIGHT[vehicle.kind], 0])
         }
       }
       syncBadges(mover)
@@ -424,10 +428,17 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
       labelTruck(dock.bay, `${dock.kind === 'in' ? '입고' : '출고'} ${dock.id}`, `${dock.label} · ${dock.text}`)
     })
     motion.setWork({ docks, putaway: data.putaway, picking: data.picking })
+    motion.setPlaces(placeShelves(data.shelves ?? []).cells, data.coldCodes ?? {})
     if (!settled || reducedMotion) {
       settled = true
       motion.settle()
     }
+  }
+
+  // 움직임을 줄인 화면은 옮기는 장면 없이 맡은 작업만 보여 준다
+  function setJobs(result) {
+    const still = (part) => part && { ...part, moves: [] }
+    motion.setJobs(reducedMotion && result ? { pick: still(result.pick), putaway: still(result.putaway) } : result)
   }
 
   if (quiet) {
@@ -646,5 +657,5 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
     renderer.domElement.remove()
   }
 
-  return { dispose, setLive, setView, setRoutes, select, zoom, motion }
+  return { dispose, setLive, setJobs, setView, setRoutes, select, zoom, motion }
 }
