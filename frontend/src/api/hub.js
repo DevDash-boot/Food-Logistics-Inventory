@@ -53,24 +53,61 @@ export async function fetchStock(today) {
   return stock
 }
 
-// 시작일부터 날짜별로 적치를 마쳐 재고로 들어온 수량. 거래 이력은 최신순이라 시작일보다 앞선 기록에서 멈춘다
-export async function fetchReceivedByDate(from) {
-  const totals = {}
+const dateOf = (item) => item.createdAt.slice(0, 10)
+
+// 시작일부터 적치를 마쳐 재고로 들어온 거래. 거래 이력은 최신순이라 시작일보다 앞선 기록에서 멈춘다
+async function fetchPutawayRecords(from) {
+  const records = []
   for (let page = 0; ; page += 1) {
     const { content, totalPages } = await get('/api/inventory/transactions', { page })
-    content
-      .filter((item) => item.type === 'PUTAWAY' && item.createdAt.slice(0, 10) >= from)
-      .forEach((item) => {
-        const date = item.createdAt.slice(0, 10)
-        totals[date] = (totals[date] ?? 0) + item.availableDelta + item.quarantinedDelta
-      })
-    if (page + 1 >= totalPages || content.at(-1).createdAt.slice(0, 10) < from) {
-      return totals
+    records.push(...content.filter((item) => item.type === 'PUTAWAY' && dateOf(item) >= from))
+    if (page + 1 >= totalPages || dateOf(content.at(-1)) < from) {
+      return records
     }
   }
 }
 
-export const fetchReceivedOn = async (date) => (await fetchReceivedByDate(date))[date] ?? 0
+const quantityOf = (item) => item.availableDelta + item.quarantinedDelta
+
+// 날짜별로 적치를 마친 상품 수량
+export async function fetchReceivedByDate(from) {
+  const totals = {}
+  for (const item of await fetchPutawayRecords(from)) {
+    totals[dateOf(item)] = (totals[dateOf(item)] ?? 0) + quantityOf(item)
+  }
+  return totals
+}
+
+// LOT를 적치한 입고 요청 가운데 적치가 모두 끝난 건수. 거래 이력에 입고 요청 번호가 없어 적치 작업에서 찾는다
+async function countCompletedInbounds(lotNumbers) {
+  const remaining = new Set(lotNumbers)
+  const orderIds = new Set()
+  const unfinished = new Set()
+  for (let page = 0; remaining.size > 0; page += 1) {
+    const { content, totalPages } = await get('/api/putaway-tasks', { page, size: 100, sort: 'id,desc' })
+    content.forEach((task) => {
+      if (task.status !== 'COMPLETED') {
+        unfinished.add(task.inboundOrderId)
+      }
+      if (remaining.delete(task.lotNumber)) {
+        orderIds.add(task.inboundOrderId)
+      }
+    })
+    if (page + 1 >= totalPages) {
+      break
+    }
+  }
+  return [...orderIds].filter((id) => !unfinished.has(id)).length
+}
+
+// 하루 동안 적치를 마친 입고 요청 건수와 상품 수량
+export async function fetchReceivedOn(date) {
+  const records = (await fetchPutawayRecords(date)).filter((item) => dateOf(item) === date)
+  return {
+    orders: await countCompletedInbounds(records.map((item) => item.lotNumber)),
+    quantity: records.reduce((sum, item) => sum + quantityOf(item), 0),
+  }
+}
 
 // 지금 구독과 요금. 구독한 적이 없으면 null
 export async function fetchSubscription() {

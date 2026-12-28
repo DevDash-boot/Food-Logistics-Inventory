@@ -123,8 +123,8 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
 
   const kpis = [
     { key: 'stock', label: '전체 재고', value: count(stock), unit: '개', tone: 'amber' },
-    { key: 'out', label: '오늘 출고 완료', value: count(shipped?.quantity), unit: '개', tone: 'green' },
-    { key: 'in', label: '오늘 입고', value: count(received), unit: '개', tone: 'blue' },
+    { key: 'out', label: '오늘 출고 완료', value: count(shipped?.orders), unit: shipped ? `건 · ${count(shipped.quantity)}개` : '건', tone: 'green' },
+    { key: 'in', label: '오늘 입고', value: count(received?.orders), unit: received ? `건 · ${count(received.quantity)}개` : '건', tone: 'blue' },
     { key: 'order', label: '처리 중 주문', value: count(summary || outbound ? inProgress : null), unit: '건', tone: 'purple' },
   ]
 

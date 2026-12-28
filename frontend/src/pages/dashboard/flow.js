@@ -4,11 +4,12 @@ import { STAGE_STATUSES, STATUS_LABELS, countOf } from '../outbound/status.js'
 const sumOf = (counts, codes) => codes.reduce((total, code) => total + counts[code], 0)
 const detail = (summary, statuses) => statuses.map((code) => `${STATUS_LABELS[code]} ${summary.statusCounts[code] ?? 0}`)
 
-export const inboundStages = (counts) => [
+export const inboundStages = (counts, received) => [
   { label: '입고 예정', value: counts && counts.REQUESTED },
   { label: '입고 검수', value: counts && sumOf(counts, ['INSPECTING', 'PASSED', 'PARTIAL_PASSED']) },
   { label: '적치', value: counts && counts.PUTAWAY_PENDING },
-  { label: '입고 완료', value: counts && counts.COMPLETED, done: true },
+  // 누적 건수라서 오늘 적치를 마친 건수를 나눠 보여 준다
+  { label: '입고 완료', value: counts && counts.COMPLETED, notes: counts && received && [`오늘 ${received.orders}`, `이전 ${counts.COMPLETED - received.orders}`], done: true },
 ]
 
 export function outboundStages(summary, shipped) {

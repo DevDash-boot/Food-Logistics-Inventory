@@ -12,12 +12,13 @@ const sum = (stages) => (stages.some((stage) => stage.value == null) ? null : st
 const day = (value) => value.slice(0, 10).replaceAll('-', '.')
 
 // 갈 화면이 있는 카드만 링크로 만든다
-function Kpi({ label, value, to, tone }) {
+function Kpi({ label, value, note, to, tone }) {
   const Tag = to ? Link : 'div'
   return (
     <Tag to={to} className="kpi" data-tone={tone}>
       <small>{label}</small>
       <strong>{value}</strong>
+      {note && <span>{note}</span>}
     </Tag>
   )
 }
@@ -86,8 +87,8 @@ function DashboardPage() {
 
   const kpis = [
     { label: '전체 재고', value: show(stock?.total, '개') },
-    { label: '오늘 입고', value: show(received, '개'), tone: 'info' },
-    { label: '오늘 출고 완료', value: show(shipped?.quantity, '개'), tone: 'ok', to: '/outbound' },
+    { label: '오늘 입고', value: show(received?.orders, '건'), note: received && show(received.quantity, '개'), tone: 'info' },
+    { label: '오늘 출고 완료', value: show(shipped?.orders, '건'), note: shipped && show(shipped.quantity, '개'), tone: 'ok', to: '/outbound' },
     { label: '처리 중 주문', value: show(summary && countOf(summary, IN_PROGRESS), '건'), to: '/outbound' },
     { label: '처리할 반품', value: show(returns && returns.REQUESTED + returns.INSPECTING, '건'), tone: 'warn' },
     { label: '구독', value: subscription === undefined ? '-' : (subscription?.planName ?? '없음') },
@@ -139,7 +140,7 @@ function DashboardPage() {
       </section>
 
       <div className="cd-grid">
-        <AreaPanel title="입고" unit="건" stages={inboundStages(inbound)} />
+        <AreaPanel title="입고" unit="건" stages={inboundStages(inbound, received)} />
         <AreaPanel title="출고" unit="건" stages={outboundStages(summary, shipped)} />
         <AreaPanel title="재고" unit="개" stages={stockStages(stock)} />
         <AreaPanel title="반품" unit="건" stages={returnStages(returns)} />
