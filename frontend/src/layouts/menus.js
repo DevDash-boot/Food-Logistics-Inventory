@@ -11,6 +11,7 @@ export const MENUS = [
     items: [
       { to: '/inbound', label: '입고 요청', end: true },
       { to: '/inbound/new', label: '입고 요청 등록', roles: INBOUND_WORKERS },
+      { to: '/inbound/putaway', label: '적치 작업' },
       { to: '/inbound/quality-holds', label: '격리 재고' },
       { to: '/inbound/return-to-supplier', label: '반송 이력' },
     ],

@@ -14,6 +14,8 @@ import DashboardPage from './pages/dashboard/DashboardPage.jsx'
 import HubPage from './pages/hub/HubPage.jsx'
 import InboundPage from './pages/inbound/InboundPage.jsx'
 import QuarantinePage from './pages/inbound/QuarantinePage.jsx'
+import PutawayPage from './pages/inbound/PutawayPage.jsx'
+import PutawayDetailPage from './pages/inbound/PutawayDetailPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
@@ -42,6 +44,8 @@ function App() {
           {/* 입고관리(A) */}
           <Route path="inbound" element={<InboundPage />} />
           <Route path="inbound/quality-holds" element={<QuarantinePage key="holds" />} />
+          <Route path="inbound/putaway" element={<PutawayPage />} />
+          <Route path="inbound/putaway/:taskId" element={<PutawayDetailPage />} />
           <Route path="inbound/return-to-supplier" element={<QuarantinePage key="returns" history />} />
           <Route path="inbound/:id" element={<InboundDetailPage />} />
           <Route element={<RequireRole roles={INBOUND_WORKERS} />}>

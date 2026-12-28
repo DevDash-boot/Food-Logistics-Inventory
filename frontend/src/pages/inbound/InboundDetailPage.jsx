@@ -80,6 +80,8 @@ function Detail({ id }) {
               <button disabled={busy} className="inbound-primary" onClick={() => setMode('inspect')}>검수 입력</button>
             </div>}
           </div>
+          {['PUTAWAY_PENDING', 'COMPLETED'].includes(order.status) &&
+            <p><Link to={'/inbound/putaway?orderId=' + id}>이 입고의 적치 작업 보기 →</Link></p>}
           <div className="receiving-card receiving-grid">
             <div>거래처<strong>{order.supplierName}</strong></div>
             <div>입고 예정일<strong>{order.expectedDate}</strong></div>
