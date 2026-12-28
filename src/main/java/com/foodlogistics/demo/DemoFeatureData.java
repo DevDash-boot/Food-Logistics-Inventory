@@ -59,6 +59,7 @@ class DemoFeatureData {
     private final InventoryDisposalRequestService disposalRequestService;
     private final InventoryMovementService inventoryMovementService;
     private final EntityManager entityManager;
+    private final DemoHistory history;
     private final Clock clock;
 
     // 취소, 검수 대기, 부분 합격, 불합격 입고와 공급사 반송
@@ -141,7 +142,7 @@ class DemoFeatureData {
         }
     }
 
-    // 완료 6건, 진행 중 2건, 요청 2건, 취소 2건
+    // 지난 9일의 완료 18건, 지금 진행 중 2건, 요청 2건, 취소 2건
     void movements(Long orgId, Long userId, Map<StorageType, Long> targets) {
         entityManager.flush();
         List<Object[]> sources = entityManager.createQuery(
@@ -151,24 +152,28 @@ class DemoFeatureData {
                                 + "where r.inventoryLot = b.inventoryLot and r.active = true) order by b.id",
                         Object[].class)
                 .setParameter("today", LocalDate.now(clock))
-                .setMaxResults(12)
+                .setMaxResults(24)
                 .getResultList();
         for (int i = 0; i < sources.size(); i++) {
             Object[] source = sources.get(i);
-            Long id = inventoryMovementService.addMovement(orgId, userId, new InventoryMovementRequest.AddMovement(
-                    (Long) source[0], (Long) source[1], targets.get((StorageType) source[2]), 5,
-                    "보관 구역 정리")).getId();
-            entityManager.flush();
-            if (i < 8) {
-                inventoryMovementService.startMovement(orgId, userId, id);
+            int index = i;
+            history.at(i < 18 ? LocalDateTime.now(clock).minusDays(9 - i / 2) : null, () -> {
+                Long id = inventoryMovementService.addMovement(orgId, userId, new InventoryMovementRequest.AddMovement(
+                        (Long) source[0], (Long) source[1], targets.get((StorageType) source[2]), 5,
+                        "보관 구역 정리")).getId();
                 entityManager.flush();
-            }
-            if (i < 6) {
-                inventoryMovementService.completeMovement(orgId, userId, id);
-            } else if (i >= 10) {
-                inventoryMovementService.cancelMovement(orgId, userId, id);
-            }
-            entityManager.flush();
+                if (index < 20) {
+                    inventoryMovementService.startMovement(orgId, userId, id);
+                    entityManager.flush();
+                }
+                if (index < 18) {
+                    inventoryMovementService.completeMovement(orgId, userId, id);
+                } else if (index >= 22) {
+                    inventoryMovementService.cancelMovement(orgId, userId, id);
+                }
+                entityManager.flush();
+                return id;
+            });
         }
     }
 
@@ -202,13 +207,15 @@ class DemoFeatureData {
         }
     }
 
-    // 진행 중 2건, 완료 2건, 조정 완료 4건 실사
+    // 지금 진행 중 2건, 지난 7일의 완료 2건과 조정 완료 4건 실사
     void stocktakes(Long orgId, Long userId, Long warehouseId) {
         entityManager.flush();
         List<Long> balanceIds = entityManager.createQuery(
                         "select b.id from InventoryBalance b where b.availableQuantity > 10 "
-                                + "and b.inventoryLot.expirationDate > :today order by b.id desc", Long.class)
+                                + "and b.inventoryLot.expirationDate > :today order by b.id", Long.class)
                 .setParameter("today", LocalDate.now(clock))
+                // 앞쪽은 재고 이동에 쓴 재고
+                .setFirstResult(30)
                 .setMaxResults(24)
                 .getResultList();
         for (int i = 0; i < 8; i++) {
@@ -217,10 +224,14 @@ class DemoFeatureData {
                 stocktakeService.addStocktake(orgId, new StocktakeRequest.AddStocktake(warehouseId, targets));
                 continue;
             }
-            StocktakeResponse.Detail detail = count(orgId, warehouseId, targets);
-            if (i >= 4) {
-                adjust(orgId, userId, detail);
-            }
+            boolean adjusted = i >= 4;
+            history.at(LocalDateTime.now(clock).minusDays(9 - i), () -> {
+                StocktakeResponse.Detail detail = count(orgId, warehouseId, targets);
+                if (adjusted) {
+                    adjust(orgId, userId, detail);
+                }
+                return detail;
+            });
         }
     }
 
