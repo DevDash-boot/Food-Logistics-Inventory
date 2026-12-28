@@ -46,7 +46,7 @@ export const MENUS = [
       { to: '/outbound/customers', label: '출고처' },
     ],
   },
-  { label: '반품·품질', icon: 'returns' },
+  { label: '반품·품질', icon: 'returns', to: '/returns' },
   {
     label: '게시판',
     icon: 'board',
@@ -56,7 +56,7 @@ export const MENUS = [
       { to: '/board/handovers', label: '인수인계' },
     ],
   },
-  { label: '구독·결제', icon: 'billing' },
+  { label: '구독·결제', icon: 'billing', to: '/subscription' },
   {
     label: '사용자 관리',
     icon: 'users',

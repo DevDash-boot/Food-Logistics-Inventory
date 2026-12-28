@@ -95,7 +95,7 @@ function refreshSession() {
 // auth: false이면 토큰을 붙이지 않고, 401이어도 로그인 화면으로 보내지 않는다(로그인 요청용).
 export async function request(path, options = {}) {
   const { method = 'GET', query, body, auth = true, retried = false } = options
-  const headers = {}
+  const headers = { ...options.headers }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
