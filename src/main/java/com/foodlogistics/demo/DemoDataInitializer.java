@@ -235,7 +235,7 @@ public class DemoDataInitializer {
         bulkReturns(orgId, userId, shipped);
         todayOrders(orgId, userId, products, customers);
         openInbounds(principal, suppliers, products);
-        notices(orgId, userId);
+        notices(principal);
         handovers(orgId, userId, staffId, shipped);
         cancelledOrders(orgId, userId, products, customers);
         featureData.inboundCases(principal, supplierId, milk);
@@ -358,14 +358,14 @@ public class DemoDataInitializer {
     }
 
     // 상단 고정 2건
-    private void notices(Long orgId, Long userId) {
+    private void notices(JwtPrincipal principal) {
         List<String> titles = List.of("냉동 창고 정기 점검 안내", "유통기한 임박 상품 우선 출고", "지게차 안전 교육 일정",
                 "출고 마감 시각 준수 요청", "재고 실사 일정 안내", "입고장 동선 변경", "냉장 온도 기록 방법",
                 "반품 상품 격리 구역 안내", "연말 근무 일정", "피킹 카트 반납 위치");
         for (int i = 0; i < NOTICE_COUNT; i++) {
             BoardPostReq.CreateNoticeDto notice = new BoardPostReq.CreateNoticeDto(
                     titles.get(i), titles.get(i) + " 내용입니다. 근무 전에 확인해 주세요.", i < 2, null, null);
-            history.at(daysAgo(NOTICE_COUNT - 1 - i), () -> boardPostService.createNotice(orgId, userId, notice));
+            history.at(daysAgo(NOTICE_COUNT - 1 - i), () -> boardPostService.createNotice(principal, notice));
         }
     }
 

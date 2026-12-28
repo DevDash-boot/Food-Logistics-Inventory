@@ -25,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -47,7 +49,7 @@ public class BoardPostService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
     }
 
-    // 감사 로그. 상태 변경과 삭제처럼 글만 봐서는 누가 했는지 알 수 없는 동작을 남긴다.
+    // 공지 등록·수정·삭제, 인수인계 상태 변경·삭제의 감사 로그
     private void publishAudit(JwtPrincipal principal, String action, Long postId, String summary) {
         eventPublisher.publishEvent(new AuditLogEvent(
                 principal.organizationId(), principal.userId(), action, "BoardPost", postId, summary));
@@ -64,12 +66,13 @@ public class BoardPostService {
 
     // 공지사항 작성
     @Transactional
-    public BoardPostRes.DetailDto createNotice(Long organizationId, Long writerId, BoardPostReq.CreateNoticeDto req) {
-        Organization organization = organizationRepository.findById(organizationId)
+    public BoardPostRes.DetailDto createNotice(JwtPrincipal principal, BoardPostReq.CreateNoticeDto req) {
+        Organization organization = organizationRepository.findById(principal.organizationId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "조직을 찾을 수 없습니다."));
-        BoardPost post = BoardPost.createNotice(organization, getWriter(writerId), req.title(),
-                req.content(), req.pinned(), req.displayStartDate(), req.displayEndDate());
-        return new BoardPostRes.DetailDto(boardPostRepository.save(post));
+        BoardPost post = boardPostRepository.save(BoardPost.createNotice(organization, getWriter(principal.userId()),
+                req.title(), req.content(), req.pinned(), req.displayStartDate(), req.displayEndDate()));
+        publishAudit(principal, "NOTICE_CREATED", post.getId(), "제목: " + post.getTitle());
+        return new BoardPostRes.DetailDto(post);
     }
 
     // 공지사항 목록
@@ -98,11 +101,36 @@ public class BoardPostService {
 
     // 공지사항 수정
     @Transactional
-    public BoardPostRes.DetailDto updateNotice(Long organizationId, Long id, BoardPostReq.UpdateNoticeDto req) {
-        BoardPost post = getNotice(organizationId, id);
+    public BoardPostRes.DetailDto updateNotice(JwtPrincipal principal, Long id, BoardPostReq.UpdateNoticeDto req) {
+        BoardPost post = getNotice(principal.organizationId(), id);
+        List<String> changed = changedItems(post, req);
         post.updateNotice(req.title(), req.content(), req.pinned(), req.displayStartDate(), req.displayEndDate());
         boardPostRepository.flush();
+        // 바뀐 내용이 없는 저장은 제외
+        if (!changed.isEmpty()) {
+            publishAudit(principal, "NOTICE_UPDATED", post.getId(),
+                    "변경: " + String.join(", ", changed) + " / 제목: " + post.getTitle());
+        }
         return new BoardPostRes.DetailDto(post);
+    }
+
+    // 수정 요청으로 달라지는 공지 항목
+    private List<String> changedItems(BoardPost post, BoardPostReq.UpdateNoticeDto req) {
+        List<String> changed = new ArrayList<>();
+        if (!post.getTitle().equals(req.title())) {
+            changed.add("제목");
+        }
+        if (!post.getContent().equals(req.content())) {
+            changed.add("본문");
+        }
+        if (post.isPinned() != req.pinned()) {
+            changed.add("고정 여부");
+        }
+        if (!Objects.equals(post.getDisplayStartDate(), req.displayStartDate())
+                || !Objects.equals(post.getDisplayEndDate(), req.displayEndDate())) {
+            changed.add("노출 기간");
+        }
+        return changed;
     }
 
     // 공지사항 삭제

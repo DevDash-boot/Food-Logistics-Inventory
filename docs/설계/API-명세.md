@@ -1250,7 +1250,7 @@ API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목�
 | 인수인계 목록 조건 | `category`, `status`, `writerId`, `keyword`, `mine`, `staleDays`, `page`, `size`. `mine=true`는 내가 쓴 글만이며 `writerId`와 함께 보내면 `mine`이 우선한다. `staleDays=n`은 처리 전(`OPEN`)이고 n일 이상 지난 글만이며 `status`를 무시하고 음수는 `400`이다 |
 
 - 조직 ID와 작성자 ID는 요청에서 받지 않고 로그인 정보에서 정한다.
-- 감사 로그를 남긴다: 처리 상태 변경(`HANDOVER_STATUS_CHANGED`, 값이 바뀔 때만), 삭제(`NOTICE_DELETED`, `HANDOVER_DELETED`, `BOARD_COMMENT_DELETED`). 작성과 수정은 남기지 않는다.
+- 감사 로그를 남긴다: 공지 등록(`NOTICE_CREATED`), 공지 수정(`NOTICE_UPDATED`, 내용이 바뀔 때만), 처리 상태 변경(`HANDOVER_STATUS_CHANGED`, 값이 바뀔 때만), 삭제(`NOTICE_DELETED`, `HANDOVER_DELETED`, `BOARD_COMMENT_DELETED`). 인수인계와 댓글의 작성·수정은 남기지 않는다.
 - 목록은 최신순(`createdAt` 내림차순)이며 `sort`는 `createdAt`, `id`만 허용하고 페이징 형식은 `PageResponse`를 따른다.
 
 #### 응답 `data`
