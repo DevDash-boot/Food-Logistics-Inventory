@@ -176,7 +176,7 @@ public class DemoDataInitializer {
 
     private void create() {
         UserRes.SignupDto admin = userService.signup(
-                new UserReq.SignupDto(ADMIN_ID, password, "김도윤", "새솔 식품물류센터"));
+                new UserReq.SignupDto(ADMIN_ID, password, "강현우", "FLoW 식품물류센터"));
         Long orgId = admin.organizationId();
         Long userId = admin.id();
         Long staffId = userService.createUser(orgId,
@@ -189,7 +189,7 @@ public class DemoDataInitializer {
         Map<ProductCategoryGroup, Long> categoryIds = categories(orgId);
 
         Long warehouseId = warehouseService.addWarehouse(orgId,
-                new WarehouseRequest.AddWarehouse("DEMO-WH", "새솔 제1창고")).getId();
+                new WarehouseRequest.AddWarehouse("DEMO-WH", "FLoW 제1창고")).getId();
         Long supplierId = supplierService.addSupplier(orgId,
                 new SupplierRequest.AddSupplier("DEMO-SUP", "대한식품유통")).getId();
 
@@ -248,8 +248,25 @@ public class DemoDataInitializer {
         }
         featureData.disposalRequests(orgId, userId, expiredLocationId);
         featureData.stocktakes(orgId, userId, warehouseId);
+        partialAllocation(principal, supplierId, categoryIds, warehouseId, mart);
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
         history.apply();
+    }
+
+    // 하루 넘게 기다리는 부분 할당, 48시간이 지나면 자동 해제
+    private void partialAllocation(JwtPrincipal principal, Long supplierId, Map<ProductCategoryGroup, Long> categoryIds,
+                                   Long warehouseId, Long customerId) {
+        Long orgId = principal.organizationId();
+        Long userId = principal.userId();
+        // 다른 시연 재고를 잡지 않는 전용 상품
+        Long shrimp = product(orgId, categoryIds, "DEMO-SHRIMP", "냉동 새우 500g", StorageType.FROZEN);
+        stock(principal, supplierId, shrimp, 20, 90, "-20",
+                location(orgId, warehouseId, "C-09-01", StorageType.FROZEN));
+        history.at(LocalDateTime.now(clock).minusHours(30), () -> {
+            Long orderId = order(orgId, userId, customerId, OutboundPriority.NORMAL, line(shrimp, 50));
+            allocate(orgId, userId, orderId);
+            return orderId;
+        });
     }
 
     // 역할별 직원

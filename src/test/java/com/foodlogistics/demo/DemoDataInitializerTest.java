@@ -1,5 +1,6 @@
 package com.foodlogistics.demo;
 
+import com.foodlogistics.outbound.allocation.AllocationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -49,11 +50,12 @@ class DemoDataInitializerTest {
 
     @Autowired DemoDataInitializer initializer;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AllocationService allocationService;
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(129);
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(203);
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(130);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(204);
         assertThat(count("select count(*) from return_order_tb")).isEqualTo(100);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
     }
@@ -64,7 +66,7 @@ class DemoDataInitializerTest {
         assertThat(orders("INSPECTING")).isEqualTo(15);
         assertThat(orders("PICKING")).isEqualTo(15);
         assertThat(orders("ALLOCATED")).isEqualTo(30);
-        assertThat(orders("WAITING_STOCK")).isEqualTo(8);
+        assertThat(orders("WAITING_STOCK")).isEqualTo(9);
         assertThat(orders("REQUESTED")).isEqualTo(25);
         assertThat(orders("CANCELLED")).isEqualTo(5);
         assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(30);
@@ -77,6 +79,18 @@ class DemoDataInitializerTest {
                 + "where o.status = 'WAITING_STOCK' and l.requested_quantity <= (select sum(b.available_quantity) "
                 + "from inventory_balance_tb b join inventory_lot_tb t on t.id = b.inventory_lot_id "
                 + "where t.product_id = l.product_id)")).isZero();
+    }
+
+    @Test
+    void 하루_넘게_기다리는_부분_할당을_만든다() {
+        Long orgId = jdbc.queryForObject("select organization_id from user_tb where login_id = 'demo-admin'", Long.class);
+
+        assertThat(allocationService.partialAllocations(orgId, 24 * 60)).singleElement()
+                .satisfies(partial -> {
+                    assertThat(partial.allocatedQuantity()).isEqualTo(20);
+                    // 자동 해제 전
+                    assertThat(partial.elapsedMinutes()).isBetween(24 * 60L, 48 * 60L - 1);
+                });
     }
 
     @Test
@@ -102,7 +116,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(118);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(119);
         assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(7);
         assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(3);
         assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(7);
@@ -112,7 +126,7 @@ class DemoDataInitializerTest {
     void 다시_실행해도_중복_생성하지_않는다() {
         initializer.run();
 
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(203);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(204);
         assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(7);
     }
 
