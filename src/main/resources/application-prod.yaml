@@ -4,6 +4,9 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:food_user}
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 잠긴 행을 기다리는 시간(초). MySQL 기본값 50초면 앞 요청이 멈췄을 때 연결이 쌓인다. 넘으면 409
+      connection-init-sql: SET SESSION innodb_lock_wait_timeout = 5
   jpa:
     hibernate:
       # 운영에서는 앱이 스키마를 바꾸지 않는다. 테이블이 없거나 엔티티와 다르면 기동 실패

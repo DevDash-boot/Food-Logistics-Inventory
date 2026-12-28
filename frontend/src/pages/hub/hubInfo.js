@@ -36,6 +36,18 @@ function vehicleInfo(name, motion) {
   } else {
     rows.push(['맡은 작업', vehicle.kind === 'cart' ? '손수레 운반' : '보관 상태 점검'])
   }
+  const { task } = vehicle
+  if (task) {
+    rows.push(
+      [task.role === 'pick' ? '출고 주문' : '입고 주문', `#${task.orderId}`],
+      ['상품', task.product],
+      ['LOT', task.lotNumber ?? '-'],
+      ['유통기한', day(task.expirationDate)],
+      ['수량', `${task.quantity}개`],
+      ['위치', task.locationCode ?? '처리하면 정해짐'],
+    )
+  }
+  vehicle.skipped?.forEach((item) => rows.push([`미출고 ${item.locationCode}`, item.shortReason ?? '수량 0']))
   rows.push(['속도', `${(vehicle.speed * 3.6).toFixed(1)} km/h`])
   return {
     title: `${KIND[vehicle.kind]} ${name}`,
@@ -43,7 +55,10 @@ function vehicleInfo(name, motion) {
     rows,
     stagesTitle: '이번 동선',
     stages: vehicle.stops?.map((stop, index) => ({ label: stop.label, state: index < vehicle.step ? 'done' : index === vehicle.step ? 'now' : 'next' })),
-    note: '장비 움직임은 입출고 상태에 맞춘 연출이며 실제 장비 위치가 아닙니다.',
+    link: task?.role === 'pick' ? { to: `/outbound/orders/${task.orderId}`, label: '출고 상세 보기' } : null,
+    note: task
+      ? '작업 내용은 서버 값입니다. 장비 위치와 랙 칸·단은 화면에서 정한 자리입니다.'
+      : '장비 움직임은 입출고 상태에 맞춘 연출이며 실제 장비 위치가 아닙니다.',
   }
 }
 

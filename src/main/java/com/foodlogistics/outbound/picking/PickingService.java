@@ -417,6 +417,24 @@ public class PickingService {
                 .toList();
     }
 
+    // 덜 담은 뒤 아직 실사하지 않은 재고. 재고마다 한 줄로 합치고 최근에 덜 담은 순으로 준다.
+    public List<PickingRes.ShortStockDto> shortStocks(Long organizationId) {
+        return pickingRepository.findUncheckedShortStocks(organizationId).stream()
+                .collect(Collectors.groupingBy(PickingRepository.ShortStockRow::inventoryBalanceId,
+                        LinkedHashMap::new, Collectors.toList()))
+                .values().stream()
+                .map(rows -> {
+                    PickingRepository.ShortStockRow latest = rows.getFirst();
+                    return new PickingRes.ShortStockDto(latest.inventoryBalanceId(), latest.productName(),
+                            latest.lotNumber(), latest.warehouseName(), latest.locationCode(),
+                            latest.availableQuantity(),
+                            rows.stream().mapToLong(PickingRepository.ShortStockRow::shortQuantity).sum(),
+                            rows.stream().map(PickingRepository.ShortStockRow::reason).distinct().toList(),
+                            latest.pickedAt());
+                })
+                .toList();
+    }
+
     // 피킹 담당자 변경
     @Transactional
     public PickingRes.PickingTaskDto reassign(Long organizationId, Long userId, Long taskId, Long newAssigneeId) {

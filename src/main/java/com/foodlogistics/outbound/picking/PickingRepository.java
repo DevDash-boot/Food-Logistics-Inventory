@@ -128,6 +128,39 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                                              @Param("from") LocalDateTime from,
                                              @Param("toExclusive") LocalDateTime toExclusive);
 
+    // 덜 담은 재고 한 줄
+    record ShortStockRow(Long inventoryBalanceId, String productName, String lotNumber, String warehouseName,
+                         String locationCode, int availableQuantity, int shortQuantity, String reason,
+                         LocalDateTime pickedAt) {}
+
+    // 덜 담은 뒤 아직 실사하지 않은 재고. 피킹 완료 뒤에 시작해 끝난 실사가 있으면 확인한 것으로 본다.
+    @Query("""
+            select new com.foodlogistics.outbound.picking.PickingRepository$ShortStockRow(
+                b.id, p.name, lot.lotNumber, w.name, s.code, b.availableQuantity,
+                a.quantity - l.quantity, l.shortReason, pt.completedAt)
+            from PickingLine l
+            join l.pickingTask pt
+            join l.allocation a
+            join a.inventoryBalance b
+            join b.inventoryLot lot
+            join lot.product p
+            join b.storageLocation s
+            join s.warehouse w
+            where pt.outboundOrder.organization.id = :organizationId
+            and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+            and l.quantity < a.quantity
+            and (b.availableQuantity > 0 or b.allocatedQuantity > 0)
+            and not exists (
+                select sl.id from StocktakeLine sl
+                where sl.inventoryBalance = b
+                and sl.stocktake.startedAt >= pt.completedAt
+                and sl.stocktake.status in (
+                    com.foodlogistics.inventory.domain.stocktake.StocktakeStatus.COMPLETED,
+                    com.foodlogistics.inventory.domain.stocktake.StocktakeStatus.ADJUSTED))
+            order by pt.completedAt desc, l.id desc
+            """)
+    List<ShortStockRow> findUncheckedShortStocks(@Param("organizationId") Long organizationId);
+
     // 출고 요청 ID만 조회
     @Query("""
             select pt.outboundOrder.id from PickingTask pt

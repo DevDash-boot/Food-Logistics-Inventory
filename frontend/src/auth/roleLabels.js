@@ -6,3 +6,7 @@ export const ROLE_LABELS = {
   OUTBOUND_STAFF: '출고관리 직원',
   QUALITY_STAFF: '품질관리 직원',
 }
+
+// 조직 관리자는 직함까지 붙여 부른다
+export const honorific = (user) =>
+  (user.roleCodes ?? []).includes('ORG_ADMIN') ? `${user.name} 관리자님` : `${user.name}님`

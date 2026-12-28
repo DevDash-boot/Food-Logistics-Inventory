@@ -4,6 +4,7 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -44,6 +45,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AssistantRetryTest {
 
     private static final String UNKNOWN_TOOL = "No ToolCallback found for tool name: getStock";
+    // Ollama가 모델의 깨진 도구 호출을 읽지 못할 때의 응답
+    private static final String BROKEN_TOOL_XML =
+            "500 - {\"error\":\"XML syntax error on line 4: element <function> closed by </parameter>\"}";
     private static final String GUIDE = "답을 만들지 못했습니다. 조회와 변경을 두 문장으로 나눠 다시 말해 주세요.";
 
     @Autowired
@@ -146,6 +150,17 @@ class AssistantRetryTest {
                 .filteredOn(message -> message.getMessageType() != MessageType.SYSTEM)
                 .extracting(message -> message.getMessageType())
                 .containsExactly(MessageType.USER);
+    }
+
+    @Test
+    void 도구_호출_XML이_깨지면_한_번_더_시도한다() throws Exception {
+        doThrow(new TransientAiException(BROKEN_TOOL_XML)).doReturn(answer())
+                .when(chatModel).call(any(Prompt.class));
+
+        ask().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.answer").value("답입니다."));
+
+        verify(chatModel, times(2)).call(any(Prompt.class));
     }
 
     @Test

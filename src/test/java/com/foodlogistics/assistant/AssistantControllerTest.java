@@ -277,6 +277,40 @@ class AssistantControllerTest {
         verify(chatModel, times(1)).call(any(Prompt.class));
     }
 
+    @Test
+    void 모델이_스스로_되물어도_지시한_값을_기억한다() throws Exception {
+        modelAnswers("""
+                {"type":"CLARIFY","changes":[],"answer":"어느 입력란을 바꿀까요?"}
+                """);
+        String body = askTwoFields("수량을 0으로 바꿔줘", null)
+                .andExpect(jsonPath("$.data.type").value("CLARIFY"))
+                .andReturn().getResponse().getContentAsString();
+        String conversationId = JsonPath.read(body, "$.data.conversationId");
+
+        askTwoFields("출고", conversationId)
+                .andExpect(jsonPath("$.data.type").value("CHANGE"))
+                .andExpect(jsonPath("$.data.changes[0].fieldId").value("out"))
+                .andExpect(jsonPath("$.data.changes[0].after").value("0"));
+
+        verify(chatModel, times(1)).call(any(Prompt.class));
+    }
+
+    @Test
+    void 모델이_제각각인_값을_내도_지시한_값을_기억한다() throws Exception {
+        modelAnswers("""
+                {"type":"CHANGE","changes":[{"fieldId":"in","after":"0"},{"fieldId":"out","after":"5"}],"answer":null}
+                """);
+        String body = askTwoFields("수량을 0으로 바꿔줘", null)
+                .andExpect(jsonPath("$.data.type").value("CLARIFY"))
+                .andReturn().getResponse().getContentAsString();
+        String conversationId = JsonPath.read(body, "$.data.conversationId");
+
+        askTwoFields("출고", conversationId)
+                .andExpect(jsonPath("$.data.type").value("CHANGE"))
+                .andExpect(jsonPath("$.data.changes[0].fieldId").value("out"))
+                .andExpect(jsonPath("$.data.changes[0].after").value("0"));
+    }
+
     private ResultActions askTwoFields(String message, String conversationId) throws Exception {
         String id = conversationId == null ? "null" : "\"" + conversationId + "\"";
         return mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""

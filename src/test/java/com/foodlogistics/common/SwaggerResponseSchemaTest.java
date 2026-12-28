@@ -417,6 +417,20 @@ class SwaggerResponseSchemaTest {
         post("/api/outbound-orders/{id}/inspection", 201, "{\"result\":\"PASSED\"}", heldOrderId);
         post("/api/outbound-orders/{id}/confirm", 200, null, heldOrderId);
         get("/api/outbound-orders/{id}/shipment", heldOrderId);
+
+        // 덜 담은 재고, 재고 일부만 잡고 오래 기다리는 요청
+        PickingTask shortPicked = startedTask(2);
+        post("/api/picking-tasks/{id}/complete", 200,
+                "{\"lines\":[" + lineJson(shortPicked.getLines().iterator().next(), 1, "파손") + "]}", shortPicked.getId());
+        get("/api/picking-tasks/short-stocks");
+        long waitingId = newOrder(1000).path("id").asLong();
+        post("/api/outbound-orders/{id}/allocate", 200, null, waitingId);
+        entityManager.flush();
+        entityManager.createNativeQuery("update allocation_tb set created_at = :at where outbound_order_id = :id")
+                .setParameter("at", LocalDateTime.now().minusDays(2)).setParameter("id", waitingId).executeUpdate();
+        getAt("/api/outbound-orders/partial-allocations", "/api/outbound-orders/partial-allocations");
+        post("/api/outbound-orders/{id}/release", 200, null, waitingId);
+
         String range = "?from=" + LocalDate.now().minusDays(1) + "&to=" + LocalDate.now().plusDays(1);
         getAt("/api/outbound-orders/performance" + range, "/api/outbound-orders/performance");
         getAt("/api/shipping-inspections/fail-reasons" + range, "/api/shipping-inspections/fail-reasons");
@@ -451,22 +465,50 @@ class SwaggerResponseSchemaTest {
 
     // 출고 완료 건의 반품 접수 → 검수 → 재입고, 격리, 폐기
     private void returnFlow() throws Exception {
+        long warehouseId = dataId(post("/api/warehouses", 201,
+                "{\"code\":\"WH-RET\",\"name\":\"반품 창고\"}"));
+
+        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"R-01\",\"storageType\":\"CHILLED\",\"capacity\":100}",
+                warehouseId));
+
+        // 가짜 출고 처리에서 생략된 SHIPMENT 이력을 준비한다.
+        InventoryBalance balance = inventoryBalanceRepository.save(
+                InventoryBalance.builder()
+                        .inventoryLot(inventoryLotRepository.findById(lotId).orElseThrow())
+                        .storageLocation(storageLocationRepository.findById(locationId).orElseThrow())
+                        .build()
+        );
+
+        inventoryTransactionRepository.save(
+                InventoryTransaction.shipment(
+                        balance,
+                        6,
+                        orderId,
+                        userRepository.findById(userId).orElseThrow()
+                )
+        );
+
         long returnId = post("/api/returns", 201, "{\"outboundOrderId\":" + orderId
-                + ",\"reason\":\"파손\",\"lines\":[{\"productId\":" + product.getId() + ",\"quantity\":1}]}")
+                + ",\"reason\":\"파손\",\"lines\":[{\"productId\":" + product.getId()
+                + ",\"quantity\":1}]}")
                 .path("data").path("id").asLong();
+
         get("/api/returns");
         get("/api/returns/{id}", returnId);
-        post("/api/returns/{id}/inspection", 201, "{\"result\":\"QUARANTINE\",\"note\":\"외관 확인\"}", returnId);
+        post("/api/returns/{id}/inspection", 201,
+                "{\"result\":\"QUARANTINE\",\"note\":\"외관 확인\"}", returnId);
         get("/api/returns/{id}", returnId);
 
-        long warehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-RET\",\"name\":\"반품 창고\"}"));
-        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
-                "{\"code\":\"R-01\",\"storageType\":\"CHILLED\",\"capacity\":100}", warehouseId));
-        String stockBody = "{\"inventoryLotId\":" + saveLot("LOT-SCHEMA-RET", LocalDate.now().plusDays(100)).getId()
+        String stockBody = "{\"inventoryLotId\":" + lotId
                 + ",\"storageLocationId\":" + locationId + ",\"quantity\":1";
-        post("/api/returns/{id}/quarantine", 200, stockBody + ",\"reason\":\"품질 확인\"}", returnId);
-        post("/api/returns/{id}/restock", 200, stockBody + "}", inspectedReturn("RESTOCKABLE"));
-        post("/api/returns/{id}/dispose", 200, "{\"quantity\":1,\"reason\":\"파손\"}", inspectedReturn("DISPOSE"));
+
+        post("/api/returns/{id}/quarantine", 200,
+                stockBody + ",\"reason\":\"품질 확인\"}", returnId);
+        post("/api/returns/{id}/restock", 200,
+                stockBody + "}", inspectedReturn("RESTOCKABLE"));
+        post("/api/returns/{id}/dispose", 200,
+                "{\"quantity\":1,\"reason\":\"파손\"}", inspectedReturn("DISPOSE"));
     }
 
     private long inspectedReturn(String result) throws Exception {

@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { fetchInboundCounts, fetchInboundOrders, fetchReceivedOn, fetchStock } from '../../api/hub.js'
-import { fetchOrders, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
+import { fetchInboundCounts, fetchInboundOrders, fetchPutawayTask, fetchPutawayTasks, fetchReceivedOn, fetchStock } from '../../api/hub.js'
+import { fetchAllocations, fetchOrder, fetchOrders, fetchPickingTask, fetchPickingTasks, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
 import { fetchLocations, fetchWarehouses } from '../../api/warehouse.js'
 import { ORDER_SORT, toDateInput } from '../outbound/status.js'
 import HubInfo from './HubInfo.jsx'
 import { LEGEND, SHELF_LEGEND } from './hubData.js'
 import { COLD_ROOMS, DOCK_BAYS, HALL, RACK_RECTS } from './hubLayout.js'
 import { describe } from './hubInfo.js'
+import { createJobFeed } from './hubJobs.js'
 import { buildLive, placeShelves } from './hubLive.js'
 import { createPlan } from './hubPlan.js'
 import { createHubScene } from './hubScene.js'
+import { pollWhileVisible } from './pollWhileVisible.js'
 
 // 서버 값을 읽기 전의 빈 화면 값
 const EMPTY = buildLive({})
@@ -25,6 +27,17 @@ const BOUNDS = { x0: -36, x1: 36, z0: -24, z1: 34 }
 const REFRESH_MS = 30000
 // 전체 재고는 여러 쪽을 읽어야 해서 다섯 분마다 센다
 const STOCK_EVERY = 10
+// 지게차가 따라가는 작업은 더 자주 읽는다
+const JOB_REFRESH_MS = 10000
+
+const JOB_API = {
+  picking: async (status) => (await fetchPickingTasks({ status, size: 20 })).content,
+  pickingOf: fetchPickingTask,
+  allocations: fetchAllocations,
+  order: fetchOrder,
+  putaways: async (status) => (await fetchPutawayTasks(status)).content,
+  putaway: fetchPutawayTask,
+}
 
 const VIEWS = [
   { key: '3d', label: '3D View' },
@@ -253,11 +266,26 @@ function HubLive() {
       setLive(next)
       sceneApi.current?.setLive(next)
     }
-    load()
-    const timer = setInterval(load, REFRESH_MS)
+    const stop = pollWhileVisible(load, REFRESH_MS)
     return () => {
       ignore = true
-      clearInterval(timer)
+      stop()
+    }
+  }, [])
+
+  useEffect(() => {
+    let ignore = false
+    const feed = createJobFeed(JOB_API)
+    async function poll() {
+      const jobs = await feed.poll()
+      if (!ignore && jobs) {
+        sceneApi.current?.setJobs(jobs)
+      }
+    }
+    const stop = pollWhileVisible(poll, JOB_REFRESH_MS)
+    return () => {
+      ignore = true
+      stop()
     }
   }, [])
 
@@ -309,7 +337,7 @@ function HubLive() {
 
       <header className="hub-top">
         <span className={`hub-demo ${ready ? 'is-live' : ''}`} role="status">
-          {ready ? '입출고 상태 실시간 반영 · 장비 위치는 연출' : liveError ? '서버에 연결하지 못했습니다. 30초마다 다시 시도합니다' : '서버 값을 불러오는 중'}
+          {ready ? '입출고 상태·피킹·적치 실적 반영 · 장비 위치는 연출' : liveError ? '서버에 연결하지 못했습니다. 30초마다 다시 시도합니다' : '서버 값을 불러오는 중'}
         </span>
         <time>{formatNow(now)}</time>
       </header>

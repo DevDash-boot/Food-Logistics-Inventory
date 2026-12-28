@@ -25,7 +25,7 @@ frontend/
     index.css        공통 스타일(색·간격 변수)
     api/             API 호출(client.js), 로그인(auth.js), 토큰 보관(session.js)
     auth/            로그인 상태(AuthProvider, useAuth), 로그인 필요 화면 보호(RequireAuth), 권한별 화면 제한(RequireRole)
-    components/      공통 컴포넌트(ErrorBoundary)
+    components/      공통 컴포넌트(ErrorBoundary, PageState)
     layouts/         공통 틀(왼쪽 메뉴, 상단 줄, 메뉴 목록, 아이콘)
     pages/           화면(로그인, 첫 화면, 접근 권한 없음, 없는 주소)
 ```
@@ -51,6 +51,7 @@ frontend/
 | `auth/roles.js` | 화면에서 쓰는 권한 묶음과 `hasRole(user, roles)`. 기준은 서버의 `SecurityConfig` | 공통(C) |
 | `auth/roleLabels.js` | 권한 코드(`ORG_ADMIN` 등)를 화면용 이름으로 바꾼다 | 공통(C) |
 | `components/ErrorBoundary.jsx` | 화면을 그리다 난 오류를 잡아 안내를 보여 준다 | 공통(C) |
+| `components/PageState.jsx` | 오류(`ErrorText`, `onRetry`를 주면 다시 시도 버튼), 불러오는 중(`Loading`), 빈 목록(`Empty`) 표시. 화면에서 따로 만들지 않고 이것을 쓴다 | 공통(C) |
 | `pages/LoginPage.jsx` 등 | 로그인, 첫 화면, 접근 권한 없음, 없는 주소 화면 | 공통(C) |
 
 ### 파트별로 작업하는 곳
@@ -79,7 +80,7 @@ LoginPage → useAuth().signIn → api/auth.js(login) → api/client.js → 서�
 
 - API는 `api/client.js`의 `get`, `post`, `patch`, `del`로 호출한다. 토큰이 자동으로 붙고, 성공하면 `data`를 돌려주며, 실패하면 `ApiError`(`status`, `code`, `message`, `errors`)를 던진다. 화면에서 `fetch`를 직접 쓰지 않는다.
 - 로그인 사용자는 `useAuth()`로 꺼낸다(`user`, `isLoggedIn`, `signIn`, `logout`). `user`는 `{ id, loginId, name, organizationId, organizationName, roleCodes }`다.
-- 로그인한 사람만 볼 화면은 `App.jsx`의 `<RequireAuth>` 안에 라우트를 추가한다. 로그인하지 않았거나 토큰이 만료(401)되면 로그인 화면으로 보내고, 로그인하면 원래 가려던 주소로 돌아온다.
+- 로그인한 사람만 볼 화면은 `App.jsx`의 `<RequireAuth>` 안에 라우트를 추가한다. 로그인하지 않았거나 토큰을 재발급할 수 없으면(401) 로그인 화면으로 보내고, 로그인하면 원래 가려던 주소로 돌아온다.
 - 토큰은 브라우저 `sessionStorage`에 보관한다. 새로 고침해도 유지되고 탭을 닫으면 사라진다.
 - 개발 중 API 주소는 기본이 `http://localhost:8080`이다. 바꾸려면 `VITE_API_BASE_URL`을 준다. 배포 빌드는 값이 없으면 같은 출처를 쓴다.
 - 권한이 필요한 화면은 `App.jsx`에서 `<RequireRole roles={...}>`로 감싼다. 권한이 없으면 `/forbidden`으로 보낸다. 화면의 권한 검사는 편의 기능이고 실제 검사는 서버가 한다.
@@ -146,17 +147,18 @@ npm run dev
 
 | 화면 부분 | 로그인 후 쓰는 값 |
 |---|---|
-| 요약 카드 | 전체 재고(`/api/inventory`의 `totalQuantity` 합), 오늘 출고 완료(`/api/outbound-orders/performance`의 확정 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량), 처리 중 주문(`/api/outbound-orders/summary`). 전체 재고는 모든 쪽을 읽어야 해서 5분마다, 나머지는 30초마다 다시 읽는다 |
+| 요약 카드 | 전체 재고(`/api/inventory`의 `totalQuantity` 합), 오늘 출고(`/api/outbound-orders/performance`의 확정 건수와 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량, `/api/putaway-tasks`로 센 입고 건수), 처리 중 입출고(아래 단계별 건수의 합). 전체 재고는 모든 쪽을 읽어야 해서 5분마다, 나머지는 30초마다 다시 읽는다 |
 | 창고 현황 링 | 전체·냉동·냉장 사용률(`usedCapacity / capacity`, `storageType`별) |
 | 입출고 차량, 트럭 | 진행 중인 입고·출고 주문 각 2건까지. 상태가 도착 중·작업 중 단계로 바뀐다 |
 | 작업 현황 | 출고일(입고는 등록 시각)이 늦은 순으로 입고·출고 주문 4건. 출고 요청 목록과 같은 순서다 |
 | 단계별 건수 | 입고는 `/api/inbound-orders`의 상태별 전체 건수, 출고는 `/api/outbound-orders/summary` |
-| 장비(지게차, AGV, 이동 로봇, 로봇 팔, 작업자) | 연출이며 서버 값이 아니다. 하차와 상차는 도크에 선 주문이 검수 중일 때만 한다. 적치(`F-01`)와 피킹(`F-03`)은 도크와 관계없이 적치 대기, 피킹 중인 주문이 있으면 움직인다 |
+| 지게차 `F-03`(피킹), `F-01`(적치) | 실제 피킹·적치 작업(`/api/picking-tasks`, `/api/putaway-tasks`, 10초마다). 다음 위치에서 `실적 대기`로 기다리다가 실적이 입력되면 옮긴다. 피킹 실적은 작업을 완료할 때 한 번에 반영되고, 적치 위치는 처리한 뒤에 정해진다. [3D 실적 연동 설계](../설계/3D-실적-연동.md) |
+| 그 밖의 장비(지게차 `F-02`·`F-04`, AGV, 이동 로봇, 로봇 팔, 작업자) | 연출이며 서버 값이 아니다. 하차와 상차는 도크에 선 주문이 검수 중일 때만 한다 |
 | 2D View 보관 칸 | 상온 보관 위치의 사용률. 코드 첫 글자가 랙 이름과 같으면 그 랙에, 아니면 빈칸에 차례로 놓는다. 실제 좌표가 아니다 |
 
-화면은 `3D View`, `Top View`, `2D View` 세 가지다. `이동 경로`를 켜면 장비의 이번 동선이 번호와 함께 나오고 지나온 지점은 체크로 바뀐다. 트럭, 장비, 랙 칸, 냉동·냉장 창고, 검수대, 로봇 팔을 누르면 정보창이 열린다. 출고 차량의 정보창에서는 출고 상세로 이동한다.
+화면은 `3D View`, `Top View`, `2D View` 세 가지다. `이동 경로`를 켜면 장비의 이번 동선이 번호와 함께 나오고 지나온 지점은 체크로 바뀐다. 트럭, 장비, 랙 칸, 냉동·냉장 창고, 검수대, 로봇 팔을 누르면 정보창이 열린다. 출고 차량과 피킹 중인 `F-03`의 정보창에서는 출고 상세로 이동한다. 실적을 따라가는 지게차의 정보창에는 상품, LOT, 유통기한, 수량, 위치가 나온다. 장비는 이름표가 아니라 모형을 눌러야 정보창이 열린다. 장비의 위치와 랙 칸·단은 화면에서 정한 자리다.
 
-서버 값을 화면 값으로 바꾸는 코드는 `hubLive.js`에 있다. LOT 위치는 아직 쓰지 않는다.
+서버 값을 화면 값으로 바꾸는 코드는 `hubLive.js`에 있다. 보관 칸은 LOT 위치를 쓰지 않는다. LOT와 위치는 작업 중인 지게차의 이름표와 정보창에만 나온다.
 
 | 파일 | 역할 |
 |---|---|
@@ -169,11 +171,13 @@ npm run dev
 | `hubPlan.js` | 같은 움직임을 위에서 본 2D 평면도로 그린다 |
 | `hubLayout.js` | 건물, 랙, 도크, 레일, 기둥의 위치. 3D와 2D, 움직임이 함께 쓴다 |
 | `hubMotion.js`, `hubDrive.js` | 지게차·AGV의 작업 순서와 이동 계산. three.js를 쓰지 않는다 |
+| `hubJobs.js` | 피킹·적치 작업을 읽어 기다릴 곳과 새 실적을 가려낸다 |
+| `hubJobDrive.js`, `hubSpots.js` | 실적을 따라가는 지게차의 움직임과 위치 코드를 화면 자리로 바꾸는 규칙 |
 | `hubCell.js` | 상자 적재 구역의 레일, 로봇 팔, 이동 로봇, 상자 나르는 작업자의 움직임 |
 | `hubBuild.js`, `hubModels.js`, `hubProps.js` | 건물과 설비, 차량과 작업자, 적재 구역과 소품 모델 |
 | `hubData.js` | 장비와 보관 칸의 색 설명 |
 | `hubLive.js` | 서버 응답을 요약 카드, 링, 차량, 작업 현황 값으로 바꾼다 |
-| `../../api/hub.js` | 메인 화면이 읽는 입고 목록, 재고 합계, 오늘 입고 수량 호출 |
+| `../../api/hub.js` | 메인 화면이 읽는 입고 목록, 재고 합계, 오늘 입고 건수와 수량, 적치 작업 호출 |
 | `hub.css` | 하늘색 바탕과 흰 카드, 소개 화면 스타일. 900px 미만에서는 장면 아래로 카드를 쌓는다 |
 
 `DOCK_BAYS`(`hubLayout.js`)에서 차량 위치를 바꾼다. 위치를 옮기면 레일(`BELT`)과 장비 통로(`LANES`)도 함께 맞춰야 장비가 물건을 지나지 않는다.
@@ -208,8 +212,11 @@ npm install three
 | 할당 대기 | `REQUESTED`, `WAITING_STOCK` |
 | 피킹 | `ALLOCATED`, `PICKING` |
 | 출고 검수 | `INSPECTING` |
-| 처리 중 주문 | 위 세 단계의 합 |
-| 오늘 출고 완료 | 오늘 출고 확정한 **상품 수량(개)**. 단계별 현황과 상태 단추의 출고 완료는 지금까지 확정한 **주문(건)**이라 서로 다르고, 대시보드는 그 아래에 오늘과 이전 건수를 나눠 보여 준다 |
+| 처리 중 출고 | 위 세 단계의 합 |
+| 처리 중 입출고 | 처리 중 출고에 입고 예정·입고 검수·적치 건수를 더한 값. 완료·취소·실패는 넣지 않는다. 메인 화면과 대시보드의 요약 카드에 쓴다 |
+| 오늘 출고 | 오늘 출고 확정한 **주문(건)**. 상품 수량(개)은 옆에 작게 적는다. 대시보드의 단계별 현황도 같은 값을 크게 쓰고 지금까지 확정한 건수는 `누적`으로 작게 적는다. 출고 요청 화면의 상태 단추에 있는 출고 완료는 전체 기간 누적 건수다 |
+| 오늘 입고 | 오늘 적치를 마친 **입고 요청(건)**. 수량과 누적 건수는 출고와 같은 방식으로 적는다. 일부만 적치한 요청은 건수에 넣지 않고 수량에만 넣는다 |
+| 오늘 피킹 완료 | 오늘 피킹을 마친 작업(건). 아직 검수·확정을 기다리는 주문도 들어가므로 오늘 출고보다 많을 수 있다 |
 
 **대시보드(`src/pages/dashboard/`)**
 
@@ -217,9 +224,10 @@ npm install three
 
 | 영역 | 쓰는 값 |
 |---|---|
+| 입고, 출고 | 처리 중 단계는 지금 남은 건수, 마지막 칸은 요약 카드와 같은 오늘 건수다. 머리글의 처리 중은 앞 세 단계의 합이다 |
 | 입고, 반품 | `/api/inbound-orders`, `/api/returns`를 상태마다 `size=1`로 읽은 전체 건수. 실패·취소·반려는 넣지 않는다 |
 | 재고 | `/api/inventory` 모든 쪽의 합. 만료 LOT는 가용에 넣지 않고 따로 센다 |
-| 확인할 일 | 납기 지난 출고, 방치된 피킹, 입고 격리(`/api/inbound-orders/quality-holds`), 만료 재고, 폐기 승인 대기(`/api/inventory/disposal-requests`), 인수인계 |
+| 확인할 일 | 납기 지난 출고, 방치된 피킹·하루 넘은 부분 할당(`/api/outbound-orders/partial-allocations`)·덜 담아 실사할 재고(`/api/picking-tasks/short-stocks`, 셋 다 출고 담당자와 조직 관리자에게만 보인다), 입고 격리(`/api/inbound-orders/quality-holds`), 만료 재고, 폐기 승인 대기(`/api/inventory/disposal-requests`), 인수인계 |
 | 구독·결제 | `/api/subscriptions/current`, `/api/subscription-plans` |
 
 **대시보드 차트**
@@ -258,7 +266,8 @@ npm install three
 
 - 로그인(`POST /api/auth/login`) 응답의 `Authorization` 헤더에 access 토큰이 온다. 값에 `Bearer `가 이미 붙어 있으므로 **다시 붙이지 않고** 그대로 요청 헤더에 넣는다.
 - access 토큰은 30분 뒤 만료되고 `401 ACCESS_TOKEN_EXPIRED`가 온다.
-- **refresh 토큰 발급과 재발급 API는 아직 구현되어 있지 않다.** [API 명세](../설계/API-명세.md)에는 설계가 있다. 그 전까지 만료되면 다시 로그인하게 한다.
+- 로그인 응답의 `Refresh-Token` 헤더에 refresh 토큰(14일)이 온다. `api/client.js`는 `401`을 받으면 `POST /api/auth/refresh`로 한 번 재발급하고 같은 요청을 다시 보낸다. 재발급이 거절되면 로그인 화면으로 보내고, 서버에 닿지 않으면 로그인 정보를 남긴다. 로그아웃은 `POST /api/auth/logout`으로 refresh 토큰도 폐기한다. 화면 코드에서 따로 처리하지 않는다.
+- 탭을 복제하면 같은 refresh 토큰을 함께 갖게 된다. 한 탭이 먼저 재발급하면 다른 탭은 다음 만료 때 다시 로그인한다.
 - 토큰 붙이기와 만료 처리는 화면마다 쓰지 말고 API 호출 코드 한 곳에 모은다.
 - 화면에서 버튼을 숨기는 것은 편의 기능이다. 권한 검사는 서버가 한다.
 
@@ -310,7 +319,6 @@ React 화면은 백엔드와 따로 GitHub Pages에 배포한다. 배포한 화�
 | 할 일 | 언제 | 내용 |
 |---|---|---|
 | 파트별 화면에서 API 연결 | 파트별 화면 작업 시 | 로그인과 API 호출 코드는 이미 있다. 4절의 주의사항을 따른다 |
-| 토큰 재발급 | refresh API 구현 후 | 지금은 만료되면 다시 로그인한다 |
 | mustache 화면 제거 | 모든 화면을 옮긴 뒤 | #96. 그 전에는 지우지 않는다 |
 
 ## 참고

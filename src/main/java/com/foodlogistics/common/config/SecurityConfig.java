@@ -104,7 +104,7 @@ public class SecurityConfig {
                                 .permitAll()
 
                                 .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
-                                        "/outbound", "/returns", "/subscription", "/error", "/css/**", "/js/**",
+                                        "/returns", "/subscription", "/error", "/css/**", "/js/**",
                                         "/favicon.ico")
                                 .permitAll()
 
@@ -156,6 +156,10 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.GET, "/api/picking-tasks/stalled", "/api/picking-tasks/slow")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/picking-tasks/short-reasons")
+                                .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/picking-tasks/short-stocks")
+                                .hasAnyRole("OUTBOUND_STAFF", "INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/outbound-orders/partial-allocations")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.PUT, "/api/outbound-settings/cutoff")
                                 .hasRole("ORG_ADMIN")

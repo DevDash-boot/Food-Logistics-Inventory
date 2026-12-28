@@ -81,13 +81,14 @@ public class OutboundOrderRes {
     // 출고 요청 상품 (가용 수량은 상세 조회에서만 채운다)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name = "OutboundOrderLineResDto")
-    public record LineDto(Long id, Long productId, Integer requestedQuantity, Integer availableQuantity) {
+    public record LineDto(Long id, Long productId, String productName, Integer requestedQuantity, Integer availableQuantity) {
         public LineDto(OutboundLine line) {
             this(line, null);
         }
 
         public LineDto(OutboundLine line, Integer availableQuantity) {
-            this(line.getId(), line.getProductId(), line.getRequestedQuantity(), availableQuantity);
+            this(line.getId(), line.getProductId(), line.getProduct().getName(), line.getRequestedQuantity(),
+                    availableQuantity);
         }
     }
 }

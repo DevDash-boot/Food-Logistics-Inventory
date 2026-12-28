@@ -40,6 +40,14 @@ public class AllocationController {
         return ApiResponse.ok(res);
     }
 
+    // 재고 일부만 잡은 채 오래 기다리는 출고 요청 조회
+    @GetMapping("/api/outbound-orders/partial-allocations")
+    public ResponseEntity<ApiResponse<List<AllocationRes.PartialAllocationDto>>> partialAllocations(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(defaultValue = "1440") int minutes) {
+        return ApiResponse.ok(allocationService.partialAllocations(principal.organizationId(), minutes));
+    }
+
     // 여러 출고 요청 우선순위 순 일괄 할당
     @PostMapping("/api/outbound-orders/allocate-batch")
     public ResponseEntity<ApiResponse<AllocationRes.BatchDto>> batch(

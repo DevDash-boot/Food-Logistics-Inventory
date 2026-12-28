@@ -7,6 +7,9 @@ import com.foodlogistics.inbound.inbound_order.InboundOrderService;
 import com.foodlogistics.inventory.domain.inventoryAdjustment.AdjustmentReasonType;
 import com.foodlogistics.inventory.domain.inventoryAdjustment.InventoryAdjustmentService;
 import com.foodlogistics.inventory.domain.inventoryAdjustment.dto.InventoryAdjustmentRequest;
+import com.foodlogistics.inventory.domain.inventoryMovement.InventoryMovementService;
+import com.foodlogistics.inventory.domain.inventoryMovement.dto.InventoryMovementRequest;
+import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.inventory.domain.stocktake.StocktakeService;
 import com.foodlogistics.inventory.domain.stocktake.dto.StocktakeRequest;
 import com.foodlogistics.inventory.domain.stocktake.dto.StocktakeResponse;
@@ -33,7 +36,10 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /// 시연용 부가 기능 데이터
@@ -51,7 +57,9 @@ class DemoFeatureData {
     private final StocktakeService stocktakeService;
     private final InventoryAdjustmentService inventoryAdjustmentService;
     private final InventoryDisposalRequestService disposalRequestService;
+    private final InventoryMovementService inventoryMovementService;
     private final EntityManager entityManager;
+    private final DemoHistory history;
     private final Clock clock;
 
     // 취소, 검수 대기, 부분 합격, 불합격 입고와 공급사 반송
@@ -115,13 +123,58 @@ class DemoFeatureData {
                 .toList()));
     }
 
-    // 리콜 중 1건, 해제 1건
-    void lotRecalls(Long orgId, Long userId, Long activeLotId, Long releasedLotId) {
-        lotRecallService.register(orgId, userId, new LotRecallReq.CreateDto(activeLotId, "제조사 자진 회수"));
-        Long recallId = lotRecallService.register(orgId, userId,
-                        new LotRecallReq.CreateDto(releasedLotId, "표시 사항 확인"))
-                .recall().id();
-        lotRecallService.release(orgId, userId, recallId);
+    // 리콜 중 3건, 해제 2건. 처리 중인 출고가 잡은 LOT는 제외
+    void lotRecalls(Long orgId, Long userId, List<Long> shippedLotIds) {
+        entityManager.flush();
+        Set<Long> inUse = new HashSet<>(entityManager.createQuery(
+                        "select a.inventoryLot.id from Allocation a where a.allocationStatus in ("
+                                + "com.foodlogistics.outbound.allocation.AllocationStatus.ALLOCATED, "
+                                + "com.foodlogistics.outbound.allocation.AllocationStatus.PICKED)", Long.class)
+                .getResultList());
+        List<Long> lotIds = shippedLotIds.stream().filter(id -> !inUse.contains(id)).limit(5).toList();
+        for (int i = 0; i < lotIds.size(); i++) {
+            Long recallId = lotRecallService.register(orgId, userId,
+                            new LotRecallReq.CreateDto(lotIds.get(i), i < 3 ? "제조사 자진 회수" : "표시 사항 확인"))
+                    .recall().id();
+            if (i >= 3) {
+                lotRecallService.release(orgId, userId, recallId);
+            }
+        }
+    }
+
+    // 지난 9일의 완료 18건, 지금 진행 중 2건, 요청 2건, 취소 2건
+    void movements(Long orgId, Long userId, Map<StorageType, Long> targets) {
+        entityManager.flush();
+        List<Object[]> sources = entityManager.createQuery(
+                        "select b.inventoryLot.id, b.storageLocation.id, b.inventoryLot.product.storageType "
+                                + "from InventoryBalance b where b.availableQuantity > 10 "
+                                + "and b.inventoryLot.expirationDate > :today and not exists (select r.id from LotRecall r "
+                                + "where r.inventoryLot = b.inventoryLot and r.active = true) order by b.id",
+                        Object[].class)
+                .setParameter("today", LocalDate.now(clock))
+                .setMaxResults(24)
+                .getResultList();
+        for (int i = 0; i < sources.size(); i++) {
+            Object[] source = sources.get(i);
+            int index = i;
+            history.at(i < 18 ? LocalDateTime.now(clock).minusDays(9 - i / 2) : null, () -> {
+                Long id = inventoryMovementService.addMovement(orgId, userId, new InventoryMovementRequest.AddMovement(
+                        (Long) source[0], (Long) source[1], targets.get((StorageType) source[2]), 5,
+                        "보관 구역 정리")).getId();
+                entityManager.flush();
+                if (index < 20) {
+                    inventoryMovementService.startMovement(orgId, userId, id);
+                    entityManager.flush();
+                }
+                if (index < 18) {
+                    inventoryMovementService.completeMovement(orgId, userId, id);
+                } else if (index >= 22) {
+                    inventoryMovementService.cancelMovement(orgId, userId, id);
+                }
+                entityManager.flush();
+                return id;
+            });
+        }
     }
 
     // 유통기한 만료 재고의 폐기 요청, 대기, 승인, 반려, 폐기 완료
@@ -143,38 +196,54 @@ class DemoFeatureData {
             Long requestId = disposalRequestService.createRequest(orgId, userId, balanceIds.get(i),
                     "demo-disposal-" + balanceIds.get(i), 10, "유통기한 만료",
                     InventoryDisposalRequestSource.MANUAL).getId();
-            if (i == 1) {
+            if (i % 4 == 1) {
                 disposalRequestService.approve(orgId, userId, requestId);
-            } else if (i == 2) {
+            } else if (i % 4 == 2) {
                 disposalRequestService.reject(orgId, userId, requestId, "실물 확인 후 재요청");
-            } else if (i == 3) {
+            } else if (i % 4 == 3) {
                 disposalRequestService.approve(orgId, userId, requestId);
                 disposalRequestService.process(orgId, userId, requestId, 10);
             }
         }
     }
 
-    // 진행 중, 완료, 조정 완료 실사
+    // 지금 진행 중 2건, 지난 7일의 완료 2건과 조정 완료 4건 실사
     void stocktakes(Long orgId, Long userId, Long warehouseId) {
         entityManager.flush();
         List<Long> balanceIds = entityManager.createQuery(
                         "select b.id from InventoryBalance b where b.availableQuantity > 10 "
-                                + "and b.inventoryLot.expirationDate > :today order by b.id desc", Long.class)
+                                + "and b.inventoryLot.expirationDate > :today order by b.id", Long.class)
                 .setParameter("today", LocalDate.now(clock))
-                .setMaxResults(15)
+                // 앞쪽은 재고 이동에 쓴 재고
+                .setFirstResult(30)
+                .setMaxResults(24)
                 .getResultList();
-        stocktakeService.addStocktake(orgId,
-                new StocktakeRequest.AddStocktake(warehouseId, balanceIds.subList(0, 5)));
-        count(orgId, warehouseId, balanceIds.subList(5, 10));
-        StocktakeResponse.Detail adjusted = count(orgId, warehouseId, balanceIds.subList(10, 15));
-        for (StocktakeResponse.LineItem line : adjusted.lines()) {
+        for (int i = 0; i < 8; i++) {
+            List<Long> targets = balanceIds.subList(i * 3, i * 3 + 3);
+            if (i < 2) {
+                stocktakeService.addStocktake(orgId, new StocktakeRequest.AddStocktake(warehouseId, targets));
+                continue;
+            }
+            boolean adjusted = i >= 4;
+            history.at(LocalDateTime.now(clock).minusDays(9 - i), () -> {
+                StocktakeResponse.Detail detail = count(orgId, warehouseId, targets);
+                if (adjusted) {
+                    adjust(orgId, userId, detail);
+                }
+                return detail;
+            });
+        }
+    }
+
+    private void adjust(Long orgId, Long userId, StocktakeResponse.Detail detail) {
+        for (StocktakeResponse.LineItem line : detail.lines()) {
             if (line.remainingQuantity() == 0) {
                 continue;
             }
             entityManager.flush();
             entityManager.clear();
             inventoryAdjustmentService.addAdjustment(orgId, userId, new InventoryAdjustmentRequest.AddAdjustment(
-                    adjusted.id(), line.stocktakeLineId(), line.remainingQuantity(),
+                    detail.id(), line.stocktakeLineId(), line.remainingQuantity(),
                     AdjustmentReasonType.LOSS, "실사 차이 반영", UUID.randomUUID()));
         }
     }

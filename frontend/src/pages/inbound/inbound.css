@@ -9,7 +9,6 @@
 }
 
 .inbound-filters,
-.inbound-message,
 .inbound table {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -103,16 +102,11 @@
   white-space: nowrap;
 }
 
-.inbound-pages,
-.inbound-message {
+.inbound-pages {
   justify-content: center;
   padding: var(--space-4);
   text-align: center;
   color: var(--color-muted);
-}
-
-.inbound-message button {
-  margin-top: var(--space-2);
 }
 
 /* 좁은 화면에서는 입고 한 건씩 항목 이름과 값을 나란히 보여 준다. */

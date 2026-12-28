@@ -39,6 +39,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -236,11 +237,22 @@ public class GlobalExceptionHandler {
         return respond(ErrorResponse.fail(ErrorCode.CONFLICT));
     }
 
-    // 409 - 유니크 키 등 DB 무결성 제약 위반
+    // 409 - 유니크 키 등 DB 무결성 제약 위반. 길이 초과처럼 값 자체가 잘못된 경우는 400
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> exDataIntegrityViolation(DataIntegrityViolationException e) {
+        if (isInvalidData(e)) {
+            log.warn("DB에 저장할 수 없는 값: {}", e.getMostSpecificCause().getMessage());
+            return respond(ErrorResponse.fail(ErrorCode.VALIDATION_FAILED));
+        }
         log.warn("DB 무결성 제약 위반: {}", e.getMostSpecificCause().getMessage());
         return respond(ErrorResponse.fail(ErrorCode.CONFLICT));
+    }
+
+    // SQLState 22로 시작하는 오류(길이 초과, 숫자 범위 초과, 날짜 형식 오류)인지 본다
+    private static boolean isInvalidData(DataIntegrityViolationException e) {
+        return e.getMostSpecificCause() instanceof SQLException sqlException
+                && sqlException.getSQLState() != null
+                && sqlException.getSQLState().startsWith("22");
     }
 
     // 500 - 위에서 처리하지 못한 모든 예외. 상세 원인은 로그에만 남긴다

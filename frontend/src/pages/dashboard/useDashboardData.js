@@ -9,7 +9,7 @@ import {
   fetchStock,
   fetchSubscription,
 } from '../../api/hub.js'
-import { fetchShippedOn, fetchStalledTasks, fetchSummary } from '../../api/outbound.js'
+import { fetchPartialAllocations, fetchShippedOn, fetchShortStocks, fetchStalledTasks, fetchSummary } from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { toDateInput } from '../outbound/status.js'
@@ -17,7 +17,7 @@ import { toDateInput } from '../outbound/status.js'
 // 값 이름, 실패했을 때 보여 줄 이름, 조회 함수
 const SOURCES = [
   ['summary', '출고 현황', fetchSummary],
-  ['shipped', '오늘 출고 완료', () => fetchShippedOn(toDateInput(new Date()))],
+  ['shipped', '오늘 출고', () => fetchShippedOn(toDateInput(new Date()))],
   ['inbound', '입고 현황', fetchInboundCounts],
   ['received', '오늘 입고', () => fetchReceivedOn(toDateInput(new Date()))],
   ['stock', '재고', () => fetchStock(toDateInput(new Date()))],
@@ -26,20 +26,26 @@ const SOURCES = [
   ['disposals', '폐기 신청', fetchDisposalCount],
   ['subscription', '구독', fetchSubscription],
   ['pinned', '공지', fetchPinnedNotices],
-  ['open', '인수인계', () => fetchHandovers({ status: 'OPEN', size: 5, sort: 'id,desc' })],
+  ['open', '인수인계', () => fetchHandovers({ status: 'OPEN', size: 5 })],
+]
+
+// 출고 담당자와 관리자만 조회할 수 있는 값
+const WORKER_SOURCES = [
+  ['stalled', '방치된 피킹', () => fetchStalledTasks()],
+  ['partials', '오래된 부분 할당', () => fetchPartialAllocations()],
+  ['shortStocks', '실사할 재고', fetchShortStocks],
 ]
 
 // 한 영역이 실패해도 나머지는 보여 준다. 읽기 전인 값은 undefined다
 export function useDashboardData() {
   const { user } = useAuth()
-  // 방치된 피킹은 출고 담당자와 관리자만 조회할 수 있다
-  const canSeeStalled = hasRole(user, OUTBOUND_WORKERS)
+  const isOutboundWorker = hasRole(user, OUTBOUND_WORKERS)
   const [data, setData] = useState({})
   const [failed, setFailed] = useState([])
 
   useEffect(() => {
     let ignore = false
-    const sources = canSeeStalled ? [...SOURCES, ['stalled', '방치된 피킹', fetchStalledTasks]] : SOURCES
+    const sources = isOutboundWorker ? [...SOURCES, ...WORKER_SOURCES] : SOURCES
     // 느린 조회를 기다리지 않고 도착한 값부터 보여 준다
     sources.forEach(([key, label, load]) =>
       load()
@@ -49,7 +55,7 @@ export function useDashboardData() {
     return () => {
       ignore = true
     }
-  }, [canSeeStalled])
+  }, [isOutboundWorker])
 
-  return { ...data, canSeeStalled, failed }
+  return { ...data, isOutboundWorker, failed }
 }

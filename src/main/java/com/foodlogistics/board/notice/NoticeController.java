@@ -55,8 +55,7 @@ public class NoticeController {
     public ResponseEntity<ApiResponse<BoardPostRes.DetailDto>> create(
             @AuthenticationPrincipal JwtPrincipal principal,
             @Valid @RequestBody BoardPostReq.CreateNoticeDto createNoticeDto) {
-        BoardPostRes.DetailDto res = boardPostService.createNotice(principal.organizationId(),
-                principal.userId(), createNoticeDto);
+        BoardPostRes.DetailDto res = boardPostService.createNotice(principal, createNoticeDto);
         return ApiResponse.created(res);
     }
 
@@ -66,7 +65,7 @@ public class NoticeController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id,
             @Valid @RequestBody BoardPostReq.UpdateNoticeDto updateNoticeDto) {
-        BoardPostRes.DetailDto res = boardPostService.updateNotice(principal.organizationId(), id, updateNoticeDto);
+        BoardPostRes.DetailDto res = boardPostService.updateNotice(principal, id, updateNoticeDto);
         return ApiResponse.ok(res);
     }
 

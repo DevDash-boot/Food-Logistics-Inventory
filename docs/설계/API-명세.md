@@ -108,7 +108,7 @@
 | 404 | `NOT_FOUND_USER` | 계정이 존재하지 않음 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
 | 406 | `NOT_ACCEPTABLE` | `Accept`로 요청한 응답 형식(JSON 외)을 만들 수 없음. 본문 없이 상태 코드만 전달될 수 있다 |
-| 409 | `CONFLICT` | 중복 등록 등 일반적인 상태 충돌, 서비스 검사를 지나친 DB 무결성 제약 위반 |
+| 409 | `CONFLICT` | 중복 등록 등 일반적인 상태 충돌, 서비스 검사를 지나친 DB 무결성 제약 위반. 길이 초과·숫자 범위 초과처럼 DB가 값 자체를 거부하면 `400 VALIDATION_FAILED`다 |
 | 409 | `INVALID_STATE` | 현재 상태에서 허용하지 않는 전이(이미 확정된 출고 재확정 등) |
 | 409 | `DUPLICATE_REQUEST` | 같은 요청·같은 결제·같은 웹훅 이벤트의 중복 처리 |
 | 409 | `INSUFFICIENT_STOCK` | 가용 재고 부족(만료 LOT·다른 요청에 할당된 수량 제외 후) |
@@ -220,7 +220,7 @@
 | POST | `/api/stocktakes`, `/api/stocktakes/{id}/complete`, `/api/stocktakes/{id}/cancel` | `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/inventory/adjustments` | `ORG_ADMIN` | 적용 |
 | POST | `/api/outbound-orders/**` (등록·취소·복사·할당·해제·검수·확정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
-| PATCH | `/api/outbound-orders/**` (수량 수정, 우선순위 변경, 요청일·출고처 변경) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| PATCH | `/api/outbound-orders/**` (요청 변경, 수량 수정, 우선순위 변경) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/customers` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/customers/{id}` (이름·주소 수정) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | POST | `/api/customers/{id}/deactivate`, `/api/customers/{id}/activate` | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
@@ -230,6 +230,8 @@
 | GET | `/api/picking-tasks/productivity/daily` (생산성 일자별 추이) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/stalled`, `/api/picking-tasks/slow` (소요 시간 이상 감지) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/short-reasons` (부족 사유 통계) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/picking-tasks/short-stocks` (실사할 재고 조회) | `OUTBOUND_STAFF`, `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
+| GET | `/api/outbound-orders/partial-allocations` (오래된 부분 할당 조회) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/shipping-inspections/fail-reasons` (검수 불합격 사유 통계) | `OUTBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/picking-tasks/assignees` (담당자 후보 조회) | `ORG_ADMIN` | 적용 |
 | PATCH | `/api/picking-tasks/{id}/assignee` (담당자 변경) | `ORG_ADMIN` | 적용 |
@@ -275,7 +277,7 @@
 - 같은 상품은 한 라인으로만 요청한다. 같은 `productId`가 두 번 있으면 `400 VALIDATION_FAILED`다.
 - `productId`는 같은 조직에 등록된 상품이어야 한다. 없는 상품이거나 다른 조직의 상품이면 `404 NOT_FOUND`이고, 거래가 중지(`INACTIVE`)되거나 삭제된 상품이면 `400 VALIDATION_FAILED`다. 요청 복사도 같은 규칙을 따른다.
 - `requestedQuantity`는 1 이상이어야 하고, 상품은 같은 조직의 활성 상품이어야 한다.
-- 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `customerId`, `customerName`, `lines`를 담는다. 목록·상세 조회 응답에도 `customerId`, `customerName`이 들어간다.
+- 응답은 `201 Created`이며 `data`에 `id`, `status`(`REQUESTED` 또는 재고 부족 시 `WAITING_STOCK`), `requestedDate`, `customerId`, `customerName`, `lines`를 담는다. 목록·상세 조회 응답에도 `customerId`, `customerName`이 들어간다. `lines[]`에는 `id`, `productId`, `productName`, `requestedQuantity`가 있고, 상세 조회에는 `availableQuantity`(가용 수량)도 있다.
 - 출고 요청 응답의 `sameDayTarget`(boolean)은 마감 시각 전에 등록한 오늘 출고인지를 뜻한다(#9). 등록·복사 때 판정해 저장하고, 수정하거나 마감 시각을 바꿔도 그대로다.
 - 출고 요청 상세(`GET /api/outbound-orders/{id}`) 응답의 `inspectionResult`는 최신 출고 검수 결과(`PASSED`·`FAILED`)이며, 검수한 적이 없으면 `null`이다. 상세가 아닌 응답에서는 항상 `null`이다.
 
@@ -324,17 +326,25 @@
 - 요청이 없거나 다른 조직의 요청이면 `404 NOT_FOUND`다.
 - 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조이고 `cancelReason`, `cancelMemo`가 포함된다. 감사 로그 `OUTBOUND_CANCELLED`에 사유와 메모를 남긴다.
 
-출고 요청일·출고처 변경(`PATCH /api/outbound-orders/{id}`, #8). 접수 상태에서 요청일이나 출고처를 바꾼다.
+출고 요청 변경(`PATCH /api/outbound-orders/{id}`, #8). 접수 상태에서 요청일·출고처·우선순위·상품 수량을 한 번에 바꾼다.
 
 ```json
-{ "requestedDate": "2026-12-28T09:00:00", "customerId": 2 }
+{
+  "requestedDate": "2026-12-28T09:00:00",
+  "customerId": 2,
+  "priority": "HIGH",
+  "lines": [ { "lineId": 1, "requestedQuantity": 30 } ]
+}
 ```
 
-- 두 값 모두 선택이고 보내지 않은 값은 바꾸지 않는다. 둘 다 없으면 `400 VALIDATION_FAILED`다.
+- 모든 값이 선택이고 보내지 않은 값과 상품은 바꾸지 않는다. 바꿀 값이 하나도 없으면 `400 VALIDATION_FAILED`다.
+- 한 트랜잭션에서 저장하므로 하나라도 실패하면 아무것도 바뀌지 않는다.
+- `lines`의 `requestedQuantity`는 1 이상이어야 하고, 같은 `lineId`를 두 번 보내면 `400 VALIDATION_FAILED`, 이 요청에 없는 `lineId`면 `404 NOT_FOUND`다.
 - `REQUESTED`·`WAITING_STOCK` 상태에서만 바꿀 수 있고, 그 밖의 상태나 `ALLOCATED` 할당이 남아 있으면 `409 INVALID_STATE`다. 요청이 없거나 다른 조직이면 `404 NOT_FOUND`다.
 - 요청일은 등록과 같은 규칙이다. 가장 이른 출고일보다 이르면 `400 VALIDATION_FAILED`다. 출고처는 같은 조직의 사용 중인 출고처여야 한다(없으면 `404`, 사용 중지면 `400 VALIDATION_FAILED`).
 - 바꾼 뒤 가용 재고를 다시 판단해 `REQUESTED` 또는 `WAITING_STOCK`으로 맞춘다. 응답은 `200 OK`이며 `data`는 등록 응답과 같은 구조다.
-- 감사 로그 `OUTBOUND_UPDATED`에 요청일·출고처·상태의 변경 전후를 남긴다.
+- 할당한 뒤에는 이 API로 우선순위도 바꿀 수 없다. `PATCH /api/outbound-orders/{id}/priority`를 쓴다.
+- 감사 로그는 바꾼 항목마다 남긴다. 요청일·출고처는 `OUTBOUND_UPDATED`, 수량은 상품마다 `OUTBOUND_LINE_QUANTITY_CHANGED`, 우선순위는 `OUTBOUND_PRIORITY_CHANGED`다.
 
 출고 요청 복사(`POST /api/outbound-orders/{id}/copy`, #8). 지난 요청과 같은 출고처·상품·수량·우선순위로 새 요청을 만든다.
 
@@ -950,7 +960,7 @@ LOT 상세의 `data` 예시
 | POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 필수, #8) |
 | GET | `/api/outbound-orders?status=&priority=&dueFilter=&from=&to=&page=&size=` | 출고 요청 목록. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. `dueFilter`(#8)는 `OVERDUE`(오늘 0시 이전), `TODAY`(오늘), `SOON`(내일부터 3일 안)이고 출고 완료·취소 요청은 빼며 `from`·`to`와 함께 쓰면 겹치는 구간만 남는다. 없는 값은 400 `INVALID_REQUEST`(#9). 정렬 값이 같은 요청은 최근 등록순(`id` 내림차순)이다 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
-| PATCH | `/api/outbound-orders/{id}` | 출고 요청일·출고처 변경(접수 상태만, #8) |
+| PATCH | `/api/outbound-orders/{id}` | 출고 요청일·출고처·우선순위·상품 수량을 한 번에 변경(접수 상태만, #8) |
 | POST | `/api/outbound-orders/{id}/copy` | 지난 출고 요청 복사(`201`, #8) |
 | PATCH | `/api/outbound-orders/{id}/lines/{lineId}` | 출고 요청 상품 수량 수정(할당 전만) |
 | PATCH | `/api/outbound-orders/{id}/priority` | 출고 우선순위 변경(#9). 본문 `{ "priority": "HIGH" }`. 할당·피킹 중에도 가능하고 취소·출고 완료는 409 `INVALID_STATE`. 값이 없으면 400 `VALIDATION_FAILED`, 없는 값이면 400 `INVALID_REQUEST` |
@@ -958,8 +968,9 @@ LOT 상세의 `data` 예시
 | GET | `/api/outbound-orders/{id}/stock-check` | 출고 요청 상품별 출고 가능 재고 확인(조회 전용) |
 | GET | `/api/outbound-orders/{id}/history` | 출고 요청 진행 이력(조회 전용, #8). 요청의 감사 로그를 시각순 배열로 준다. 피킹 기록도 출고 요청 대상으로 남아 할당 해제로 피킹 작업이 삭제돼도 보인다. 이 방식 전에 남은 피킹 기록은 작업이 남아 있을 때만 보인다. 항목은 `id`, `action`, `actorId`, `actorName`, `summary`, `createdAt`. 없는 요청·다른 조직은 `404 NOT_FOUND`. 이력은 감사 로그가 남는 단계(등록, 수량·요청일 변경, 할당·해제, 피킹 시작·완료·담당자 변경·보류 해제, 검수, 확정, 취소)만 나온다 |
 | POST | `/api/outbound-orders/{id}/allocate` | FEFO 재고 할당. 유통기한이 빠른 순, 같으면 먼저 입고된 LOT(LOT id), 같으면 보관 위치 코드 순으로 가져간다 |
-| GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회 |
+| GET | `/api/outbound-orders/{id}/allocations` | LOT 할당 결과 조회. 항목은 `id`, `outboundLineId`, `inventoryBalanceId`, `inventoryLotId`, `lotNumber`, `quantity`, `status`, `expirationDate`, `fefoRank`, `remainingDays`. 할당·해제 응답의 `allocations`도 같다 |
 | GET | `/api/outbound-orders/{id}/allocation-preview` | 할당 미리 보기(저장 없는 계산값, #6) |
+| GET | `/api/outbound-orders/partial-allocations?minutes=1440` | 재고 일부만 잡은 채 기다리는 출고 요청(#6). `WAITING_STOCK`이면서 첫 할당 뒤 `minutes`분(기본 1440, 1 이상)이 넘은 요청을 오래된 순으로 준다. 응답 `[{ outboundOrderId, customerName, requestedDate, allocatedQuantity, allocatedAt, elapsedMinutes }]`. 48시간이 넘으면 서버가 10분마다 찾아 자동으로 해제하고, 전부 할당할 수 있는 요청만 다시 할당한다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |
 | POST | `/api/outbound-orders/allocate-batch` | 여러 출고 요청 일괄 할당(#6). 출고 날짜(`requestedDate`의 날짜)가 빠른 순, 같으면 우선순위가 높은 순, 같으면 출고일시가 빠른 순, 같으면 등록순으로 처리한다 |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
@@ -978,6 +989,7 @@ LOT 상세의 `data` 예시
 | GET | `/api/picking-tasks/stalled?minutes=60` | 오래 방치된 진행 중 작업(#9). 시작한 지 `minutes`분(기본 60, 1 이상)이 넘은 `IN_PROGRESS` 작업을 오래된 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, startedAt, elapsedMinutes }]`. 담당자 재배정(`PATCH .../assignee`)과 이어 쓴다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/slow?from=&to=&factor=2.0` | 평균보다 오래 걸려 완료한 작업(#9). 완료일 기준 기간(`yyyy-MM-dd`, 필수, 최대 92일)의 조직 전체 평균 소요 시간의 `factor`배(기본 2.0, 1.0 초과)를 넘긴 작업을 소요 시간이 긴 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, completedAt, durationSeconds, averageSeconds }]`. 기간 누락·역전·92일 초과·`factor` 1.0 이하는 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/short-reasons?from=&to=` | 부족 사유별 통계(#9). 완료된 작업의 부족 라인만 집계하고 기간은 완료일 기준(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `[{ reason, lineCount, shortQuantity }]`, 건수 많은 순(같으면 사유순). 사유는 입력 그대로 묶는다. `from`이 `to`보다 늦으면 400 `VALIDATION_FAILED` |
+| GET | `/api/picking-tasks/short-stocks` | 덜 담은 뒤 아직 실사하지 않은 재고(#9). 완료된 작업에서 할당보다 적게 담은 재고를 재고(LOT·위치)마다 한 줄로 합쳐 최근에 덜 담은 순으로 준다. 응답 `[{ inventoryBalanceId, productName, lotNumber, warehouseName, locationCode, availableQuantity, shortQuantity, reasons, lastPickedAt }]`. 피킹 완료 뒤에 시작한 실사가 `COMPLETED`·`ADJUSTED`이면 빠지고, 가용·할당 수량이 모두 0인 재고도 빠진다. 재고 수량은 바꾸지 않는다. 할당을 해제해 피킹 작업이 지워진 요청은 포함하지 않는다 |
 | GET | `/api/shipping-inspections/fail-reasons?from=&to=` | 출고 검수 불합격 사유별 통계(#9). `FAILED` 검수만 집계하고 기간은 검수 시각 기준(`yyyy-MM-dd`, 선택, `to` 포함, 검수 시각이 없는 이전 이력은 기간을 주면 제외). 사유는 앞뒤 공백을 지워 합산한다. 응답 `[{ reason, count }]`, 건수 많은 순(같으면 사유 가나다순). `from`이 `to`보다 늦으면 400 `VALIDATION_FAILED`. 할당 해제로 생기는 시스템 불합격도 포함한다 |
 | POST | `/api/picking-tasks/{id}/start` | 피킹 시작(`PENDING` → `IN_PROGRESS`, 시작한 사용자를 담당자로 기록, #9). 할당한 LOT 중 리콜 중인 것이 있으면 409 `INVALID_STATE`다. 묶음 시작도 같으며, 문구에 해당 작업 번호와 LOT 번호를 모두 담고 아무 작업도 시작하지 않는다 |
 | POST | `/api/picking-tasks/{id}/complete` | 피킹 완료(`IN_PROGRESS`만, 라인별 `quantity`, 부족하면 `shortReason` 필수, #9). 담당자 또는 `ORG_ADMIN`만 가능하고 그 밖에는 403 `FORBIDDEN`이다. 수량이 1개 이상인 라인의 LOT가 리콜 중이면 409 `INVALID_STATE`이고 아무것도 저장하지 않으며, 그 라인을 수량 0과 사유로 보내면 완료된다. `ORG_ADMIN`이 대신 완료하면 감사 로그 요약에 담당자를 남긴다 |
@@ -999,7 +1011,7 @@ LOT 상세의 `data` 예시
 - 피킹 완료 요청: `{"lines":[{"pickingLineId":1,"quantity":8,"shortReason":"파손 2개"}]}`. `quantity`는 0 이상, 할당 수량 이하다. 할당 수량보다 적은데 `shortReason`이 없거나 범위를 벗어나면 `400 VALIDATION_FAILED`, 대기 중이 아닌 작업의 시작이나 진행 중이 아닌 작업의 완료는 `409 INVALID_STATE`다.
 
 - 피킹 작업은 전부 할당(`ALLOCATED`)되면 자동으로 생긴다. 출고 요청은 피킹을 시작할 때 `PICKING`, 완료하면 `INSPECTING`이 된다. 시작 전에는 할당을 해제할 수 있고(작업도 삭제), 시작한 뒤에는 `409 INVALID_STATE`다. 예외로, 검수 중(`INSPECTING`)인 요청에 출고 기준에 미달하거나 리콜 중인 LOT가 있으면 해제할 수 있다. 검수 불합격으로 다시 피킹하기 전(작업이 `PENDING`·`ON_HOLD`)에도 리콜 중인 LOT가 있으면 해제할 수 있다.
-- 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청은 다시 검수할 수 없다.
+- 검수가 `FAILED`면 작업이 `PENDING`, 할당이 `ALLOCATED`, 출고 요청이 `PICKING`으로 돌아가 다시 피킹한다. 합격한 요청을 다시 합격으로 보내면 `409 INVALID_STATE`다. 합격을 잘못 기록했다면 출고 확정 전까지 `FAILED`를 보내 불합격으로 정정할 수 있고, 처리는 일반 불합격과 같다(`hold`도 쓸 수 있다). 정정 이력은 새 검수 기록과 감사 로그 `OUTBOUND_INSPECTED`로 남는다.
 - `hold: true`인 불합격은 작업이 `ON_HOLD`가 된다. 라인 입력값과 담당자는 비우고, 할당은 `ALLOCATED`, 출고 요청은 `PICKING`이다. 보류를 풀기 전에는 시작이 409이고, 할당 해제도 리콜 중인 LOT가 없으면 409다.
 - 피킹 시작·완료·담당자 변경·보류 해제와 출고 검수는 감사 로그(`PICKING_STARTED`, `PICKING_COMPLETED`, `PICKING_REASSIGNED`, `PICKING_RESUMED`, `OUTBOUND_INSPECTED`)를 남긴다. 대상은 모두 출고 요청이다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
@@ -1206,7 +1218,7 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 
 ### 게시판 (#124)
 
-API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규칙은 [게시판](../기능/게시판.md)을 따른다.
+API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목과 권한 규칙은 [게시판](../기능/게시판.md)을 따른다.
 
 | Method | Path | 설명 |
 |---|---|---|
@@ -1238,16 +1250,16 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 | 인수인계 목록 조건 | `category`, `status`, `writerId`, `keyword`, `mine`, `staleDays`, `page`, `size`. `mine=true`는 내가 쓴 글만이며 `writerId`와 함께 보내면 `mine`이 우선한다. `staleDays=n`은 처리 전(`OPEN`)이고 n일 이상 지난 글만이며 `status`를 무시하고 음수는 `400`이다 |
 
 - 조직 ID와 작성자 ID는 요청에서 받지 않고 로그인 정보에서 정한다.
-- 감사 로그를 남긴다: 처리 상태 변경(`HANDOVER_STATUS_CHANGED`, 값이 바뀔 때만), 삭제(`NOTICE_DELETED`, `HANDOVER_DELETED`, `BOARD_COMMENT_DELETED`). 작성과 수정은 남기지 않는다.
+- 감사 로그를 남긴다: 공지 등록(`NOTICE_CREATED`), 공지 수정(`NOTICE_UPDATED`, 내용이 바뀔 때만), 처리 상태 변경(`HANDOVER_STATUS_CHANGED`, 값이 바뀔 때만), 삭제(`NOTICE_DELETED`, `HANDOVER_DELETED`, `BOARD_COMMENT_DELETED`). 인수인계와 댓글의 작성·수정은 남기지 않는다.
 - 목록은 최신순(`createdAt` 내림차순)이며 `sort`는 `createdAt`, `id`만 허용하고 페이징 형식은 `PageResponse`를 따른다.
 
 #### 응답 `data`
 
 | 대상 | 항목 |
 |---|---|
-| 목록 한 건 | `id`, `title`, `writerId`, `createdAt`, `pinned`, `category`, `status`(공지는 `category`·`status`가 `null`, 인수인계는 `pinned`가 `false`), `stale`(처리 전이고 3일 이상 지난 인수인계는 `true`), `outboundOrderId`(인수인계만, 없으면 `null`), `displayStartDate`·`displayEndDate`(공지만, 없으면 `null`) |
+| 목록 한 건 | `id`, `title`, `writerId`, `writerName`, `createdAt`, `pinned`, `category`, `status`(공지는 `category`·`status`가 `null`, 인수인계는 `pinned`가 `false`), `stale`(처리 전이고 3일 이상 지난 인수인계는 `true`), `outboundOrderId`(인수인계만, 없으면 `null`), `displayStartDate`·`displayEndDate`(공지만, 없으면 `null`) |
 | 상세 | 목록 항목, `content`, `updatedAt`, `comments`(최신순, 공지는 빈 목록). 인수인계 상세·수정·상태 변경 응답에 댓글을 담는다 |
-| 댓글 | `id`, `writerId`, `content`, `createdAt`, `updatedAt`(수정한 적 없으면 `null`) |
+| 댓글 | `id`, `writerId`, `writerName`, `content`, `createdAt`, `updatedAt`(수정한 적 없으면 `null`) |
 
 - `GET /api/notices/pinned`는 오늘이 노출 기간 안인 고정 공지만 돌려준다. 시작일과 종료일 당일도 포함하며 기간이 없으면 항상 나온다. 목록과 상세에서는 기간 밖 공지도 보인다.
 
@@ -1335,7 +1347,8 @@ API는 구현했고 React 화면은 아직 없다. 요청 항목과 권한 규�
 
 `GET /api/audit-logs`는 로그인한 조직의 감사 로그를 페이징 조회한다. 조직 범위는 로그인 정보에서 적용하며 요청으로 조직 ID를 받지 않는다. 조회 권한은 `ORG_ADMIN`이다.
 
-- 조회 파라미터: 공통 페이징 파라미터 `page`, `size`, `sort`
+- 조회 파라미터: 공통 페이징 파라미터 `page`, `size`, `sort`와 대상 필터 `targetType`, `targetId`(모두 선택)
+- `targetType`만 보내면 그 유형의 기록을, `targetId`까지 보내면 그 대상 하나의 기록을 조회한다. `targetType` 없이 `targetId`만 보내면 `400 INVALID_REQUEST`다
 - 허용 정렬 기준: `createdAt`, `id`, `action`, `targetType`
 - 각 로그 항목: `id`, `userId`, `username`, `action`, `targetType`, `targetId`, `changeSummary`, `createdAt`
 - 성공 응답은 공통 `ApiResponse<PageResponse<AuditLogRes>>` 형식을 따른다.

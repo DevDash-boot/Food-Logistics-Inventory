@@ -60,7 +60,9 @@ public class ReturnOrder {
             throw new IllegalArgumentException("이 반품 건에 연결된 검수 정보가 필요합니다");
         }
         inspections.add(inspection);
-        status = ReturnOrderStatus.INSPECTING;
+        status = inspection.getResult() == InspectionResult.REJECT
+                ? ReturnOrderStatus.REJECTED
+                : ReturnOrderStatus.INSPECTING;
     }
 
     public void validateDisposal(int quantity, long alreadyDisposedQuantity) {

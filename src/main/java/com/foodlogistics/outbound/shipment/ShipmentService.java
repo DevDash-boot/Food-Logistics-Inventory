@@ -66,6 +66,11 @@ public class ShipmentService {
         if (shippedQuantity == 0) {
             throw new ApiException(ErrorCode.INVALID_STATE, "실제로 담은 상품이 없어 확정할 수 없습니다. 할당을 해제해 주세요.");
         }
+        // 보관 위치 → 재고 순서: 재고를 잠그기 전에 실제로 나가는 라인의 위치부터 잠근다
+        shipmentStockPort.lockLocations(organizationId, pickingLines.stream()
+                .filter(pickingLine -> pickingLine.getQuantity() > 0)
+                .map(pickingLine -> pickingLine.getAllocation().getInventoryBalanceId())
+                .toList());
         // 5. 실제로 나가는 LOT가 모두 출고 기준을 통과한 뒤에 재고를 차감한다
         if (!shippabilityChecker.allShippable(organizationId, outboundOrder, pickingLines)) {
             throw new ApiException(ErrorCode.INVALID_STATE,

@@ -1,4 +1,4 @@
-import { ROLE_LABELS } from '../auth/roleLabels.js'
+import { honorific, ROLE_LABELS } from '../auth/roleLabels.js'
 import { useAuth } from '../auth/useAuth.js'
 
 function HomePage() {
@@ -7,7 +7,7 @@ function HomePage() {
 
   return (
     <>
-      <h1>{user.name}님, 안녕하세요</h1>
+      <h1>{honorific(user)}, 안녕하세요</h1>
       <dl className="profile">
         <dt>조직</dt>
         <dd>{user.organizationName}</dd>

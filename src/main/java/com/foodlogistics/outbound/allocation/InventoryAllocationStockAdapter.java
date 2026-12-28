@@ -37,7 +37,7 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
 
     @Override
     public StockCandidates getCandidatesForUpdate(Long organizationId, Long productId) {
-        // 번호로 한 행씩 잠금, 조건으로 잠그면 다른 상품 재고까지 잠길 수 있음
+        // 번호로 한 행씩 잠금. 조건이나 번호 목록(IN)으로 한 번에 잠그면 MySQL이 다른 상품 재고까지 잠글 수 있음
         List<InventoryBalance> locked = inventoryBalanceRepository.findCandidateIds(organizationId, productId).stream()
                 .map(id -> lockBalance(organizationId, id))
                 .filter(balance -> balance.getAvailableQuantity() > 0)

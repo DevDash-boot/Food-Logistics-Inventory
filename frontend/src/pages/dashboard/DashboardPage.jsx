@@ -1,7 +1,6 @@
 // 대시보드: 전체 요약, 영역별 현황, 확인할 일, 차트, 구독과 게시판
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/useAuth.js'
-import { IN_PROGRESS, countOf } from '../outbound/status.js'
 import DashboardCharts from './DashboardCharts.jsx'
 import { SUBSCRIPTION_LABELS, inboundStages, outboundStages, returnStages, stockStages, today } from './flow.js'
 import { useDashboardData } from './useDashboardData.js'
@@ -9,27 +8,31 @@ import './dashboard.css'
 
 const show = (value, unit = '') => (value == null ? '-' : `${value.toLocaleString('ko-KR')}${unit}`)
 const sum = (stages) => (stages.some((stage) => stage.value == null) ? null : stages.reduce((total, stage) => total + stage.value, 0))
+// 오늘 끝낸 칸을 뺀 처리 중 건수
+const openSum = (stages) => sum(stages.filter((stage) => !stage.done))
 const day = (value) => value.slice(0, 10).replaceAll('-', '.')
 
 // 갈 화면이 있는 카드만 링크로 만든다
-function Kpi({ label, value, to, tone }) {
+function Kpi({ label, value, note, to, tone }) {
   const Tag = to ? Link : 'div'
   return (
     <Tag to={to} className="kpi" data-tone={tone}>
       <small>{label}</small>
       <strong>{value}</strong>
+      {note && <span>{note}</span>}
     </Tag>
   )
 }
 
-// 한 영역의 단계별 값
-function AreaPanel({ title, unit, stages }) {
-  const total = sum(stages)
+// 한 영역의 단계별 값. 입고와 출고는 합계에서 오늘 끝낸 건수를 뺀다
+function AreaPanel({ title, unit, stages, inProgress }) {
+  const total = stages.reduce((result, stage) => result + (stage.value ?? 0), 0)
+  const headline = inProgress ? `처리 중 ${show(openSum(stages), unit)}` : `전체 ${show(sum(stages), unit)}`
   return (
     <section className="cd-panel">
       <div className="cd-panel-head">
         <h2>{title}</h2>
-        <span>전체 {show(total, unit)}</span>
+        <span>{headline}</span>
       </div>
       <div className="cd-stages">
         {stages.map(({ label, value, notes, to, done }) => {
@@ -75,16 +78,23 @@ function SubscriptionPanel({ subscription }) {
   )
 }
 
+// 목록이 비었을 때의 안내. 읽기 전이거나 실패한 목록은 없다고 말하지 않는다
+const listNote = (list, failed, emptyText) =>
+  list ? emptyText : failed ? '불러오지 못했습니다.' : '불러오는 중...'
+
 function DashboardPage() {
   const { user } = useAuth()
-  const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, canSeeStalled, failed } =
+  const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, partials, shortStocks, isOutboundWorker, failed } =
     useDashboardData()
+
+  const inboundFlow = inboundStages(inbound, received)
+  const outboundFlow = outboundStages(summary, shipped)
 
   const kpis = [
     { label: '전체 재고', value: show(stock?.total, '개') },
-    { label: '오늘 입고', value: show(received, '개'), tone: 'info' },
-    { label: '오늘 출고 완료', value: show(shipped?.quantity, '개'), tone: 'ok', to: '/outbound' },
-    { label: '처리 중 주문', value: show(summary && countOf(summary, IN_PROGRESS), '건'), to: '/outbound' },
+    { label: '오늘 입고', value: show(received?.orders, '건'), note: received && show(received.quantity, '개'), tone: 'info' },
+    { label: '오늘 출고', value: show(shipped?.orders, '건'), note: shipped && show(shipped.quantity, '개'), tone: 'ok', to: '/outbound' },
+    { label: '처리 중 입출고', value: show(openSum([...inboundFlow, ...outboundFlow]), '건') },
     { label: '처리할 반품', value: show(returns && returns.REQUESTED + returns.INSPECTING, '건'), tone: 'warn' },
     { label: '구독', value: subscription === undefined ? '-' : (subscription?.planName ?? '없음') },
   ]
@@ -92,8 +102,12 @@ function DashboardPage() {
   const alert = (count) => (count ? 'error' : undefined)
   const checks = [
     { label: '납기 지난 출고', count: summary?.overdue, to: '/outbound?due=OVERDUE', tone: alert(summary?.overdue) },
-    ...(canSeeStalled
-      ? [{ label: '1시간 넘게 방치된 피킹', count: stalled?.length, to: '/outbound/picking/manage', tone: alert(stalled?.length) }]
+    ...(isOutboundWorker
+      ? [
+          { label: '1시간 넘게 방치된 피킹', count: stalled?.length, to: '/outbound/picking/manage', tone: alert(stalled?.length) },
+          { label: '하루 넘은 부분 할당', count: partials?.length, to: '/outbound/picking/manage', tone: partials?.length ? 'warn' : undefined },
+          { label: '덜 담아 실사할 재고', count: shortStocks?.length, to: '/outbound/picking/manage', tone: shortStocks?.length ? 'warn' : undefined },
+        ]
       : []),
     { label: '입고 격리 처리 대기', count: holds, to: '/inbound/quality-holds', tone: alert(holds) },
     { label: '만료 재고', count: stock?.expiredRows, tone: alert(stock?.expiredRows) },
@@ -131,8 +145,8 @@ function DashboardPage() {
       </section>
 
       <div className="cd-grid">
-        <AreaPanel title="입고" unit="건" stages={inboundStages(inbound)} />
-        <AreaPanel title="출고" unit="건" stages={outboundStages(summary, shipped)} />
+        <AreaPanel title="입고" unit="건" stages={inboundFlow} inProgress />
+        <AreaPanel title="출고" unit="건" stages={outboundFlow} inProgress />
         <AreaPanel title="재고" unit="개" stages={stockStages(stock)} />
         <AreaPanel title="반품" unit="건" stages={returnStages(returns)} />
       </div>
@@ -159,7 +173,9 @@ function DashboardPage() {
                 <Link to={`/board/notices/${post.id}`}>{post.title}</Link>
               </li>
             ))}
-            {!pinned?.length && <li className="cd-empty">고정된 공지가 없습니다.</li>}
+            {!pinned?.length && (
+              <li className="cd-empty">{listNote(pinned, failed.includes('공지'), '고정된 공지가 없습니다.')}</li>
+            )}
           </ul>
         </section>
         <section className="cd-panel">
@@ -173,7 +189,9 @@ function DashboardPage() {
                 <Link to={`/board/handovers/${post.id}`}>{post.title}</Link>
               </li>
             ))}
-            {!open?.content.length && <li className="cd-empty">처리 중인 인수인계가 없습니다.</li>}
+            {!open?.content.length && (
+              <li className="cd-empty">{listNote(open, failed.includes('인수인계'), '처리 중인 인수인계가 없습니다.')}</li>
+            )}
           </ul>
         </section>
       </div>

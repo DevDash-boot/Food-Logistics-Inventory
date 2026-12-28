@@ -36,6 +36,8 @@ class DemoHistory {
             new TimeTable("return_processing_request_tb", "created_at"),
             new TimeTable("disposal_record_tb", "approved_at"),
             new TimeTable("quality_hold_tb", "created_at"),
+            new TimeTable("inventory_movement_tb", "requested_at", "started_at", "completed_at", "cancelled_at"),
+            new TimeTable("stocktake_tb", "started_at", "completed_at"),
             new TimeTable("board_post_tb", "created_at", "updated_at"),
             new TimeTable("board_comment_tb", "created_at", "updated_at"));
 
@@ -59,6 +61,8 @@ class DemoHistory {
         Object[] before = lastIds();
         T result = action.get();
         steps.add(new Step(before, lastIds(), when));
+        // 데이터가 늘어도 변경 감지가 느려지지 않게 비우는 영속성 컨텍스트
+        entityManager.clear();
         return result;
     }
 

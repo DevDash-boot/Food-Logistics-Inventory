@@ -4,15 +4,17 @@ import { errorMessage } from '../../api/client.js'
 import {
   fetchAssignees,
   fetchDailyProductivity,
+  fetchPartialAllocations,
   fetchProductivity,
   fetchShortReasons,
+  fetchShortStocks,
   fetchSlowTasks,
   fetchStalledTasks,
   reassignPicking,
 } from '../../api/outbound.js'
 import { ADMIN, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
-import { Empty, ErrorText, Loading } from './PageState.jsx'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { formatDateTime, toDateInput } from './status.js'
 import './outbound.css'
 import './picking.css'
@@ -21,6 +23,12 @@ import './picking.css'
 function formatSeconds(seconds) {
   const minutes = Math.floor(seconds / 60)
   return minutes > 0 ? `${minutes}분 ${seconds % 60}초` : `${seconds}초`
+}
+
+// 분을 "2일 3시간"으로 바꾼다.
+function formatElapsed(minutes) {
+  const hours = Math.floor(minutes / 60)
+  return hours >= 24 ? `${Math.floor(hours / 24)}일 ${hours % 24}시간` : `${hours}시간 ${minutes % 60}분`
 }
 
 const percent = (rate) => `${Math.round(rate * 1000) / 10}%`
@@ -66,10 +74,12 @@ function PickingManagePage() {
       fetchStalledTasks(minutes),
       fetchSlowTasks(from, to),
       fetchShortReasons(from, to),
+      fetchShortStocks(),
+      fetchPartialAllocations(),
     ])
-      .then(([productivity, stalled, slow, shortReasons]) => {
+      .then(([productivity, stalled, slow, shortReasons, shortStocks, partials]) => {
         if (!ignore) {
-          setData({ productivity, stalled, slow, shortReasons })
+          setData({ productivity, stalled, slow, shortReasons, shortStocks, partials })
           setError('')
         }
       })
@@ -109,7 +119,7 @@ function PickingManagePage() {
       <div className="ob-head">
         <div>
           <h1>피킹 관리</h1>
-          <p className="ob-muted">작업자별 생산성과 오래 걸린 작업, 부족 사유를 봅니다.</p>
+          <p className="ob-muted">작업자별 생산성과 오래 걸린 작업, 부족 사유와 확인할 재고를 봅니다.</p>
         </div>
         <Link to="/outbound/picking" className="ob-btn">
           피킹 작업으로
@@ -313,6 +323,87 @@ function PickingManagePage() {
                         <td>{row.reason}</td>
                         <td>{row.lineCount}</td>
                         <td>{row.shortQuantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section>
+            <h2>실사할 재고</h2>
+            <p className="ob-muted">
+              덜 담은 수량은 출고 확정이나 할당 해제 뒤 출고 가능 재고로 돌아갑니다. 파손·분실이면 다시 할당되지 않게
+              실사로 수량을 맞춰 주세요. 실사를 완료하면 목록에서 빠집니다. 하나도 담지 못해 할당을 해제한 요청은 나오지 않으니
+              바로 실사해 주세요.
+            </p>
+            {data.shortStocks.length === 0 ? (
+              <Empty>실사할 재고가 없습니다.</Empty>
+            ) : (
+              <div className="ob-table-wrap">
+                <table className="ob-table">
+                  <thead>
+                    <tr>
+                      <th>상품</th>
+                      <th>LOT</th>
+                      <th>위치</th>
+                      <th>덜 담은 수량</th>
+                      <th>출고 가능</th>
+                      <th>사유</th>
+                      <th>마지막 피킹</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.shortStocks.map((stock) => (
+                      <tr key={stock.inventoryBalanceId}>
+                        <td>{stock.productName}</td>
+                        <td>{stock.lotNumber}</td>
+                        <td>
+                          {stock.warehouseName} {stock.locationCode}
+                        </td>
+                        <td>{stock.shortQuantity}</td>
+                        <td>{stock.availableQuantity}</td>
+                        <td>{stock.reasons.join(', ')}</td>
+                        <td>{formatDateTime(stock.lastPickedAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section>
+            <h2>하루 넘은 부분 할당</h2>
+            <p className="ob-muted">
+              재고 일부만 잡고 기다리는 요청입니다. 이틀이 지나면 자동으로 풀고, 전부 할당할 수 있는 요청부터 다시
+              할당합니다. 급하면 한쪽을 직접 해제하고 다시 할당해 주세요.
+            </p>
+            {data.partials.length === 0 ? (
+              <Empty>오래 기다리는 부분 할당이 없습니다.</Empty>
+            ) : (
+              <div className="ob-table-wrap">
+                <table className="ob-table">
+                  <thead>
+                    <tr>
+                      <th>출고 요청</th>
+                      <th>출고처</th>
+                      <th>출고일</th>
+                      <th>잡은 수량</th>
+                      <th>경과</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.partials.map((order) => (
+                      <tr key={order.outboundOrderId}>
+                        <td>
+                          <Link to={`/outbound/orders/${order.outboundOrderId}`}>출고 #{order.outboundOrderId}</Link>
+                        </td>
+                        <td>{order.customerName}</td>
+                        <td>{formatDateTime(order.requestedDate)}</td>
+                        <td>{order.allocatedQuantity}</td>
+                        <td>{formatElapsed(order.elapsedMinutes)}</td>
                       </tr>
                     ))}
                   </tbody>

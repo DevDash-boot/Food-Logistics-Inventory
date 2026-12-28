@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { errorMessage } from '../../api/client.js'
 import {
   changeHandoverStatus,
   createComment,
@@ -10,6 +11,7 @@ import {
   fetchNotice,
 } from '../../api/board.js'
 import { useAuth } from '../../auth/useAuth.js'
+import { ErrorText, Loading } from '../../components/PageState.jsx'
 import BoardTabs from './BoardTabs.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './labels.js'
 import './board.css'
@@ -30,7 +32,7 @@ function BoardDetailPage({ kind }) {
     let ignore = false
     ;(isNotice ? fetchNotice(id) : fetchHandover(id))
       .then((data) => !ignore && setPost(data))
-      .catch((e) => !ignore && setError(e.message))
+      .catch((e) => !ignore && setError(errorMessage(e)))
     return () => {
       ignore = true
     }
@@ -45,7 +47,7 @@ function BoardDetailPage({ kind }) {
     try {
       await action()
     } catch (e) {
-      setError(e.message)
+      setError(errorMessage(e))
     } finally {
       setBusy(false)
     }
@@ -93,13 +95,9 @@ function BoardDetailPage({ kind }) {
       </div>
 
       <div className="bd-body">
-      {error && (
-        <p className="bd-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText className="bd-gap">{error}</ErrorText>
       {!post ? (
-        !error && <p className="bd-sub">불러오는 중...</p>
+        !error && <Loading />
       ) : (
         <article className="bd-doc">
           <div className="bd-doc-head">
@@ -114,7 +112,7 @@ function BoardDetailPage({ kind }) {
           </div>
           <h1>{post.title}</h1>
           <div className="bd-meta">
-            <span>작성자 #{post.writerId}</span>
+            <span>작성자 {post.writerName}</span>
             <span>{formatDateTime(post.createdAt)}</span>
             {post.updatedAt !== post.createdAt && <span>수정 {formatDateTime(post.updatedAt)}</span>}
           </div>
@@ -152,7 +150,7 @@ function BoardDetailPage({ kind }) {
                       <div>
                         <p>{c.content}</p>
                         <span className="bd-sub">
-                          작성자 #{c.writerId} {formatDateTime(c.createdAt)}
+                          작성자 {c.writerName} {formatDateTime(c.createdAt)}
                         </span>
                       </div>
                       {(isAdmin || c.writerId === user.id) && (
