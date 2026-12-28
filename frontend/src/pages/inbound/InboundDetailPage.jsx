@@ -1,0 +1,127 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { cancelOrder, confirmOrder, fetchOrder } from '../../api/inbound.js'
+import { errorMessage } from '../../api/client.js'
+import { hasRole, INBOUND_WORKERS } from '../../auth/roles.js'
+import { useAuth } from '../../auth/useAuth.js'
+import { statuses } from './receiving.js'
+import { useResource } from './useResource.js'
+import OrderForm from './OrderForm.jsx'
+import InspectionForm from './InspectionForm.jsx'
+
+const dateTime = (value) => value?.slice(0, 16).replace('T', ' ')
+const results = { PASSED: '합격', PARTIAL_PASS: '부분 합격', FAILED: '불합격' }
+
+export default function InboundDetailPage() {
+  const { id } = useParams()
+  return /^[1-9]\d*$/.test(id) ? <Detail key={id} id={id} /> : <Link to="/inbound">입고 목록으로 돌아가기</Link>
+}
+
+function Detail({ id }) {
+  const { user } = useAuth()
+  const { data: order, error, reload } = useResource(fetchOrder, id)
+  const [mode, setMode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [notice, setNotice] = useState('')
+
+  function saved(message) {
+    setNotice(message)
+    setMode('')
+    setFailure('')
+    reload()
+  }
+
+  async function action(confirming) {
+    const prompt = confirming ? '합격 수량 ' + passed + '개를 적치 대기로 확정할까요?' : '입고 요청을 취소할까요? 취소 후에는 검수할 수 없습니다.'
+    if (busy || !window.confirm(prompt)) return
+    setBusy(true)
+    setNotice('')
+    try {
+      if (confirming) await confirmOrder(id)
+      else await cancelOrder(id)
+      saved(confirming ? '입고를 확정했습니다. 적치 완료 후 가용 재고에 반영됩니다.' : '입고 요청을 취소했습니다.')
+    } catch (e) {
+      setFailure(errorMessage(e))
+      if (e.status === 409) reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const canWrite = hasRole(user, INBOUND_WORKERS)
+  const requested = canWrite && order?.status === 'REQUESTED'
+  const canConfirm = canWrite && ['PASSED', 'PARTIAL_PASSED'].includes(order?.status)
+  if (requested && mode) {
+    const Form = mode === 'edit' ? OrderForm : InspectionForm
+    return <Form order={order} onClose={() => setMode('')} onSaved={saved} />
+  }
+
+  const rows = order?.lineDetailRes ?? []
+  // 상세 응답은 LOT마다 예정 수량과 품목 실수량을 반복한다.
+  const groups = Object.groupBy(rows, (row) => row.inboundLineId)
+  const passed = rows.reduce((sum, row) => sum + (row.passQuantity ?? 0), 0)
+  const failed = rows.reduce((sum, row) => sum + (row.failQuantity ?? 0), 0)
+  const status = statuses[order?.status]
+
+  return (
+    <div className="inbound">
+      <Link to="/inbound">← 입고 목록</Link>
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert" className="form-error">{failure}</p>}
+      {error ? <div role="alert">{error} <button onClick={reload}>다시 시도</button></div>
+        : !order ? <p role="status">입고 상세를 불러오는 중입니다.</p>
+        : <>
+          <div className="inbound-toolbar">
+            <h1>입고 상세 #{id} <span className="badge" data-tone={status?.tone}>{status?.label ?? order.status}</span></h1>
+            {requested && <div className="receiving-actions">
+              <button disabled={busy} onClick={() => action(false)}>요청 취소</button>
+              <button disabled={busy} onClick={() => setMode('edit')}>수정</button>
+              <button disabled={busy} className="inbound-primary" onClick={() => setMode('inspect')}>검수 입력</button>
+            </div>}
+          </div>
+          <div className="receiving-card receiving-grid">
+            <div>거래처<strong>{order.supplierName}</strong></div>
+            <div>입고 예정일<strong>{order.expectedDate}</strong></div>
+            <div>등록 일시<strong>{dateTime(order.createdAt)}</strong></div>
+          </div>
+          <div className="inbound-toolbar">
+            <h2>입고 품목 · {Object.keys(groups).length}건</h2>
+            {passed + failed > 0 && <strong>합격 {passed}개 · 불합격 {failed}개</strong>}
+          </div>
+          {Object.values(groups).map((lots) => <ProductDetail key={lots[0].inboundLineId} lots={lots} />)}
+          {canConfirm && <div className="inbound-toolbar">
+            <span>합격분만 적치 대기로 전환합니다.</span>
+            <button className="inbound-primary" disabled={busy} onClick={() => action(true)}>입고 확정</button>
+          </div>}
+          {failed > 0 && <p>불합격 수량은 격리 대상으로 처리되며 입고 확정에서 제외됩니다.</p>}
+        </>}
+    </div>
+  )
+}
+
+function ProductDetail({ lots }) {
+  const line = lots[0]
+  return (
+    <section className="receiving-card">
+      <div className="inbound-toolbar">
+        <h2>{line.productName} · #{line.productId}</h2>
+        <strong>예정 {line.expectedQuantity}개 · {line.receivedQuantity == null ? '미검수' : '실입고 ' + line.receivedQuantity + '개'}</strong>
+      </div>
+      {lots.filter((lot) => lot.inspectionId != null).map((lot) => (
+        <div key={lot.inspectionId} className="receiving-lot">
+          <div className="inbound-toolbar">
+            <strong>{lot.lotNumber || '검수 #' + lot.inspectionId} · {results[lot.result]}</strong>
+            <span>실입고 {lot.lotReceivedQuantity}개 · 합격 {lot.passQuantity}개 · 불합격 {lot.failQuantity}개</span>
+          </div>
+          <div className="receiving-grid">
+            <div>제조일시<strong>{dateTime(lot.manufactureDate)}</strong></div>
+            <div>소비기한<strong>{dateTime(lot.expirationDate)}</strong></div>
+            <div>온도 · 검수자<strong>{lot.temperature == null ? '미기록' : lot.temperature + '℃'} · {lot.inspectorName}</strong></div>
+          </div>
+          {lot.reason && <p className="form-error">불합격 사유 · {lot.reason}</p>}
+        </div>
+      ))}
+    </section>
+  )
+}

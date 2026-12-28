@@ -1,22 +1,16 @@
 import { useEffect, useState } from 'react'
 import { errorMessage } from '../../api/client.js'
 import { fetchInboundOrders } from '../../api/inbound.js'
+import { Link } from 'react-router'
+import { useAuth } from '../../auth/useAuth.js'
+import { hasRole, INBOUND_WORKERS } from '../../auth/roles.js'
+import { statuses } from './receiving.js'
 import './inbound.css'
-
-const statuses = {
-  REQUESTED: { label: '입고 요청', tone: 'info' },
-  INSPECTING: { label: '검수 중', tone: 'warn' },
-  PASSED: { label: '합격', tone: 'ok' },
-  PARTIAL_PASSED: { label: '부분 합격', tone: 'warn' },
-  FAILED: { label: '불합격', tone: 'error' },
-  PUTAWAY_PENDING: { label: '적치 대기', tone: 'info' },
-  COMPLETED: { label: '입고 완료', tone: 'ok' },
-  CANCELLED: { label: '취소', tone: 'idle' },
-}
 
 const initialQuery = { supplierId: '', status: '', sort: 'id,desc', page: 0, size: 10 }
 
 function InboundPage() {
+  const { user } = useAuth()
   const [query, setQuery] = useState(initialQuery)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
@@ -56,8 +50,11 @@ function InboundPage() {
 
   return (
     <div className="inbound">
-      <h1>입고 요청</h1>
-      <p>거래처별 입고 예정일과 검수·적치 진행 상태를 확인합니다.</p>
+      <div className="inbound-toolbar">
+        <h1>입고 요청</h1>
+        {hasRole(user, INBOUND_WORKERS) && <Link className="inbound-primary" to="/inbound/new">+ 입고 요청 등록</Link>}
+      </div>
+      <p>입고 번호를 선택하면 품목과 검수 결과를 확인할 수 있습니다.</p>
 
       <div className="inbound-filters">
         <div role="group" aria-label="입고 상태">
@@ -141,7 +138,7 @@ function InboundTable({ orders }) {
           const status = statuses[order.status]
           return (
             <tr key={order.inboundOrderId}>
-              <td data-label="입고 번호"><strong>#{order.inboundOrderId}</strong></td>
+              <td data-label="입고 번호"><Link to={`/inbound/${order.inboundOrderId}`}><strong>#{order.inboundOrderId}</strong></Link></td>
               <td data-label="거래처">{order.supplierName}</td>
               <td data-label="입고 예정일">{order.expectedDate}</td>
               <td data-label="품목 수">{order.lineCount}종</td>

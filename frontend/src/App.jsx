@@ -1,7 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth.jsx'
 import RequireRole from './auth/RequireRole.jsx'
-import { ADMIN, OUTBOUND_WORKERS } from './auth/roles.js'
+import { ADMIN, INBOUND_WORKERS, OUTBOUND_WORKERS } from './auth/roles.js'
+import InboundDetailPage from './pages/inbound/InboundDetailPage.jsx'
+import OrderForm from './pages/inbound/OrderForm.jsx'
 import Layout from './layouts/Layout.jsx'
 import AssistantDemoPage from './components/assistant/AssistantDemoPage.jsx'
 import ForbiddenPage from './pages/ForbiddenPage.jsx'
@@ -38,6 +40,10 @@ function App() {
 
           {/* 입고관리(A) */}
           <Route path="inbound" element={<InboundPage />} />
+          <Route path="inbound/:id" element={<InboundDetailPage />} />
+          <Route element={<RequireRole roles={INBOUND_WORKERS} />}>
+            <Route path="inbound/new" element={<OrderForm />} />
+          </Route>
 
           {/* 출고관리(C) */}
           <Route path="outbound">

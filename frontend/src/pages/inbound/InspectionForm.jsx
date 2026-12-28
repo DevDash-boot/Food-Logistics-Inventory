@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import { errorMessage } from '../../api/client.js'
+import { fetchProduct, inspectOrder } from '../../api/inbound.js'
+import { inspectionBody, localNow, rejection, storage } from './receiving.js'
+import { useResource } from './useResource.js'
+
+const emptyLot = () => ({
+  receivedQuantity: '', failQuantity: '0', temperature: '', manufactureDate: '', expirationDate: '', reason: '',
+})
+
+async function loadTypes(order) {
+  const ids = new Set(order.lineDetailRes.map((line) => line.productId))
+  const products = await Promise.all([...ids].map(fetchProduct))
+  return Object.fromEntries(products.map((p) => [p.id, p.storageType]))
+}
+
+export default function InspectionForm({ order, onClose, onSaved }) {
+  const { data: types, error, reload } = useResource(loadTypes, order)
+  const [lines, setLines] = useState(() => order.lineDetailRes.map((line) => ({ ...line, lots: [emptyLot()] })))
+  const [failure, setFailure] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  function changeLots(index, lots) {
+    setLines(lines.map((line, i) => i === index ? { ...line, lots } : line))
+    setFailure('')
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    if (busy) return
+    try {
+      const body = inspectionBody(lines, types)
+      if (!window.confirm('검수를 저장하면 수량을 수정할 수 없습니다. 불합격분은 자동 격리됩니다. 저장할까요?')) return
+      setBusy(true)
+      await inspectOrder(order.inboundOrderId, body)
+      onSaved('검수를 저장했습니다. 품목별 판정을 확인하세요.')
+    } catch (e) {
+      setFailure(errorMessage(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="inbound">
+      <div className="inbound-toolbar">
+        <h1>입고 검수 #{order.inboundOrderId}</h1>
+        <button disabled={busy} onClick={onClose}>상세로 돌아가기</button>
+      </div>
+      <p>{order.supplierName} · 제조일이나 소비기한이 다르면 LOT를 추가하세요.</p>
+      {error ? <div role="alert">{error} <button onClick={reload}>다시 시도</button></div>
+        : !types ? <p role="status">상품별 보관 유형을 확인하는 중입니다.</p>
+        : <form className="receiving-form" onSubmit={submit}>
+          {lines.map(({ inboundLineId, productName, productId, expectedQuantity, lots }, i) => {
+            const received = lots.reduce((sum, lot) => sum + Number(lot.receivedQuantity), 0)
+            const diff = received - expectedQuantity
+            return (
+              <fieldset key={inboundLineId} disabled={busy}>
+                <div className="inbound-toolbar">
+                  <h2>{productName} · {storage[types[productId]]}</h2>
+                  <button type="button" onClick={() => changeLots(i, [...lots, emptyLot()])}>+ LOT 추가</button>
+                </div>
+                <p>예정 {expectedQuantity}개 · 실입고 {received}개
+                  {diff !== 0 && <strong className="receiving-diff"> · {Math.abs(diff)}개 {diff > 0 ? '초과' : '부족'}</strong>}
+                </p>
+                {lots.map((lot, j) => (
+                  <LotFields key={j} lot={lot} number={j + 1} type={types[productId]}
+                    remove={lots.length > 1 ? () => changeLots(i, lots.filter((_, k) => k !== j)) : null}
+                    change={(field, value) => changeLots(i, lots.map((item, k) => k === j ? { ...item, [field]: value } : item))} />
+                ))}
+              </fieldset>
+            )
+          })}
+          {failure && <p className="form-error" role="alert">{failure}</p>}
+          <div className="inbound-toolbar">
+            <span>불합격 수량은 자동으로 격리됩니다.</span>
+            <button type="submit" disabled={busy}>{busy ? '저장 중…' : '검수 저장'}</button>
+          </div>
+        </form>}
+    </div>
+  )
+}
+
+function LotFields({ lot, number, type, change, remove }) {
+  const now = localNow()
+  const cause = rejection(lot, type, now)
+  const pass = lot.receivedQuantity - lot.failQuantity
+  const field = (key) => ({ value: lot[key], onChange: (event) => change(key, event.target.value) })
+  return (
+    <section className="receiving-lot" aria-label={'LOT ' + number}>
+      <div className="inbound-toolbar">
+        <strong>LOT {number}</strong>
+        {remove && <button type="button" onClick={remove}>LOT 삭제</button>}
+      </div>
+      <div className="receiving-grid">
+        <label>제조일시<input type="datetime-local" required max={now} {...field('manufactureDate')} /></label>
+        <label>소비기한<input type="datetime-local" required min={lot.manufactureDate} {...field('expirationDate')} /></label>
+        <label>측정 온도 (℃){type === 'AMBIENT' && ' · 선택'}
+          <input type="number" step="0.01" min="-99.99" max="99.99" required={type !== 'AMBIENT'} {...field('temperature')} />
+        </label>
+        <label>실입고 수량<input type="number" min="1" max="2147483647" required {...field('receivedQuantity')} /></label>
+        <label>불합격 수량<input type="number" min="0" max={lot.receivedQuantity} required {...field('failQuantity')} /></label>
+        <label>합격 수량<output>{lot.receivedQuantity && pass >= 0 ? pass + '개' : '—'}</output></label>
+      </div>
+      {cause && <p className="form-error" role="status">{cause} · 전량 불합격으로 입력하세요.</p>}
+      {Number(lot.failQuantity) > 0 && <label>불합격 사유{cause && ' · 미입력 시 자동 기록'}
+        <input maxLength={1000} required={!cause} placeholder={cause || '예시) 포장 파손'} {...field('reason')} />
+      </label>}
+    </section>
+  )
+}
