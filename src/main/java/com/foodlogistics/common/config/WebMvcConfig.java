@@ -38,6 +38,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/suppliers/**",
                         "/api/warehouses/**",
                         "/api/storage-locations/**",
+                        "/api/inventory/**",
+                        "/api/stocktakes/**",
 
                         // 출고
                         "/api/outbound-orders/**",

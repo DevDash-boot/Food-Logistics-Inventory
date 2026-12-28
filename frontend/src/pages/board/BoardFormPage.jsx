@@ -8,6 +8,7 @@ import {
   updateHandover,
   updateNotice,
 } from '../../api/board.js'
+import { ErrorText } from '../../components/PageState.jsx'
 import { CATEGORY_LABELS } from './labels.js'
 import './board.css'
 
@@ -107,11 +108,7 @@ function BoardFormPage({ kind }) {
             목록 맨 위에 고정
           </label>
         )}
-        {error && (
-          <p className="bd-error" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText className="bd-gap">{error}</ErrorText>
         <div className="bd-actions">
           <button type="submit" className="bd-btn bd-btn-main" disabled={submitting}>
             {editing ? '수정 저장' : '글 올리기'}

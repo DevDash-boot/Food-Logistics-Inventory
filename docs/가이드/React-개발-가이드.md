@@ -25,7 +25,7 @@ frontend/
     index.css        공통 스타일(색·간격 변수)
     api/             API 호출(client.js), 로그인(auth.js), 토큰 보관(session.js)
     auth/            로그인 상태(AuthProvider, useAuth), 로그인 필요 화면 보호(RequireAuth), 권한별 화면 제한(RequireRole)
-    components/      공통 컴포넌트(ErrorBoundary)
+    components/      공통 컴포넌트(ErrorBoundary, PageState)
     layouts/         공통 틀(왼쪽 메뉴, 상단 줄, 메뉴 목록, 아이콘)
     pages/           화면(로그인, 첫 화면, 접근 권한 없음, 없는 주소)
 ```
@@ -51,6 +51,7 @@ frontend/
 | `auth/roles.js` | 화면에서 쓰는 권한 묶음과 `hasRole(user, roles)`. 기준은 서버의 `SecurityConfig` | 공통(C) |
 | `auth/roleLabels.js` | 권한 코드(`ORG_ADMIN` 등)를 화면용 이름으로 바꾼다 | 공통(C) |
 | `components/ErrorBoundary.jsx` | 화면을 그리다 난 오류를 잡아 안내를 보여 준다 | 공통(C) |
+| `components/PageState.jsx` | 오류(`ErrorText`, `onRetry`를 주면 다시 시도 버튼), 불러오는 중(`Loading`), 빈 목록(`Empty`) 표시. 화면에서 따로 만들지 않고 이것을 쓴다 | 공통(C) |
 | `pages/LoginPage.jsx` 등 | 로그인, 첫 화면, 접근 권한 없음, 없는 주소 화면 | 공통(C) |
 
 ### 파트별로 작업하는 곳
@@ -79,7 +80,7 @@ LoginPage → useAuth().signIn → api/auth.js(login) → api/client.js → 서�
 
 - API는 `api/client.js`의 `get`, `post`, `patch`, `del`로 호출한다. 토큰이 자동으로 붙고, 성공하면 `data`를 돌려주며, 실패하면 `ApiError`(`status`, `code`, `message`, `errors`)를 던진다. 화면에서 `fetch`를 직접 쓰지 않는다.
 - 로그인 사용자는 `useAuth()`로 꺼낸다(`user`, `isLoggedIn`, `signIn`, `logout`). `user`는 `{ id, loginId, name, organizationId, organizationName, roleCodes }`다.
-- 로그인한 사람만 볼 화면은 `App.jsx`의 `<RequireAuth>` 안에 라우트를 추가한다. 로그인하지 않았거나 토큰이 만료(401)되면 로그인 화면으로 보내고, 로그인하면 원래 가려던 주소로 돌아온다.
+- 로그인한 사람만 볼 화면은 `App.jsx`의 `<RequireAuth>` 안에 라우트를 추가한다. 로그인하지 않았거나 토큰을 재발급할 수 없으면(401) 로그인 화면으로 보내고, 로그인하면 원래 가려던 주소로 돌아온다.
 - 토큰은 브라우저 `sessionStorage`에 보관한다. 새로 고침해도 유지되고 탭을 닫으면 사라진다.
 - 개발 중 API 주소는 기본이 `http://localhost:8080`이다. 바꾸려면 `VITE_API_BASE_URL`을 준다. 배포 빌드는 값이 없으면 같은 출처를 쓴다.
 - 권한이 필요한 화면은 `App.jsx`에서 `<RequireRole roles={...}>`로 감싼다. 권한이 없으면 `/forbidden`으로 보낸다. 화면의 권한 검사는 편의 기능이고 실제 검사는 서버가 한다.
@@ -258,7 +259,8 @@ npm install three
 
 - 로그인(`POST /api/auth/login`) 응답의 `Authorization` 헤더에 access 토큰이 온다. 값에 `Bearer `가 이미 붙어 있으므로 **다시 붙이지 않고** 그대로 요청 헤더에 넣는다.
 - access 토큰은 30분 뒤 만료되고 `401 ACCESS_TOKEN_EXPIRED`가 온다.
-- **refresh 토큰 발급과 재발급 API는 아직 구현되어 있지 않다.** [API 명세](../설계/API-명세.md)에는 설계가 있다. 그 전까지 만료되면 다시 로그인하게 한다.
+- 로그인 응답의 `Refresh-Token` 헤더에 refresh 토큰(14일)이 온다. `api/client.js`는 `401`을 받으면 `POST /api/auth/refresh`로 한 번 재발급하고 같은 요청을 다시 보낸다. 재발급이 거절되면 로그인 화면으로 보내고, 서버에 닿지 않으면 로그인 정보를 남긴다. 로그아웃은 `POST /api/auth/logout`으로 refresh 토큰도 폐기한다. 화면 코드에서 따로 처리하지 않는다.
+- 탭을 복제하면 같은 refresh 토큰을 함께 갖게 된다. 한 탭이 먼저 재발급하면 다른 탭은 다음 만료 때 다시 로그인한다.
 - 토큰 붙이기와 만료 처리는 화면마다 쓰지 말고 API 호출 코드 한 곳에 모은다.
 - 화면에서 버튼을 숨기는 것은 편의 기능이다. 권한 검사는 서버가 한다.
 
@@ -310,7 +312,6 @@ React 화면은 백엔드와 따로 GitHub Pages에 배포한다. 배포한 화�
 | 할 일 | 언제 | 내용 |
 |---|---|---|
 | 파트별 화면에서 API 연결 | 파트별 화면 작업 시 | 로그인과 API 호출 코드는 이미 있다. 4절의 주의사항을 따른다 |
-| 토큰 재발급 | refresh API 구현 후 | 지금은 만료되면 다시 로그인한다 |
 | mustache 화면 제거 | 모든 화면을 옮긴 뒤 | #96. 그 전에는 지우지 않는다 |
 
 ## 참고

@@ -1347,7 +1347,8 @@ API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목�
 
 `GET /api/audit-logs`는 로그인한 조직의 감사 로그를 페이징 조회한다. 조직 범위는 로그인 정보에서 적용하며 요청으로 조직 ID를 받지 않는다. 조회 권한은 `ORG_ADMIN`이다.
 
-- 조회 파라미터: 공통 페이징 파라미터 `page`, `size`, `sort`
+- 조회 파라미터: 공통 페이징 파라미터 `page`, `size`, `sort`와 대상 필터 `targetType`, `targetId`(모두 선택)
+- `targetType`만 보내면 그 유형의 기록을, `targetId`까지 보내면 그 대상 하나의 기록을 조회한다. `targetType` 없이 `targetId`만 보내면 `400 INVALID_REQUEST`다
 - 허용 정렬 기준: `createdAt`, `id`, `action`, `targetType`
 - 각 로그 항목: `id`, `userId`, `username`, `action`, `targetType`, `targetId`, `changeSummary`, `createdAt`
 - 성공 응답은 공통 `ApiResponse<PageResponse<AuditLogRes>>` 형식을 따른다.

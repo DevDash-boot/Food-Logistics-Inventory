@@ -465,22 +465,50 @@ class SwaggerResponseSchemaTest {
 
     // 출고 완료 건의 반품 접수 → 검수 → 재입고, 격리, 폐기
     private void returnFlow() throws Exception {
+        long warehouseId = dataId(post("/api/warehouses", 201,
+                "{\"code\":\"WH-RET\",\"name\":\"반품 창고\"}"));
+
+        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
+                "{\"code\":\"R-01\",\"storageType\":\"CHILLED\",\"capacity\":100}",
+                warehouseId));
+
+        // 가짜 출고 처리에서 생략된 SHIPMENT 이력을 준비한다.
+        InventoryBalance balance = inventoryBalanceRepository.save(
+                InventoryBalance.builder()
+                        .inventoryLot(inventoryLotRepository.findById(lotId).orElseThrow())
+                        .storageLocation(storageLocationRepository.findById(locationId).orElseThrow())
+                        .build()
+        );
+
+        inventoryTransactionRepository.save(
+                InventoryTransaction.shipment(
+                        balance,
+                        6,
+                        orderId,
+                        userRepository.findById(userId).orElseThrow()
+                )
+        );
+
         long returnId = post("/api/returns", 201, "{\"outboundOrderId\":" + orderId
-                + ",\"reason\":\"파손\",\"lines\":[{\"productId\":" + product.getId() + ",\"quantity\":1}]}")
+                + ",\"reason\":\"파손\",\"lines\":[{\"productId\":" + product.getId()
+                + ",\"quantity\":1}]}")
                 .path("data").path("id").asLong();
+
         get("/api/returns");
         get("/api/returns/{id}", returnId);
-        post("/api/returns/{id}/inspection", 201, "{\"result\":\"QUARANTINE\",\"note\":\"외관 확인\"}", returnId);
+        post("/api/returns/{id}/inspection", 201,
+                "{\"result\":\"QUARANTINE\",\"note\":\"외관 확인\"}", returnId);
         get("/api/returns/{id}", returnId);
 
-        long warehouseId = dataId(post("/api/warehouses", 201, "{\"code\":\"WH-RET\",\"name\":\"반품 창고\"}"));
-        long locationId = dataId(post("/api/warehouses/{id}/locations", 201,
-                "{\"code\":\"R-01\",\"storageType\":\"CHILLED\",\"capacity\":100}", warehouseId));
-        String stockBody = "{\"inventoryLotId\":" + saveLot("LOT-SCHEMA-RET", LocalDate.now().plusDays(100)).getId()
+        String stockBody = "{\"inventoryLotId\":" + lotId
                 + ",\"storageLocationId\":" + locationId + ",\"quantity\":1";
-        post("/api/returns/{id}/quarantine", 200, stockBody + ",\"reason\":\"품질 확인\"}", returnId);
-        post("/api/returns/{id}/restock", 200, stockBody + "}", inspectedReturn("RESTOCKABLE"));
-        post("/api/returns/{id}/dispose", 200, "{\"quantity\":1,\"reason\":\"파손\"}", inspectedReturn("DISPOSE"));
+
+        post("/api/returns/{id}/quarantine", 200,
+                stockBody + ",\"reason\":\"품질 확인\"}", returnId);
+        post("/api/returns/{id}/restock", 200,
+                stockBody + "}", inspectedReturn("RESTOCKABLE"));
+        post("/api/returns/{id}/dispose", 200,
+                "{\"quantity\":1,\"reason\":\"파손\"}", inspectedReturn("DISPOSE"));
     }
 
     private long inspectedReturn(String result) throws Exception {

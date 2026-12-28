@@ -107,6 +107,34 @@ class SubscriptionAccessApiIntegrationTest {
     }
 
     @Test
+    void inventoryMovementIsBlockedWithoutValidSubscription() throws Exception {
+        blockAccessForOrganization(1L);
+
+        mockMvc.perform(post("/api/inventory/movements")
+                        .with(authentication(authenticationWithRole("INVENTORY_STAFF")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SUBSCRIPTION_REQUIRED"));
+
+        verify(subscriptionAccessService).assertBusinessAccess(1L);
+    }
+
+    @Test
+    void stocktakeIsBlockedWithoutValidSubscription() throws Exception {
+        blockAccessForOrganization(1L);
+
+        mockMvc.perform(post("/api/stocktakes")
+                        .with(authentication(authenticationWithRole("INVENTORY_STAFF")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SUBSCRIPTION_REQUIRED"));
+
+        verify(subscriptionAccessService).assertBusinessAccess(1L);
+    }
+
+    @Test
     void inboundGetIsAllowedWithoutSubscriptionCheck() throws Exception {
         mockMvc.perform(get("/api/inbound-orders")
                         .with(authentication(authenticationWithRole("INBOUND_STAFF"))))

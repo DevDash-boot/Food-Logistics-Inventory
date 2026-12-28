@@ -2,9 +2,10 @@
 // - 로그인한 토큰을 요청 헤더에 자동으로 붙인다.
 // - 성공 응답 { data, message, timestamp }에서 data를 꺼내 준다.
 // - 실패 응답 { code, message, timestamp, errors }는 ApiError로 던진다. 분기는 message가 아니라 code로 한다.
-// - 401이면 로그인 정보를 지우고 로그인 화면으로 보낸다(setUnauthorizedHandler로 등록).
+// - 401이면 refresh 토큰으로 한 번 재발급하고 같은 요청을 다시 보낸다.
+// - 재발급이 안 되면 로그인 정보를 지우고 로그인 화면으로 보낸다(setUnauthorizedHandler로 등록).
 
-import { getToken } from './session.js'
+import { getRefreshToken, getToken, setRefreshToken, setToken } from './session.js'
 
 // 개발 중에는 API 서버(8080)가 화면(5173)과 출처가 달라 주소가 필요하다.
 // 값을 따로 주지 않으면 개발은 localhost:8080, 배포는 같은 출처를 쓴다.
@@ -50,9 +51,50 @@ function parseJson(text) {
   }
 }
 
+// 진행 중인 재발급. 동시에 401을 받은 요청들이 함께 기다린다.
+let refreshing = null
+
+async function reissue(refreshToken) {
+  const { headers } = await request('/api/auth/refresh', {
+    method: 'POST',
+    body: { refreshToken },
+    auth: false,
+  })
+  const accessToken = headers.get('Authorization')
+  const nextRefreshToken = headers.get('Refresh-Token')
+  // 재발급 중에 로그아웃했거나 다시 로그인했으면 버린다
+  if (!accessToken || !nextRefreshToken || getRefreshToken() !== refreshToken) {
+    return false
+  }
+  setToken(accessToken)
+  setRefreshToken(nextRefreshToken)
+  return true
+}
+
+// 새 토큰을 받았으면 true, 다시 로그인해야 하면 false
+function refreshSession() {
+  const refreshToken = getRefreshToken()
+  if (!refreshToken) {
+    return Promise.resolve(false)
+  }
+  refreshing ??= reissue(refreshToken)
+    .catch((error) => {
+      // 서버에 닿지 않거나 서버 오류면 로그인 정보를 남긴다
+      if (error.status === 0 || error.status >= 500) {
+        throw error
+      }
+      return false
+    })
+    .finally(() => {
+      refreshing = null
+    })
+  return refreshing
+}
+
 // 응답의 data와 headers를 돌려준다. 로그인처럼 응답 헤더가 필요할 때 쓴다.
 // auth: false이면 토큰을 붙이지 않고, 401이어도 로그인 화면으로 보내지 않는다(로그인 요청용).
-export async function request(path, { method = 'GET', query, body, auth = true } = {}) {
+export async function request(path, options = {}) {
+  const { method = 'GET', query, body, auth = true, retried = false } = options
   const headers = {}
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -83,8 +125,12 @@ export async function request(path, { method = 'GET', query, body, auth = true }
       json?.message ?? '요청을 처리하지 못했습니다.',
       json?.errors ?? [],
     )
-    if (response.status === 401 && auth && unauthorizedHandler) {
-      unauthorizedHandler(error)
+    if (response.status === 401 && auth) {
+      // 그사이 다른 요청이 토큰을 바꿨으면 재발급 없이 다시 보낸다
+      if (!retried && getToken() && (getToken() !== token || (await refreshSession()))) {
+        return request(path, { ...options, retried: true })
+      }
+      unauthorizedHandler?.(error)
     }
     throw error
   }

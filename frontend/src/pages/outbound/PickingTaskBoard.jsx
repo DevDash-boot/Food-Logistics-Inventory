@@ -14,7 +14,7 @@ import {
 } from '../../api/outbound.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
-import { Empty, ErrorText, Loading } from './PageState.jsx'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingWaveCard from './PickingWaveCard.jsx'
 import { PRIORITY_LABELS } from './status.js'
 import './picking.css'

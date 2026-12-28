@@ -372,4 +372,38 @@ class InboundPutawayTest {
         assertThat(auditCount("PUTAWAY_HELD", task)).isEqualTo(1);
         assertThat(auditCount("PUTAWAY_PROCESSED", task)).isEqualTo(2);
     }
+
+    @Test
+    void 긴_보류_사유는_원문을_저장하고_감사로그만_제한한다() throws Exception {
+        Long task = startTask();
+        String reason = "가".repeat(1000);
+
+        // 최대 길이의 보류 사유도 정상 처리되는지 확인한다.
+        mvc.perform(post(BASE + "/{id}/hold", task)
+                        .with(as(worker))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"holdReason":"%s"}
+                            """.formatted(reason)))
+                .andExpect(status().isOk());
+
+        // 보류 사유 원문은 그대로 저장된다.
+        String savedReason = db.queryForObject(
+                "SELECT hold_reason FROM putaway_task_tb WHERE id = ?",
+                String.class,
+                task
+        );
+        assertThat(savedReason).isEqualTo(reason);
+
+        // 감사 로그 요약은 255자로 제한된다.
+        String summary = db.queryForObject("""
+            SELECT change_summary
+            FROM audit_log_tb
+            WHERE action = 'PUTAWAY_HELD'
+              AND target_type = 'PutawayTask'
+              AND target_id = ?
+            """, String.class, task);
+
+        assertThat(summary).isEqualTo(("적치 보류 사유: " + reason).substring(0, 255));
+    }
 }

@@ -82,13 +82,18 @@ public class AuditLog {
             throw new IllegalArgumentException("변경 요약은 필수입니다");
         }
 
+        // 감사 요약은 DB 컬럼 길이인 255자를 넘지 않도록 제한한다.
+        String safeSummary = changeSummary.codePointCount(0, changeSummary.length()) > 255
+                ? changeSummary.substring(0, changeSummary.offsetByCodePoints(0, 255))
+                : changeSummary;
+
         return new AuditLog(
                 organization,
                 user,
                 action,
                 targetType,
                 targetId,
-                changeSummary,
+                safeSummary,
                 createdAt
         );
     }

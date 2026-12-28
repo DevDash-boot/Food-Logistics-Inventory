@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import * as api from '../../api/outbound.js'
 import { useAuth } from '../../auth/useAuth.js'
-import { Empty, ErrorText, Loading } from './PageState.jsx'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { formatDateTime } from './status.js'
 import './outbound.css'
 

@@ -73,6 +73,12 @@ class ReturnOrderControllerTest {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private jakarta.persistence.EntityManager entityManager;
+
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate tx;
+
     private Long productId;
 
     private Organization organization;
@@ -267,18 +273,37 @@ class ReturnOrderControllerTest {
             Long productId,
             int quantity
     ) {
-        // 출고 요청에는 출고처가 필수다(#8). 코드는 조직 안에서 겹치지 않게 만든다.
         Customer customer = customerRepository.save(
-                Customer.create(owner, UUID.randomUUID().toString(), "반품 테스트 출고처", null));
-        OutboundOrder outbound = OutboundOrder.create(owner, customer, LocalDateTime.now());
-        outbound.addLine(productRepository.getReferenceById(productId), quantity);
+                Customer.create(
+                        owner,
+                        UUID.randomUUID().toString(),
+                        "반품 테스트 출고처",
+                        null
+                )
+        );
 
-        // 테스트 데이터에서만 출고 완료 상태를 준비한다.
+        OutboundOrder outbound = OutboundOrder.create(
+                owner, customer, LocalDateTime.now()
+        );
+
+        outbound.addLine(productRepository.getReferenceById(productId), quantity);
         ReflectionTestUtils.setField(outbound, "status", OutboundStatus.SHIPPED);
 
-        return outboundOrderRepository.save(outbound);
-    }
+        OutboundOrder saved = outboundOrderRepository.save(outbound);
 
+        // 실제 출고 수량 검증에 사용할 거래 이력을 준비한다.
+        ReturnShipmentFixture.saveShipment(
+                entityManager,
+                tx,
+                owner.getId(),
+                inspector.getId(),
+                saved.getId(),
+                productId,
+                quantity
+        );
+
+        return saved;
+    }
     private String returnRequest(
             Long outboundOrderId,
             Long productId,
