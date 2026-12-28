@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.time.ZoneId;
 
 @Slf4j
 @Component
@@ -32,7 +33,7 @@ public class InventoryDisposalScheduler {
             zone = "Asia/Seoul"
     )
     public void createExpiredDisposalRequests() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         long afterId = 0L;
 
         while (true) {
@@ -56,7 +57,10 @@ public class InventoryDisposalScheduler {
                         + "-"
                         + candidate.getBalanceVersion();
 
-                if (inventoryDisposalRequestRepository.existsByRequestKey(requestKey)) {
+                if (inventoryDisposalRequestRepository
+                        .existsByOrganization_IdAndRequestKey(
+                                candidate.getOrganizationId(), requestKey
+                        )) {
                     continue;
                 }
 

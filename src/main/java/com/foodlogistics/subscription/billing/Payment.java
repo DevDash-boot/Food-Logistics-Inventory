@@ -46,6 +46,15 @@ public class Payment {
 
     private LocalDateTime refundedAt;
 
+    @Column(name = "refund_reason", length = 255)
+    private String refundReason;
+
+    @Column(name = "refund_requested_by")
+    private Long refundRequestedBy;
+
+    @Column(name = "refund_requested_at")
+    private LocalDateTime refundRequestedAt;
+
     private Payment(Subscription subscription, User createdBy, String paymentId, BigDecimal amount) {
         this.subscription = subscription;
         this.createdBy = createdBy;
@@ -98,6 +107,19 @@ public class Payment {
         }
 
         this.status = PaymentStatus.REFUND_PENDING;
+    }
+
+    // 환불 요청 정보를 저장해 외부 호출 실패 후에도 같은 요청을 확인한다.
+    public void requestRefund(String reason, Long userId, LocalDateTime requestedAt) {
+        if (reason == null || reason.isBlank() || reason.length() > 255
+                || userId == null || requestedAt == null) {
+            throw new IllegalArgumentException("환불 요청 정보가 올바르지 않습니다");
+        }
+
+        markRefundPending();
+        this.refundReason = reason;
+        this.refundRequestedBy = userId;
+        this.refundRequestedAt = requestedAt;
     }
 
     public void markRefunded(LocalDateTime refundedAt) {

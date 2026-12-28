@@ -9,6 +9,7 @@ import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryChangeService;
 import com.foodlogistics.common.response.PageResponse;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.data.domain.Pageable;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.time.ZoneId;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +39,7 @@ public class InventoryDisposalRequestService {
     private final UserRepository userRepository;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
+    private final SubscriptionAccessService subscriptionAccessService;
 
     public PageResponse<InventoryDisposalRequestRes> search(
             Long organizationId,
@@ -68,6 +71,12 @@ public class InventoryDisposalRequestService {
             String reason,
             InventoryDisposalRequestSource source
     ) {
+        // 수동 요청에만 구독 검사를 적용한다.
+        // 스케줄러의 자동 폐기 요청은 계속 처리한다.
+        if (source == InventoryDisposalRequestSource.MANUAL) {
+            subscriptionAccessService.beginBusinessMutation(organizationId);
+        }
+
         InventoryBalance balance = findExpiredBalanceForUpdate(
                 organizationId,
                 inventoryBalanceId
@@ -80,7 +89,9 @@ public class InventoryDisposalRequestService {
             );
         }
 
-        if (requestRepository.existsByRequestKey(requestKey)) {
+        if (requestRepository.existsByOrganization_IdAndRequestKey(
+                organizationId, requestKey
+        )) {
             throw new ApiException(ErrorCode.DUPLICATE_REQUEST);
         }
 
@@ -100,7 +111,7 @@ public class InventoryDisposalRequestService {
                 quantity,
                 reason,
                 requester,
-                LocalDateTime.now()
+                LocalDateTime.now(ZoneId.of("Asia/Seoul"))
         );
         InventoryDisposalRequest saved = requestRepository.save(request);
 
@@ -120,9 +131,10 @@ public class InventoryDisposalRequestService {
 
     @Transactional
     public InventoryDisposalRequest approve(Long organizationId, Long userId, Long requestId) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
         InventoryDisposalRequest request = findRequestForUpdate(organizationId, requestId);
         User approver = findUserInOrganization(organizationId, userId);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
 
         request.approve(approver, now);
 
@@ -152,10 +164,11 @@ public class InventoryDisposalRequestService {
             Long requestId,
             String rejectionReason
     ) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
         InventoryDisposalRequest request = findRequestForUpdate(organizationId, requestId);
         User approver = findUserInOrganization(organizationId, userId);
 
-        request.reject(approver, rejectionReason, LocalDateTime.now());
+        request.reject(approver, rejectionReason, LocalDateTime.now(ZoneId.of("Asia/Seoul")));
         publishAudit(
                 organizationId,
                 userId,
@@ -174,10 +187,11 @@ public class InventoryDisposalRequestService {
             Long requestId,
             int quantity
     ) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
         InventoryDisposalRequest request = findRequestForUpdate(organizationId, requestId);
         User processor = findUserInOrganization(organizationId, userId);
 
-        request.recordDisposal(quantity, LocalDateTime.now());
+        request.recordDisposal(quantity, LocalDateTime.now(ZoneId.of("Asia/Seoul")));
 
         inventoryChangeService.disposeExpiredInventory(
                 organizationId,
@@ -224,7 +238,7 @@ public class InventoryDisposalRequestService {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
 
-        if (!balance.getInventoryLot().getExpirationDate().isBefore(LocalDate.now())) {
+        if (!balance.getInventoryLot().getExpirationDate().isBefore(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
             throw new ApiException(ErrorCode.INVALID_STATE, "만료된 LOT만 폐기 요청할 수 있습니다");
         }
 

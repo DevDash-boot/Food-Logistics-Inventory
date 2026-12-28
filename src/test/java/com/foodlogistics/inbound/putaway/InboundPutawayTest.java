@@ -115,6 +115,7 @@ class InboundPutawayTest {
                 50, today.minusDays(i + 1).atStartOfDay(), today.plusDays(10).atStartOfDay(),
                 passed[i] < 50 ? "파손" : null, BigDecimal.valueOf(4), passed[i], 50 - passed[i])).toList();
         var line = new InboundOrderReq.InspectionReq(order.lines().getFirst().inboundLineId(), lots);
+        inbound.startInspection(inspector, order.inboundOrderId());
         inbound.inspection(inspector, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
         return order.inboundOrderId();
     }

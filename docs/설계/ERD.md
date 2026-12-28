@@ -594,7 +594,9 @@ erDiagram
 
 - `organization_tb`와 `user_tb`의 신규 행은 `ACTIVE`로 생성한다. 조직 가입 시 조직, 최초 관리자 계정, 관리자 계정과 `ORG_ADMIN`을 연결하는 `user_role_tb` 행을 한 트랜잭션에서 생성한다.
 - `user_tb.organization_id`는 필수 외래 키다. `login_id`는 최대 255자이고 전체 조직에서 유일하다. #66 1단계에서 조직 관리자가 직원을 생성하면 관리자 JWT의 조직 ID를 `organization_id`에 적용한다.
-- [로그인 제한 마이그레이션](../../src/main/resources/db/migration/V20261224_2__add_user_login_limits.sql)은 `user_tb`에 연속 실패 횟수 `failed_login_count`(필수, 기본 0)와 잠금 만료 시각 `login_locked_until`(`timestamp(6)`, 기본 NULL)을 추가한다. 로그인 시 사용자 행을 잠가 실패 횟수를 갱신한다. 5회 연속 실패하면 15분간 로그인을 제한하며 계정의 활성 상태는 변경하지 않는다.
+- [로그인 제한 마이그레이션](../../src/main/resources/db/migration/V20261224_2__add_user_login_limits.sql)은 `user_tb`에 연속 실패 횟수 `failed_login_count`(필수, 기본 0)와 잠금 만료 시각 `login_locked_until`(`timestamp(6)`, 기본 NULL)을 추가한다.
+- 로그인과 역할 변경·계정 비활성화 시의 관리자 비밀번호 확인은 같은 두 열을 사용한다. 서버는 비밀번호를 입력한 계정의 행을 잠그고 실패 횟수를 갱신한다. 직원의 권한을 변경할 때는 로그인한 관리자에게 실패를 기록한다.
+- 연속 5회 실패하면 5번째 실패 시각부터 15분간 로그인과 관리자 비밀번호 확인을 제한한다. 잠금 중 재시도는 만료 시각을 연장하지 않으며 계정의 활성 상태도 유지한다. 로그인 또는 관리자 재확인을 거친 변경에 성공하면 횟수는 0, 잠금 만료 시각은 `NULL`로 초기화한다. 만료 후 첫 실패는 1회로 기록한다.
 - `role_tb.role_code`는 유일한 문자열 코드이며 애플리케이션 시작 시 정의된 역할 코드를 초기화한다. `user_role_tb`는 `user_id`와 `role_id`를 필수 외래 키로 두고 두 컬럼의 조합을 유일하게 유지한다.
 - access 토큰은 JWT로 발급하고 DB에 저장하지 않는다. [계정 마이그레이션](../../src/main/resources/db/migration/V20261224_1__add_refresh_token.sql)은 `refresh_token_tb`에 자동 증가 PK `id`, 필수 FK `user_id` → `user_tb.id`, 유일한 UUID `token`(`varchar(36)`, 대소문자 구분), 만료 시각 `expired_at`(`timestamp(6)`)을 둔다. 모든 컬럼은 필수이며 사용자별 폐기를 위해 `user_id`에 인덱스를 둔다.
 - 로그인·재발급·비활성화는 같은 사용자 행을 먼저 잠근다. 재발급은 토큰 행을 잠가 유효성을 다시 확인하고 기존 만료 시각을 유지한 채 토큰을 교체한다. 로그아웃은 해당 토큰만, 계정 비활성화는 해당 사용자의 모든 토큰을 삭제한다. 상태·역할 변경은 조직 행을 잠근 후 마지막 활성 관리자를 보호한다. [API 명세](API-명세.md#사용자권한)
@@ -606,7 +608,7 @@ erDiagram
 | 테이블 | 관계와 수량 규칙 |
 |---|---|
 | `inbound_order_tb` | 조직·거래처별 입고 요청이다. 예정일은 `DATE`, 등록 시각은 `DATETIME(6)`이다. |
-| `inbound_line_tb` | 상품별 예정 수량을 저장한다. 실입고 수량은 검수 전까지 `NULL`이고 검수 시 기록한다. |
+| `inbound_line_tb` | 상품별 예정 수량을 저장한다. 검수 시작 후에도 실입고 수량은 `NULL`이며 검수 결과를 저장할 때 기록한다. |
 | `receiving_inspection_tb` | `inbound_line_id`로 상세항목을, `inspector`로 검수자를 참조한다. 주문별 검수는 한 번만 허용하며 상세항목 하나에 LOT별로 여러 검수 행을 저장한다. |
 | `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 검수 저장 후 검수 ID로 LOT 번호를 만들고 같은 트랜잭션에서 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 날짜만 사용한다. |
 | `quality_hold_tb` | 입고 불합격 LOT당 한 행을 생성한다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `processor`는 입고 검수자이며 공용 테이블에서는 NULL을 허용한다. |
@@ -1321,7 +1323,7 @@ erDiagram
 - `User`: `ACTIVE`, `INACTIVE`
 - `Role.roleCode`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
 
-- `InboundOrder`는 `REQUESTED`에서 `INSPECTING`을 거쳐 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 취소는 `CANCELLED`다.
+- `InboundOrder`는 상품 도착을 확인하고 검수를 시작하면 `REQUESTED`에서 `INSPECTING`으로 바뀐다. 시작은 주문 상태와 감사 이력에 기록한다. 검수 결과를 저장할 때 LOT별 검수 행을 생성하고 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 요청 취소는 `CANCELLED`다.
 - `ReceivingInspection.result`는 LOT별로 `PASSED`, `PARTIAL_PASS`, `FAILED`를 사용한다.
 - `PutawayTask`는 `PENDING → IN_PROGRESS → COMPLETED`로 진행한다. 부분 적치 후 잔량이 있으면 `IN_PROGRESS`를 유지한다. 보류와 재개는 `IN_PROGRESS → ON_HOLD → IN_PROGRESS`다. `CANCELLED`는 예약 상태이며 취소 API는 없다.
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`

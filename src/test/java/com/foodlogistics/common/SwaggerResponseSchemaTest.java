@@ -48,6 +48,7 @@ import com.foodlogistics.outbound.picking.PickingRepository;
 import com.foodlogistics.outbound.picking.PickingTask;
 import com.foodlogistics.outbound.shipment.ShipmentTestConfig;
 import com.foodlogistics.subscription.billing.SubscriptionAccessService;
+import com.foodlogistics.subscription.billing.Subscription;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -178,6 +179,9 @@ class SwaggerResponseSchemaTest {
     OutboundOrderRepository outboundOrderRepository;
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     @Autowired
     PickingRepository pickingRepository;
     @Autowired
@@ -220,7 +224,7 @@ class SwaggerResponseSchemaTest {
         orderId = outboundOrderRepository.save(order).getId();
         userId = userRepository.save(User.builder()
                 .loginId("schema-" + organization.getId())
-                .encodedPassword("test-hash")
+                .encodedPassword(passwordEncoder.encode("test1234"))
                 .name("스키마 대조 테스트")
                 .organization(organization)
                 .build()).getId();
@@ -528,6 +532,7 @@ class SwaggerResponseSchemaTest {
         get("/api/inbound-orders");
         long inboundLineId = get("/api/inbound-orders/{id}", inboundId)
                 .path("data").path("lineDetailRes").get(0).path("inboundLineId").asLong();
+        post("/api/inbound-orders/{id}/inspection/start", 200, null, inboundId);
         post("/api/inbound-orders/{id}/inspection", 200, "{\"inspectionLines\":[{\"inboundLineId\":" + inboundLineId
                 + ",\"lots\":[{\"receivedQuantity\":10,\"manufactureDate\":\"" + LocalDate.now().minusDays(1) + "T00:00:00"
                 + "\",\"expirationDate\":\"" + LocalDate.now().plusDays(30) + "T00:00:00"
@@ -687,8 +692,8 @@ class SwaggerResponseSchemaTest {
         long staffId = dataId(post("/api/users", 201, "{\"loginId\":\"schema-staff\",\"password\":\"test1234\","
                 + "\"name\":\"직원\",\"roleCodes\":[\"INBOUND_STAFF\"]}"));
         get("/api/users");
-        patch("/api/users/{id}/roles", "{\"roleCodes\":[\"QUALITY_STAFF\"]}", staffId);
-        patch("/api/users/{id}/status", "{\"status\":\"INACTIVE\"}", staffId);
+        patch("/api/users/{id}/roles", "{\"roleCodes\":[\"QUALITY_STAFF\"],\"adminPassword\":\"test1234\"}", staffId);
+        patch("/api/users/{id}/status", "{\"status\":\"INACTIVE\",\"adminPassword\":\"test1234\"}", staffId);
     }
 
     // 인증 API는 응답 본문을 대조하고 다음 요청에 사용할 토큰은 헤더에서 읽는다.
@@ -724,6 +729,21 @@ class SwaggerResponseSchemaTest {
         get("/api/subscriptions/current");
         post("/api/subscriptions/{subscriptionId}/cancel", 200, null, subscriptionId);
         post("/api/subscriptions/{subscriptionId}/resume", 200, null, subscriptionId);
+        // 연체 상태에서 결제수단 변경 API 응답을 검증한다.
+        Subscription subscription = entityManager.find(Subscription.class, subscriptionId);
+        var periodStart = subscription.getCurrentPeriodStart();
+
+        subscription.markPastDue(LocalDateTime.now().plusDays(1));
+
+        patch(
+                "/api/subscriptions/{subscriptionId}/billing-key",
+                "{\"billingKey\":\"test-billing-key-replacement\"}",
+                subscriptionId
+        );
+
+// 이후 환불 테스트를 위해 활성 상태로 복구한다.
+        Subscription updated = entityManager.find(Subscription.class, subscriptionId);
+        updated.completeRenewal(periodStart);
         long paymentId = get("/api/payments").path("data").path("content").get(0).path("id").asLong();
         post("/api/payments/{paymentId}/refund", 200, "{\"reason\":\"테스트 환불\"}", paymentId);
 

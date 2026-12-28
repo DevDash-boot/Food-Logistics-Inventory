@@ -129,6 +129,7 @@ class InboundOrderQueryTest {
         if (state != InboundStatus.REQUESTED) {
             int pass = state == InboundStatus.FAILED ? 0 : 100;
             var line = inspection(order.lines().getFirst().inboundLineId(), pass, "5", "파손");
+            service.startInspection(staff, id);
             service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), id);
             if (state == InboundStatus.PUTAWAY_PENDING) {
                 service.confirm(staff, id);
@@ -145,6 +146,7 @@ class InboundOrderQueryTest {
         var order = order(supplier, chilled);
         var id = order.lines().getFirst().inboundLineId();
         var line = inspection(id, 100, "5", null);
+        service.startInspection(staff, order.inboundOrderId());
         service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
         mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(as(staff))
                         .contentType(MediaType.APPLICATION_JSON).content("""
@@ -186,6 +188,7 @@ class InboundOrderQueryTest {
         order(supplier("SUP-B"), chilled);
         var inspected = order(supplier, chilled);
         var line = inspection(inspected.lines().getFirst().inboundLineId(), 100, "5", null);
+        service.startInspection(staff, inspected.inboundOrderId());
         service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), inspected.inboundOrderId());
 
         mvc.perform(get(BASE).with(as(staff)).param("supplierId", supplier.getId().toString())
@@ -238,6 +241,7 @@ class InboundOrderQueryTest {
         var order = order(supplier, chilled, product("냉동상품", StorageType.FROZEN));
         Long id = order.inboundOrderId();
         var lines = order.lines();
+        service.startInspection(staff, id);
         service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(
                 inspection(lines.get(0).inboundLineId(), 70, "10", "파손"),
                 inspection(lines.get(1).inboundLineId(), 0, "-17.99", "냉장 설비 고장"))), id);
@@ -277,6 +281,7 @@ class InboundOrderQueryTest {
     void 허용_온도_밖에서_전량불합격이면_빈_사유를_온도불량으로_저장한다(String reason) throws Exception {
         var order = order(supplier, chilled);
         var line = inspection(order.lines().getFirst().inboundLineId(), 0, "10.01", reason);
+        service.startInspection(staff, order.inboundOrderId());
         service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
         em.flush();
         em.clear();
@@ -290,6 +295,7 @@ class InboundOrderQueryTest {
     void 정상온도_전량합격은_불합격_사유를_남기지_않는다() throws Exception {
         var order = order(supplier, chilled);
         var line = inspection(order.lines().getFirst().inboundLineId(), 100, "0", "잘못 입력한 사유");
+        service.startInspection(staff, order.inboundOrderId());
         service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
         mvc.perform(get(BASE + "/{id}", order.inboundOrderId()).with(as(staff)))
                 .andExpect(status().isOk())
@@ -303,6 +309,7 @@ class InboundOrderQueryTest {
             String temperature, int pass, int expiryDays, String reason) throws Exception {
         var order = order(supplier, chilled);
         var today = LocalDate.now().atStartOfDay();
+        service.startInspection(staff, order.inboundOrderId());
         mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(as(staff))
                         .contentType(MediaType.APPLICATION_JSON).content("""
                         {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":%d,

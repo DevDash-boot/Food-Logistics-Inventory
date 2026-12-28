@@ -7,7 +7,7 @@ const detail = (summary, statuses) => statuses.map((code) => `${STATUS_LABELS[co
 export const inboundStages = (counts, received) => [
   { label: '입고 예정', value: counts && counts.REQUESTED },
   { label: '입고 검수', value: counts && sumOf(counts, ['INSPECTING', 'PASSED', 'PARTIAL_PASSED']) },
-  { label: '적치', value: counts && counts.PUTAWAY_PENDING },
+  { label: '적치', value: counts && counts.PUTAWAY_PENDING, to: '/inbound/putaway' },
   // 요약 카드와 같은 오늘 적치 완료 건수
   { label: '오늘 입고', value: received && received.orders, notes: counts && [`누적 ${counts.COMPLETED}`], done: true },
 ]

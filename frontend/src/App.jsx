@@ -1,7 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth.jsx'
 import RequireRole from './auth/RequireRole.jsx'
-import { ADMIN, OUTBOUND_WORKERS } from './auth/roles.js'
+import { ADMIN, INBOUND_WORKERS, OUTBOUND_WORKERS } from './auth/roles.js'
+import InboundDetailPage from './pages/inbound/InboundDetailPage.jsx'
+import OrderForm from './pages/inbound/OrderForm.jsx'
 import Layout from './layouts/Layout.jsx'
 import AssistantDemoPage from './components/assistant/AssistantDemoPage.jsx'
 import ForbiddenPage from './pages/ForbiddenPage.jsx'
@@ -18,7 +20,13 @@ import Movements from './pages/inventory/Movements.jsx'
 import Stocktakes from './pages/inventory/Stocktakes.jsx'
 import Transactions from './pages/inventory/Transactions.jsx'
 import InboundPage from './pages/inbound/InboundPage.jsx'
+import QuarantinePage from './pages/inbound/QuarantinePage.jsx'
+import PutawayPage from './pages/inbound/PutawayPage.jsx'
+import PutawayDetailPage from './pages/inbound/PutawayDetailPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
+import AccountCreatePage from './pages/account/AccountCreatePage.jsx'
+import MyAccountPage from './pages/account/MyAccountPage.jsx'
+import UserManagementPage from './pages/account/UserManagementPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
 import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
@@ -35,6 +43,7 @@ function App() {
       <Route element={<Layout />}>
         {/* 로그인 없이 볼 수 있는 화면 */}
         <Route path="login" element={<LoginPage />} />
+        <Route path="signup" element={<AccountCreatePage signup />} />
 
         {/* 메인 3D 화면. 로그인 전에는 시연 화면이고 로그인 후에도 메인이다 */}
         <Route index element={<HubPage />} />
@@ -42,11 +51,28 @@ function App() {
         {/* 로그인해야 볼 수 있는 화면. 업무 화면은 여기 안에 추가한다 */}
         <Route element={<RequireAuth />}>
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="me" element={<MyAccountPage />} />
+          <Route element={<RequireRole roles={ADMIN} />}>
+            <Route path="users" element={<UserManagementPage />} />
+            <Route path="users/new" element={<AccountCreatePage />} />
+          </Route>
           <Route path="forbidden" element={<ForbiddenPage />} />
           {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}
 
           {/* 입고관리(A) */}
           <Route path="inbound" element={<InboundPage />} />
+          <Route path="inbound/inspection" element={<InboundPage key="inspection" inspection />} />
+          <Route path="inbound/quality-holds" element={<QuarantinePage key="holds" />} />
+          <Route path="inbound/putaway" element={<PutawayPage />} />
+          <Route path="inbound/putaway/:taskId" element={<PutawayDetailPage />} />
+          <Route path="inbound/return-to-supplier" element={<QuarantinePage key="returns" history />} />
+          <Route path="inbound/:id" element={<InboundDetailPage />} />
+          <Route element={<RequireRole roles={INBOUND_WORKERS} />}>
+            <Route path="inbound/inspection/:id" element={<InboundDetailPage inspection />} />
+            <Route path="inbound/new" element={<OrderForm />} />
+          </Route>
+
+          {/* 반품·품질, 구독·결제(D) */}
           <Route path="returns" element={<ReturnQualityPage />} />
           <Route path="subscription" element={<SubscriptionPage />} />
 

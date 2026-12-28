@@ -90,8 +90,9 @@ class InventoryDisposalSchedulerTest {
                 any(LocalDate.class), eq(10L), anyList(), any()
         )).thenReturn(List.of());
 
-        when(repository.existsByRequestKey("AUTO-EXP-10-3"))
-                .thenReturn(true);
+        when(repository.existsByOrganization_IdAndRequestKey(
+                1L, "AUTO-EXP-10-3"
+        )).thenReturn(true);
 
         scheduler.createExpiredDisposalRequests();
 

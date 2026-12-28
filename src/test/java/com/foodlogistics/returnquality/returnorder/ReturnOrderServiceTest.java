@@ -146,6 +146,14 @@ class ReturnOrderServiceTest {
                 new User(null, "other-return-inspector", "encoded-password",
                         "다른 조직 검수자", otherOrganization, UserStatus.ACTIVE)
         );
+
+        ReturnSubscriptionFixture.create(
+                entityManager, organization.getId(), inspector.getId()
+        );
+
+        ReturnSubscriptionFixture.create(
+                entityManager, otherOrganization.getId(), otherInspector.getId()
+        );
     }
 
     @Test

@@ -57,7 +57,7 @@ function Sidebar({ open, onClose }) {
 
       <div className="sidebar-user">
         <span>
-          <b>{user.name}</b>
+          <Link to="/me" className="account-link" onClick={onClose}><b>{user.name} · 내 정보</b></Link>
           <small>{roles.join(', ')}</small>
         </span>
         <button type="button" className="logout-btn" onClick={logout}>

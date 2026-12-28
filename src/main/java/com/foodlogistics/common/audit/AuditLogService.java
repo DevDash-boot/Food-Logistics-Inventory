@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.LocalDateTime;
 
@@ -27,12 +29,17 @@ public class AuditLogService {
         if (targetId != null && type == null) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "targetId는 targetType과 함께 보내야 합니다");
         }
+        // 정렬 미지정 시 최신순
+        Pageable effectivePageable = pageable.getSort().isUnsorted()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                        Sort.by(Sort.Direction.DESC, "createdAt", "id"))
+                : pageable;
         return PageResponse.from(
                 auditLogRepository
-                        .searchByTargetFilter(organizationId, type, targetId, pageable)
+                        .searchByTargetFilter(organizationId, type, targetId, effectivePageable)
                         .map(AuditLogRes::new));
     }
-
+  
     @Transactional
     public void record(
             Long organizationId,

@@ -803,6 +803,7 @@ public class DemoDataInitializer {
         InboundOrderRes.InboundRes inbound =
                 inbound(principal, supplierId, productId, quantity, receivedAt.toLocalDate());
         LocalDateTime manufactured = receivedAt.minusDays(1);
+        inboundOrderService.startInspection(principal, inbound.inboundOrderId());
         inboundOrderService.inspection(principal, new InboundOrderReq.OrderInspectionReq(
                 inbound.lines().stream()
                         .map(l -> new InboundOrderReq.InspectionReq(l.inboundLineId(), List.of(
