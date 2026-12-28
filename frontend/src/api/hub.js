@@ -1,7 +1,8 @@
 // 메인 화면과 대시보드가 읽기만 하는 입고·재고·반품·구독 값. 담당 화면용 함수가 생기면 그쪽으로 옮긴다.
 import { get } from './client.js'
+import { fetchInboundOrders as listOrders } from './inbound.js'
 
-export const fetchInboundOrders = () => get('/api/inbound-orders', { size: 100, sort: 'createdAt,desc' })
+export const fetchInboundOrders = () => listOrders({ size: 100, sort: 'createdAt,desc' })
 
 const countAll = async (path, query) => (await get(path, { ...query, size: 1 })).totalElements
 

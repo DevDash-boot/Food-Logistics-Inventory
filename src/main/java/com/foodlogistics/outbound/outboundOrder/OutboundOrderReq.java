@@ -25,7 +25,7 @@ public class OutboundOrderReq {
             @Schema(description = "출고 우선순위(HIGH 상, NORMAL 중, LOW 하). 생략하면 NORMAL")
             OutboundPriority priority) {}
 
-    // 츨고 요청 상품
+    // 출고 요청 상품
     @Schema(name = "OutboundOrderLineReqDto")
     public record LineDto(
             @NotNull(message = "상품은 필수입니다.") Long productId,
@@ -68,11 +68,22 @@ public class OutboundOrderReq {
     public record ChangePriorityDto(
             @NotNull(message = "우선순위는 필수입니다.") OutboundPriority priority) {}
 
-    // 출고 요청일·출고처 변경
+    // 출고 요청 변경, 보낸 값을 한 번에 저장한다
     @Schema(name = "OutboundOrderUpdateDto")
     public record UpdateDto(
             @Schema(description = "바꿀 출고 요청일. 생략하면 유지")
             LocalDateTime requestedDate,
             @Schema(description = "바꿀 출고처 id. 생략하면 유지")
-            Long customerId) {}
+            Long customerId,
+            @Schema(description = "바꿀 우선순위(HIGH 상, NORMAL 중, LOW 하). 생략하면 유지")
+            OutboundPriority priority,
+            @Schema(description = "수량을 바꿀 상품. 생략한 상품은 유지")
+            List<@Valid @NotNull UpdateLineDto> lines) {}
+
+    // 출고 요청 변경에서 수량을 바꿀 상품
+    @Schema(name = "OutboundOrderUpdateLineDto")
+    public record UpdateLineDto(
+            @NotNull(message = "출고 라인은 필수입니다.") Long lineId,
+            @NotNull(message = "요청 수량은 필수입니다.")
+            @Positive(message = "요청 수량은 0보다 커야합니다.") Integer requestedQuantity) {}
 }

@@ -35,6 +35,11 @@ export default function Movements() {
     setMessage('')
     action.run(() => fn(row.id), data => {
       setMessage('#' + data.id + ' 이동 ' + phases[data.status])
+      if (data.status === 'COMPLETED' && window.BroadcastChannel) {
+        const channel = new BroadcastChannel('inventory-movement-completed')
+        channel.postMessage('refresh')
+        channel.close()
+      }
       read.refresh()
     }, () => {
       // 완료 요청이 409여도 서버에서 자동 취소를 커밋할 수 있다.

@@ -4,7 +4,6 @@ import { ADMIN, OUTBOUND_WORKERS, hasRole } from '../auth/roles.js'
 // roles를 적은 항목은 그 권한이 있는 사람에게만 보인다.
 export const MENUS = [
   { label: '대시보드', icon: 'dashboard', to: '/dashboard' },
-  { label: '입고관리', icon: 'inbound' },
   {
     label: '재고·창고',
     icon: 'inventory',
@@ -19,6 +18,12 @@ export const MENUS = [
       { to: '/inventory/warehouses', label: '창고 관리' },
       { to: '/inventory/locations', label: '보관 위치' },
     ],
+  },
+  {
+    label: '입고관리',
+    icon: 'inbound',
+    to: '/inbound',
+    items: [{ to: '/inbound', label: '입고 요청', end: true }],
   },
   {
     label: '출고관리',

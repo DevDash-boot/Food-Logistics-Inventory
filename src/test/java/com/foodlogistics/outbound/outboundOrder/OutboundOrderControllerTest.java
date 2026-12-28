@@ -292,6 +292,37 @@ class OutboundOrderControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
+    @Test
+    void 요청일과_수량과_우선순위를_한_번에_바꾸면_200이고_상품_이름도_준다() throws Exception {
+        String created = createOrder(20);
+
+        mockMvc.perform(patch(BASE + "/{id}", idOf(created))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "requestedDate": "%s", "priority": "HIGH",
+                                  "lines": [ { "lineId": %d, "requestedQuantity": 30 } ] }
+                                """.formatted(futureRequestedDate(), lineIdOf(created))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.priority").value("HIGH"))
+                .andExpect(jsonPath("$.data.lines[0].requestedQuantity").value(30))
+                .andExpect(jsonPath("$.data.lines[0].productName").isNotEmpty());
+    }
+
+    @Test
+    void 한_번에_바꿀_때_수량이_0이거나_라인이_없으면_400_VALIDATION_FAILED() throws Exception {
+        String created = createOrder(20);
+
+        for (String line : new String[]{
+                "{ \"lineId\": %d, \"requestedQuantity\": 0 }".formatted(lineIdOf(created)),
+                "{ \"requestedQuantity\": 5 }", "null"}) {
+            mockMvc.perform(patch(BASE + "/{id}", idOf(created))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{ \"lines\": [" + line + "] }"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+    }
+
     // ---------- 취소 ----------
 
     @Test

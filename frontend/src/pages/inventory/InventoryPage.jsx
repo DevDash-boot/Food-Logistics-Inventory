@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import { fetchInventory, fetchLot } from '../../api/inventory.js'
+import '../outbound/outbound.css'
 import './inventory.css'
 
 const filters = [
@@ -63,7 +64,7 @@ function StockTable({ rows, onSelect, total }) {
   )
 }
 
-function LotDialog({ lotNumber, onClose }) {
+function LotDialog({ lotNumber, onClose, refresh }) {
   const ref = useRef(null)
   const [lot, setLot] = useState(null)
   const [error, setError] = useState('')
@@ -88,21 +89,22 @@ function LotDialog({ lotNumber, onClose }) {
     <dialog className="inv-dialog" ref={ref} onCancel={onClose} aria-labelledby="lot-title">
       <div className="inv-head">
         <h2 id="lot-title">LOT 상세 · {lotNumber}</h2>
+        <button className="inv-btn" onClick={refresh}>새로고침</button>
         <button className="inv-btn" onClick={onClose}>닫기</button>
       </div>
       {error ? <p role="alert">{error}</p> : !lot ? <p role="status">LOT 조회 중…</p> : <>
         <strong>{lot.productName} · {lot.sku}</strong>
         <p>제조일 {lot.manufacturedDate ?? '미등록'} · 유통기한 {lot.expirationDate ?? '미등록'}</p>
+        <p>창고 코드·위치 코드순입니다. 이동 시 위치별 수량이 바뀌고 LOT 전체 수량은 유지됩니다.</p>
         <StockTable rows={lot.locations} total={lot} />
       </>}
     </dialog>
   )
 }
 
-function InventoryList({ filter, query, page, change }) {
+function InventoryList({ filter, query, page, change, onSelect, byLocation }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
-  const [lot, setLot] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -122,6 +124,10 @@ function InventoryList({ filter, query, page, change }) {
       .some(value => value?.toLowerCase().includes(term))) : result.rows
   if (!rows.length) return <p className="inv-empty" role="status">조회 조건에 맞는 재고가 없습니다.</p>
 
+  const ordered = byLocation ? [...rows].sort((a, b) =>
+    a.warehouseName.localeCompare(b.warehouseName, 'ko') ||
+    a.locationCode.localeCompare(b.locationCode, 'ko', { numeric: true }) ||
+    a.id - b.id) : rows
   const pages = Math.ceil(rows.length / result.size)
   const current = Math.min(page, pages - 1)
   const start = current * result.size
@@ -139,13 +145,12 @@ function InventoryList({ filter, query, page, change }) {
           </div>
         ))}
       </section>
-      <StockTable rows={rows.slice(start, start + result.size)} onSelect={setLot} />
+      <StockTable rows={ordered.slice(start, start + result.size)} onSelect={onSelect} />
       {pages > 1 && <nav className="inv-pager" aria-label="재고 페이지">
         <button className="inv-btn" disabled={!current} onClick={() => change({ page: current - 1 })}>이전</button>
         {current + 1} / {pages}
         <button className="inv-btn" disabled={current + 1 >= pages} onClick={() => change({ page: current + 1 })}>다음</button>
       </nav>}
-      {lot && <LotDialog lotNumber={lot} onClose={() => setLot(null)} />}
     </>
   )
 }
@@ -153,13 +158,23 @@ function InventoryList({ filter, query, page, change }) {
 export default function InventoryPage() {
   const [params, setParams] = useSearchParams()
   const [revision, setRevision] = useState(0)
+  const [lot, setLot] = useState(null)
+  const refresh = () => setRevision(value => value + 1)
+  useEffect(() => {
+    if (!window.BroadcastChannel) return
+    const channel = new BroadcastChannel('inventory-movement-completed')
+    channel.onmessage = () => setRevision(value => value + 1)
+    return () => channel.close()
+  }, [])
   const filter = filters.find(([key]) => key === params.get('status'))?.[0] ?? ''
   const query = params.get('q')?.trim() ?? ''
   const page = Number(params.get('page'))
-  function change({ status = filter, q = query, page = 0 }) {
+  const byLocation = params.get('order') === 'location'
+  function change({ status = filter, q = query, page = 0, location = byLocation }) {
     const next = new URLSearchParams()
     if (status) next.set('status', status)
     if (q) next.set('q', q)
+    if (location) next.set('order', 'location')
     if (page) next.set('page', page)
     setParams(next)
   }
@@ -170,12 +185,12 @@ export default function InventoryPage() {
           <h1>재고 현황</h1>
           <p>LOT 번호를 누르면 해당 LOT의 모든 보관 위치와 수량을 확인할 수 있습니다.</p>
         </div>
-        <button className="inv-btn" onClick={() => setRevision(value => value + 1)}>새로고침</button>
+        <button className="inv-btn" onClick={refresh}>새로고침</button>
       </div>
       <div className="inv-panel">
-        <div className="inv-filters" role="group" aria-label="재고 구분">
+        <div className="ob-chips" role="group" aria-label="재고 구분">
           {filters.map(([key, label]) => (
-            <button key={key} className="inv-btn" aria-pressed={filter === key}
+            <button key={key} className="ob-chip" aria-pressed={filter === key}
               onClick={() => change({ status: key })}>{label}</button>
           ))}
         </div>
@@ -183,12 +198,18 @@ export default function InventoryPage() {
           event.preventDefault()
           change({ q: event.currentTarget.elements.keyword.value.trim() })
         }}>
+          <select className="inv-btn" aria-label="재고 정렬" value={byLocation ? 'location' : 'default'}
+            onChange={e => change({ location: e.target.value === 'location' })}>
+            <option value="default">{filter === 'EXPIRING' ? '유통기한 빠른순' : '재고 등록순'}</option>
+            <option value="location">창고명·위치 코드순</option>
+          </select>
           <input type="search" name="keyword" aria-label="재고 검색" placeholder="상품명, SKU, LOT 번호, 창고명, 위치 코드" defaultValue={query} />
           <button className="inv-btn inv-primary">검색</button>
-          <button type="reset" className="inv-btn" onClick={() => change({ status: '', q: '' })}>초기화</button>
+          <button type="reset" className="inv-btn" onClick={() => change({ status: '', q: '', location: false })}>초기화</button>
         </form>
       </div>
-      <InventoryList key={filter + revision} filter={filter} query={query}
+      {lot && <LotDialog key={`lot-${revision}`} lotNumber={lot} onClose={() => setLot(null)} refresh={refresh} />}
+      <InventoryList key={filter + revision} filter={filter} query={query} onSelect={setLot} byLocation={byLocation}
         page={Number.isSafeInteger(page) && page > 0 ? page : 0} change={change} />
     </div>
   )

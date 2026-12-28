@@ -20,6 +20,7 @@ public class BoardPostRes {
         private boolean pinned;
         private String title;
         private Long writerId;
+        private String writerName;
         private LocalDateTime createdAt;
         private boolean stale;  // 처리 전 상태로 기준 시각까지 지난 인수인계 글
         private Long outboundOrderId;  // 연결한 출고 요청 번호, 없으면 null
@@ -38,6 +39,7 @@ public class BoardPostRes {
             this.pinned = boardPost.isPinned();
             this.title = boardPost.getTitle();
             this.writerId = boardPost.getWriter().getId();
+            this.writerName = boardPost.getWriter().getName();
             this.createdAt = boardPost.getCreatedAt();
             this.outboundOrderId = boardPost.getOutboundOrderId();
             this.displayStartDate = boardPost.getDisplayStartDate();

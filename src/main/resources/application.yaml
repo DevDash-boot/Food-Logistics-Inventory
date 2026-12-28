@@ -58,6 +58,12 @@ portone:
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:}
 
+# 재고 일부만 잡고 기다리는 출고 요청. 이 시간이 지나면 할당을 자동으로 푼다.
+outbound:
+  partial-allocation:
+    release-after: 48h
+    check-delay-ms: 600000
+
 # AI 도우미(#30). 기본은 끄고, 로컬에서 테스트할 때만 true로 켠다. (환경 변수: WMS_ASSISTANT_ENABLED=true)
 wms:
   assistant:

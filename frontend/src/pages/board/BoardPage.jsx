@@ -141,7 +141,9 @@ function BoardPage({ kind }) {
             {keyword || category || status
               ? '조건에 맞는 글이 없습니다. 검색어나 필터를 바꿔 보세요.'
               : isNotice
-                ? '아직 공지가 없습니다.'
+                ? showPinned
+                  ? '이 쪽의 공지는 모두 위에 고정되어 있습니다.'
+                  : '아직 공지가 없습니다.'
                 : '아직 인수인계가 없습니다. 첫 글을 남겨 보세요.'}
           </p>
         ) : isNotice ? (

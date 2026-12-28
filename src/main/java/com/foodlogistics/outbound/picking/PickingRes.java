@@ -54,6 +54,11 @@ public class PickingRes {
     // 부족 사유별 통계
     public record ShortReasonDto(String reason, long lineCount, long shortQuantity) {}
 
+    // 덜 담은 뒤 아직 실사하지 않은 재고
+    public record ShortStockDto(Long inventoryBalanceId, String productName, String lotNumber, String warehouseName,
+                                String locationCode, int availableQuantity, long shortQuantity, List<String> reasons,
+                                LocalDateTime lastPickedAt) {}
+
     // 담당자 선택
     public record AssigneeDto(Long id, String name){}
 

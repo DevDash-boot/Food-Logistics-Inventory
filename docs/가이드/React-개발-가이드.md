@@ -219,7 +219,7 @@ npm install three
 |---|---|
 | 입고, 반품 | `/api/inbound-orders`, `/api/returns`를 상태마다 `size=1`로 읽은 전체 건수. 실패·취소·반려는 넣지 않는다 |
 | 재고 | `/api/inventory` 모든 쪽의 합. 만료 LOT는 가용에 넣지 않고 따로 센다 |
-| 확인할 일 | 납기 지난 출고, 방치된 피킹, 입고 격리(`/api/inbound-orders/quality-holds`), 만료 재고, 폐기 승인 대기(`/api/inventory/disposal-requests`), 인수인계 |
+| 확인할 일 | 납기 지난 출고, 방치된 피킹·하루 넘은 부분 할당(`/api/outbound-orders/partial-allocations`)·덜 담아 실사할 재고(`/api/picking-tasks/short-stocks`, 셋 다 출고 담당자와 조직 관리자에게만 보인다), 입고 격리(`/api/inbound-orders/quality-holds`), 만료 재고, 폐기 승인 대기(`/api/inventory/disposal-requests`), 인수인계 |
 | 구독·결제 | `/api/subscriptions/current`, `/api/subscription-plans` |
 
 **대시보드 차트**

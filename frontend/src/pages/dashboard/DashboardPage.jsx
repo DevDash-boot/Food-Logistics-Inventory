@@ -77,7 +77,7 @@ function SubscriptionPanel({ subscription }) {
 
 function DashboardPage() {
   const { user } = useAuth()
-  const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, canSeeStalled, failed } =
+  const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, partials, shortStocks, isOutboundWorker, failed } =
     useDashboardData()
 
   const kpis = [
@@ -92,8 +92,12 @@ function DashboardPage() {
   const alert = (count) => (count ? 'error' : undefined)
   const checks = [
     { label: '납기 지난 출고', count: summary?.overdue, to: '/outbound?due=OVERDUE', tone: alert(summary?.overdue) },
-    ...(canSeeStalled
-      ? [{ label: '1시간 넘게 방치된 피킹', count: stalled?.length, to: '/outbound/picking/manage', tone: alert(stalled?.length) }]
+    ...(isOutboundWorker
+      ? [
+          { label: '1시간 넘게 방치된 피킹', count: stalled?.length, to: '/outbound/picking/manage', tone: alert(stalled?.length) },
+          { label: '하루 넘은 부분 할당', count: partials?.length, to: '/outbound/picking/manage', tone: partials?.length ? 'warn' : undefined },
+          { label: '덜 담아 실사할 재고', count: shortStocks?.length, to: '/outbound/picking/manage', tone: shortStocks?.length ? 'warn' : undefined },
+        ]
       : []),
     { label: '입고 격리 처리 대기', count: holds, tone: alert(holds) },
     { label: '만료 재고', count: stock?.expiredRows, tone: alert(stock?.expiredRows) },

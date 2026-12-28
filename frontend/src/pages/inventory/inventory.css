@@ -4,7 +4,6 @@
 
 .inv-head,
 .inv-summary,
-.inv-filters,
 .inv form,
 .inv-pager {
   display: flex;
@@ -90,13 +89,6 @@
   opacity: 0.5;
 }
 
-.inv-filters .inv-btn {
-  background: var(--color-surface);
-  font-size: 0.875rem;
-  min-height: 0;
-}
-
-.inv .inv-btn[aria-pressed="true"],
 .inv .inv-primary {
   color: var(--color-on-primary);
   background: var(--color-primary);

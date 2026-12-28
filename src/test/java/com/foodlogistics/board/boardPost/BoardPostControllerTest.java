@@ -420,6 +420,24 @@ class BoardPostControllerTest {
     }
 
     @Test
+    void 목록과_상세와_댓글에_작성자_이름이_담긴다() throws Exception {
+        loginStaff(writerId);
+        long id = createHandover("INVENTORY", "이름 확인");
+        loginStaff(otherStaffId);
+        send(post(HANDOVERS + "/{id}/comments", id), "{ \"content\": \"확인했습니다\" }")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.writerName").value("board-other-staff"));
+
+        mockMvc.perform(get(HANDOVERS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].writerName").value("board-writer"));
+        mockMvc.perform(get(HANDOVERS + "/{id}", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.writerName").value("board-writer"))
+                .andExpect(jsonPath("$.data.comments[0].writerName").value("board-other-staff"));
+    }
+
+    @Test
     void 분류_상태_작성자로_거른다() throws Exception {
         loginStaff(writerId);
         long inbound = createHandover("INBOUND", "입고 인계");

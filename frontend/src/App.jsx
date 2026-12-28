@@ -17,6 +17,7 @@ import Locations from './pages/inventory/Locations.jsx'
 import Movements from './pages/inventory/Movements.jsx'
 import Stocktakes from './pages/inventory/Stocktakes.jsx'
 import Transactions from './pages/inventory/Transactions.jsx'
+import InboundPage from './pages/inbound/InboundPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
@@ -42,6 +43,8 @@ function App() {
           <Route path="forbidden" element={<ForbiddenPage />} />
           {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}
 
+          {/* 입고관리(A) */}
+          <Route path="inbound" element={<InboundPage />} />
 
           {/* 재고·창고(B) */}
           <Route path="inventory">
