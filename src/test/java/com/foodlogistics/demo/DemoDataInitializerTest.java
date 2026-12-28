@@ -52,7 +52,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(123);
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(129);
         assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(203);
         assertThat(count("select count(*) from return_order_tb")).isEqualTo(100);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
@@ -102,7 +102,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(112);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(118);
         assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(7);
         assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(3);
         assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(7);
@@ -113,7 +113,7 @@ class DemoDataInitializerTest {
         initializer.run();
 
         assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(203);
-        assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(2);
+        assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(7);
     }
 
     @Test
@@ -131,11 +131,15 @@ class DemoDataInitializerTest {
     void 부가_기능_데이터를_만든다() {
         assertThat(count("select count(*) from product_category")).isEqualTo(5);
         assertThat(count("select count(*) from picking_wave_tb")).isEqualTo(3);
-        assertThat(count("select count(*) from lot_recall_tb")).isEqualTo(2);
+        assertThat(count("select count(*) from lot_recall_tb")).isEqualTo(5);
         assertThat(count("select count(*) from return_to_supplier_tb")).isEqualTo(2);
-        assertThat(count("select count(*) from inventory_disposal_request_tb")).isEqualTo(4);
-        assertThat(count("select count(*) from stocktake_tb")).isEqualTo(3);
-        assertThat(count("select count(*) from inventory_adjustment_tb")).isEqualTo(1);
+        assertThat(count("select count(*) from inventory_disposal_request_tb")).isEqualTo(10);
+        assertThat(count("select count(*) from stocktake_tb")).isEqualTo(8);
+        assertThat(count("select count(*) from inventory_adjustment_tb")).isEqualTo(4);
+        assertThat(count("select count(*) from inventory_movement_tb")).isEqualTo(12);
+        assertThat(count("select count(*) from inventory_movement_tb where status = 'COMPLETED'")).isEqualTo(6);
+        assertThat(count("select count(*) from payment_tb")).isEqualTo(5);
+        assertThat(count("select count(*) from subscription_tb")).isEqualTo(1);
         assertThat(jdbc.queryForList("select cutoff_time from outbound_setting_tb", LocalTime.class))
                 .containsExactly(LocalTime.of(15, 0));
     }
