@@ -236,7 +236,7 @@ public class DemoDataInitializer {
         cancelledOrders(orgId, userId, products, customers);
         featureData.inboundCases(principal, supplierId, milk);
         featureData.pickingWaves(orgId, userId, staffId, waveOrderIds);
-        featureData.lotRecalls(orgId, userId, shipped.stream().map(Shipped::lotId).distinct().limit(5).toList());
+        featureData.lotRecalls(orgId, userId, shipped.stream().map(Shipped::lotId).distinct().toList());
         featureData.movements(orgId, userId, Map.of(
                 StorageType.AMBIENT, location(orgId, warehouseId, "A-08-01", StorageType.AMBIENT),
                 StorageType.CHILLED, location(orgId, warehouseId, "B-08-01", StorageType.CHILLED),

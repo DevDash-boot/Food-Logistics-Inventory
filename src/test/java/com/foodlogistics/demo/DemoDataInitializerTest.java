@@ -100,6 +100,13 @@ class DemoDataInitializerTest {
     }
 
     @Test
+    void 리콜_LOT는_처리_중인_출고를_막지_않는다() {
+        assertThat(count("select count(*) from lot_recall_tb where active = true")).isEqualTo(3);
+        assertThat(count("select count(*) from allocation_tb a join lot_recall_tb r on r.lot_id = a.inventory_lot_id "
+                + "where r.active = true and a.status in ('ALLOCATED', 'PICKED')")).isZero();
+    }
+
+    @Test
     void 반품_상태가_단계별로_나뉜다() {
         assertThat(returns("REQUESTED")).isEqualTo(40);
         assertThat(returns("INSPECTING")).isEqualTo(20);

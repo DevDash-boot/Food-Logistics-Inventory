@@ -36,6 +36,8 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -120,8 +122,15 @@ class DemoFeatureData {
                 .toList()));
     }
 
-    // 리콜 중 3건, 해제 2건
-    void lotRecalls(Long orgId, Long userId, List<Long> lotIds) {
+    // 리콜 중 3건, 해제 2건. 처리 중인 출고가 잡은 LOT는 제외
+    void lotRecalls(Long orgId, Long userId, List<Long> shippedLotIds) {
+        entityManager.flush();
+        Set<Long> inUse = new HashSet<>(entityManager.createQuery(
+                        "select a.inventoryLot.id from Allocation a where a.allocationStatus in ("
+                                + "com.foodlogistics.outbound.allocation.AllocationStatus.ALLOCATED, "
+                                + "com.foodlogistics.outbound.allocation.AllocationStatus.PICKED)", Long.class)
+                .getResultList());
+        List<Long> lotIds = shippedLotIds.stream().filter(id -> !inUse.contains(id)).limit(5).toList();
         for (int i = 0; i < lotIds.size(); i++) {
             Long recallId = lotRecallService.register(orgId, userId,
                             new LotRecallReq.CreateDto(lotIds.get(i), i < 3 ? "제조사 자진 회수" : "표시 사항 확인"))
