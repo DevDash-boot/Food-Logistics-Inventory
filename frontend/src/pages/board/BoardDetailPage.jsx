@@ -10,6 +10,7 @@ import {
   fetchNotice,
 } from '../../api/board.js'
 import { useAuth } from '../../auth/useAuth.js'
+import { ErrorText, Loading } from '../../components/PageState.jsx'
 import BoardTabs from './BoardTabs.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './labels.js'
 import './board.css'
@@ -93,13 +94,9 @@ function BoardDetailPage({ kind }) {
       </div>
 
       <div className="bd-body">
-      {error && (
-        <p className="bd-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText className="bd-gap">{error}</ErrorText>
       {!post ? (
-        !error && <p className="bd-sub">불러오는 중...</p>
+        !error && <Loading />
       ) : (
         <article className="bd-doc">
           <div className="bd-doc-head">

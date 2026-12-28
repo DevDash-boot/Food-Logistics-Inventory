@@ -4,6 +4,7 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.user.RoleCode;
+import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.account.user.UserReq;
 import com.foodlogistics.account.user.UserRes;
@@ -57,6 +58,8 @@ import com.foodlogistics.returnquality.returnorder.ReturnQuarantineReq;
 import com.foodlogistics.returnquality.returnorder.ReturnRestockReq;
 import com.foodlogistics.subscription.billing.BillingKey;
 import com.foodlogistics.subscription.billing.BillingKeyRepository;
+import com.foodlogistics.subscription.billing.Payment;
+import com.foodlogistics.subscription.billing.PaymentRepository;
 import com.foodlogistics.subscription.billing.Subscription;
 import com.foodlogistics.subscription.billing.SubscriptionRepository;
 import com.foodlogistics.subscription.plan.SubscriptionPlan;
@@ -134,6 +137,7 @@ public class DemoDataInitializer {
     private final SubscriptionPlanRepository subscriptionPlanRepository;
     private final BillingKeyRepository billingKeyRepository;
     private final SubscriptionRepository subscriptionRepository;
+    private final PaymentRepository paymentRepository;
     private final WarehouseService warehouseService;
     private final StorageLocationService storageLocationService;
     private final ProductService productService;
@@ -178,7 +182,8 @@ public class DemoDataInitializer {
         Long staffId = userService.createUser(orgId,
                 new UserReq.CreateUserDto(STAFF_ID, password, "이서연", Set.of(RoleCode.OUTBOUND_STAFF))).id();
 
-        subscribe(orgId);
+        demoStaff(orgId);
+        subscribe(orgId, userId);
         // 만드는 동안 늦은 시각에도 당일 출고 허용
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(23, 59, 59));
         Map<ProductCategoryGroup, Long> categoryIds = categories(orgId);
@@ -231,16 +236,33 @@ public class DemoDataInitializer {
         cancelledOrders(orgId, userId, products, customers);
         featureData.inboundCases(principal, supplierId, milk);
         featureData.pickingWaves(orgId, userId, staffId, waveOrderIds);
-        featureData.lotRecalls(orgId, userId, shipped.get(0).lotId(), shipped.get(1).lotId());
+        featureData.lotRecalls(orgId, userId, shipped.stream().map(Shipped::lotId).distinct().limit(5).toList());
+        featureData.movements(orgId, userId, Map.of(
+                StorageType.AMBIENT, location(orgId, warehouseId, "A-08-01", StorageType.AMBIENT),
+                StorageType.CHILLED, location(orgId, warehouseId, "B-08-01", StorageType.CHILLED),
+                StorageType.FROZEN, location(orgId, warehouseId, "C-08-01", StorageType.FROZEN)));
         // 할당이 끝난 뒤 적치해 만료 처리할 재고
         Long expiredLocationId = location(orgId, warehouseId, "B-09-01", StorageType.CHILLED);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 11; i++) {
             stock(principal, supplierId, milk, 20, 30 + i, "4", expiredLocationId, daysAgo(INBOUND_DAYS - 1));
         }
         featureData.disposalRequests(orgId, userId, expiredLocationId);
         featureData.stocktakes(orgId, userId, warehouseId);
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
         history.apply();
+    }
+
+    // 역할별 직원
+    private void demoStaff(Long orgId) {
+        staff(orgId, "demo-inbound", "박준호", RoleCode.INBOUND_STAFF);
+        staff(orgId, "demo-inbound2", "최유진", RoleCode.INBOUND_STAFF);
+        staff(orgId, "demo-inventory", "정민수", RoleCode.INVENTORY_STAFF);
+        staff(orgId, "demo-inventory2", "한지원", RoleCode.INVENTORY_STAFF);
+        staff(orgId, "demo-quality", "오세영", RoleCode.QUALITY_STAFF);
+    }
+
+    private void staff(Long orgId, String loginId, String name, RoleCode role) {
+        userService.createUser(orgId, new UserReq.CreateUserDto(loginId, password, name, Set.of(role)));
     }
 
     private LocalDateTime daysAgo(int days) {
@@ -528,14 +550,35 @@ public class DemoDataInitializer {
     }
 
     // 결제 연동 없는 로컬 구독
-    private void subscribe(Long orgId) {
+    private void subscribe(Long orgId, Long userId) {
         Organization organization = organizationRepository.findById(orgId).orElseThrow();
         SubscriptionPlan plan = subscriptionPlanRepository.findAll().get(0);
         BillingKey billingKey = billingKeyRepository.save(
                 BillingKey.create(organization, "demo-billing-key-" + orgId, "법인카드"));
         Subscription subscription = Subscription.create(organization, plan, billingKey);
-        subscription.activate(LocalDateTime.now(clock));
+        LocalDateTime now = LocalDateTime.now(clock);
+        subscription.activate(now);
         subscriptionRepository.save(subscription);
+        payments(subscription, userId, plan.getMonthlyPrice(), now);
+    }
+
+    // 완료 3건, 실패 1건, 환불 1건
+    private void payments(Subscription subscription, Long userId, BigDecimal amount, LocalDateTime now) {
+        User user = userRepository.findById(userId).orElseThrow();
+        for (int month = 0; month < 5; month++) {
+            Payment payment = Payment.create(subscription, user,
+                    "demo-payment-" + userId + "-" + month, amount);
+            LocalDateTime paidAt = now.minusMonths(month);
+            if (month == 3) {
+                payment.markFailed("카드 한도 초과");
+            } else {
+                payment.markPaid(amount, paidAt);
+            }
+            if (month == 4) {
+                payment.markRefunded(paidAt.plusDays(1));
+            }
+            paymentRepository.save(payment);
+        }
     }
 
     private Long product(Long orgId, Map<ProductCategoryGroup, Long> categoryIds,

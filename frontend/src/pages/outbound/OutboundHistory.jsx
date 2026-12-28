@@ -1,4 +1,4 @@
-import { Empty, ErrorText } from './PageState.jsx'
+import { Empty, ErrorText } from '../../components/PageState.jsx'
 import { HISTORY_LABELS, formatDateTime, readableSummary } from './status.js'
 
 // 출고 요청과 피킹 작업의 진행 이력. history가 null이면 읽지 못한 것이다

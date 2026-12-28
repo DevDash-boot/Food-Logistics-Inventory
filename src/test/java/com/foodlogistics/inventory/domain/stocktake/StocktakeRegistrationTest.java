@@ -142,11 +142,7 @@ class StocktakeRegistrationTest {
                 logins.put(role, login);
             }
 
-            var plan = persist(SubscriptionPlan.create("ST-" + suffix, "Fixture", BigDecimal.TEN, "KRW"));
-            var key = persist(BillingKey.create(org, "fixture-" + suffix, "Fixture"));
-            var subscription = Subscription.create(org, plan, key);
-            subscription.activate(LocalDateTime.now());
-            persist(subscription);
+            subscribe(org, "ST-" + suffix);
 
             var main = warehouse(org, "MAIN", WAREHOUSE_NAME, InventoryStatus.ACTIVE);
             var other = warehouse(org, "OTHER", "Other warehouse", InventoryStatus.ACTIVE);
@@ -373,7 +369,7 @@ class StocktakeRegistrationTest {
         assertThat(single.response.status).isEqualTo(201);
         assertThat(twenty.response.status).isEqualTo(201);
         for (var sample : List.of(single, twenty)) {
-            assertThat(sample.sql.selects()).hasSize(2);
+            assertThat(sample.sql.selects().size() - sample.sql.selectsFrom("subscription_tb")).isEqualTo(2);
             assertThat(sample.sql.selectsFrom("inventory_balance_tb")).isEqualTo(1);
             assertThat(sample.sql.selectsFrom("warehouse")).isEqualTo(1);
             assertThat(sample.sql.insertsInto("stocktake_tb")).isEqualTo(1);
@@ -730,6 +726,8 @@ class StocktakeRegistrationTest {
             var foreignWarehouse = warehouse(foreign, "MAIN", "Foreign read warehouse", InventoryStatus.ACTIVE);
             long foreignBalanceId = balance(foreign, "FOREIGN", location(foreignWarehouse, "FOREIGN", 15), 15, 0, 0, 42);
             var empty = persist(new Organization("Empty " + suffix));
+            subscribe(empty, "EM-" + suffix);
+            subscribe(org, "RD-" + suffix);
             var admin = readUser(org, adminLogin, RoleCode.ORG_ADMIN);
             readUser(org, staffLogin, RoleCode.QUALITY_STAFF);
             for (RoleCode role : List.of(RoleCode.INVENTORY_STAFF, RoleCode.INBOUND_STAFF, RoleCode.OUTBOUND_STAFF)) {
@@ -839,6 +837,15 @@ class StocktakeRegistrationTest {
                 single, multiple, ids.get(3), data.organization, data.trapOrganization, Map.copyOf(pages),
                 List.copyOf(readLogins));
         return readFixture;
+    }
+
+    // 변경 요청에 필요한 구독
+    private void subscribe(Organization org, String code) {
+        var plan = persist(SubscriptionPlan.create(code, "Fixture", BigDecimal.TEN, "KRW"));
+        var key = persist(BillingKey.create(org, "fixture-" + code, "Fixture"));
+        var subscription = Subscription.create(org, plan, key);
+        subscription.activate(LocalDateTime.now());
+        persist(subscription);
     }
 
     private User readUser(Organization org, String loginId, RoleCode role) {

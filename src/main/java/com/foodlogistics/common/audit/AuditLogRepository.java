@@ -22,6 +22,26 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     )
     Page<AuditLog> searchByOrganization(@Param("organizationId") Long organizationId, Pageable pageable);
 
+    // 대상 유형과 ID로 거른 조회
+    @Query(
+            value = """
+                    SELECT a FROM AuditLog a
+                    WHERE a.organization.id = :organizationId
+                      AND (:targetType IS NULL OR a.targetType = :targetType)
+                      AND (:targetId IS NULL OR a.targetId = :targetId)
+                    """,
+            countQuery = """
+                    SELECT count(a) FROM AuditLog a
+                    WHERE a.organization.id = :organizationId
+                      AND (:targetType IS NULL OR a.targetType = :targetType)
+                      AND (:targetId IS NULL OR a.targetId = :targetId)
+                    """
+    )
+    Page<AuditLog> searchByTargetFilter(@Param("organizationId") Long organizationId,
+                                        @Param("targetType") String targetType,
+                                        @Param("targetId") Long targetId,
+                                        Pageable pageable);
+
     // 대상 두 개의 이력을 시각순으로 조회
     @Query("""
             SELECT a FROM AuditLog a

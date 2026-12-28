@@ -104,7 +104,7 @@ public class SecurityConfig {
                                 .permitAll()
 
                                 .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
-                                        "/outbound", "/returns", "/subscription", "/error", "/css/**", "/js/**",
+                                        "/returns", "/subscription", "/error", "/css/**", "/js/**",
                                         "/favicon.ico")
                                 .permitAll()
 

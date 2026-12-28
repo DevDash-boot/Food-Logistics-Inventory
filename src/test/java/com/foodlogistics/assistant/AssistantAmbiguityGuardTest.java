@@ -77,4 +77,34 @@ class AssistantAmbiguityGuardTest {
         assertThat(AssistantAmbiguityGuard.pick("LOT 4 피킹", candidates)).isEqualTo(candidates.get(1));
         assertThat(AssistantAmbiguityGuard.pick("LOT 4 피킹 수량 30으로", candidates)).isNull();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"A-02-01 피킹", "A-02-01 피킹 수량"})
+    void 위치만_말해도_한_칸이면_고른다(String reply) {
+        assertThat(AssistantAmbiguityGuard.pick(reply, located()).fieldId()).isEqualTo("b");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"피킹", "A-02-01", "A-02-01 피킹 말고", "A-02-01 피킹 0으로"})
+    void 한_칸으로_정해지지_않는_답은_고르지_않는다(String reply) {
+        assertThat(AssistantAmbiguityGuard.pick(reply, located())).isNull();
+    }
+
+    @Test
+    void 바꿔_달라는_말에서_값_하나를_읽는다() {
+        assertThat(AssistantAmbiguityGuard.requestedValue("피킹 수량을 0으로 바꿔줘")).isEqualTo("0");
+        assertThat(AssistantAmbiguityGuard.requestedValue("수량 20개로 변경해줘")).isEqualTo("20");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"지금 수량이 몇이야?", "A-02-01로 바꿔줘", "입고는 10으로 바꾸고 출고는 20으로 바꿔줘", "수량 바꿔줘"})
+    void 값이_하나로_정해지지_않으면_읽지_않는다(String message) {
+        assertThat(AssistantAmbiguityGuard.requestedValue(message)).isNull();
+    }
+
+    private static List<AssistantReq.FieldDto> located() {
+        return List.of(
+                field("a", "LOT-1 A-01-01 피킹 수량"), field("a2", "LOT-1 A-01-01 부족 사유"),
+                field("b", "LOT-1 A-02-01 피킹 수량"), field("b2", "LOT-1 A-02-01 부족 사유"));
+    }
 }

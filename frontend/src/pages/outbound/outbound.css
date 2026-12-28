@@ -203,15 +203,6 @@
   text-align: right;
 }
 
-.ob-empty {
-  padding: var(--space-4);
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-card);
-  color: var(--color-muted);
-  text-align: center;
-}
-
 .ob-pager {
   display: flex;
   align-items: center;

@@ -80,7 +80,7 @@ AI는 데이터를 직접 저장·수정·삭제하지 않는다. 사람이 변�
 | `1번 출고 요청 수량 고쳐줘` (값 없음) | 어떤 값으로 바꿀지 되묻기 | 안 함 | `AssistantLookupFallback` |
 | 그 밖의 말투로 출고 요청을 물었는데 모델이 조회하지 않음 | 모델 답 대신 서버가 조회 | 호출 후 | `AssistantLookupFallback` |
 | `입고 수량`·`출고 수량`이 있는데 `수량 20으로` | 어느 입력란인지 되묻기 | 호출 후 | `AssistantAmbiguityGuard` |
-| 위 되물음에 `출고`, `입고 말고` | 고른 입력란의 변경안, 또는 다시 되묻기 | 안 함 | `AssistantAmbiguityGuard` |
+| 위 되물음에 `출고`, `입고 말고`, `A-02-01 피킹` (지시에 적힌 값 유지) | 고른 입력란의 변경안, 또는 다시 되묻기 | 안 함 | `AssistantAmbiguityGuard` |
 | 모델이 같은 키를 두 번 쓰고 뒤에 빈 값을 넣음 | 뒤의 빈 값을 버리고 읽음 | 호출 후 | `AssistantDraftConverter` |
 | DB 조회·화면 값·"알 수 없음" 답변 | 문서 출처를 붙이지 않음 | 호출 후 | `AssistantSourcePolicy` |
 

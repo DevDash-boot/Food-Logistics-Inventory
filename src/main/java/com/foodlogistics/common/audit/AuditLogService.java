@@ -20,10 +20,16 @@ public class AuditLogService {
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
 
-    public PageResponse<AuditLogRes> searchByOrganization(Long organizationId, Pageable pageable) {
+    public PageResponse<AuditLogRes> searchByOrganization(
+            Long organizationId, String targetType, Long targetId, Pageable pageable) {
+        String type = targetType == null || targetType.isBlank() ? null : targetType;
+        // 대상 ID 단독 조회 차단
+        if (targetId != null && type == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "targetId는 targetType과 함께 보내야 합니다");
+        }
         return PageResponse.from(
                 auditLogRepository
-                        .searchByOrganization(organizationId, pageable)
+                        .searchByTargetFilter(organizationId, type, targetId, pageable)
                         .map(AuditLogRes::new));
     }
 

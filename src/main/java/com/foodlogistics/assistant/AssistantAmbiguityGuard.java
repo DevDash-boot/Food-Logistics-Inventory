@@ -2,6 +2,8 @@ package com.foodlogistics.assistant;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 // 이름이 비슷한 입력란(입고 수량, 출고 수량)을 모델이 임의로 고르지 못하게 막는다. 되묻기를 모델에 맡기면 지켜지지 않을 때가 있다
@@ -9,6 +11,10 @@ final class AssistantAmbiguityGuard {
 
     private static final List<String> ALL_WORDS = List.of("둘다", "모두", "전부");
     private static final List<String> NEGATIVE_WORDS = List.of("아니", "아님", "안돼", "안바", "하지마", "제외");
+
+    // 바꿔 달라는 말의 숫자 값
+    private static final Pattern REQUESTED_VALUE = Pattern.compile(
+            "(?<![\\w.-])(\\d+(?:\\.\\d+)?)\\s*개?\\s*(?:으로|로)\\s*(?:바꿔|바꾸|변경|수정|설정|해|넣어|입력)");
 
     private AssistantAmbiguityGuard() {
     }
@@ -58,6 +64,10 @@ final class AssistantAmbiguityGuard {
 
     // 되물은 뒤의 답이 후보 중 정확히 한 입력란을 가리키면 그 입력란을 돌려준다. "입고 말고 출고"는 말고 뒤를 본다
     static AssistantReq.FieldDto pick(String message, List<AssistantReq.FieldDto> candidates) {
+        List<AssistantReq.FieldDto> worded = withAllWords(message, candidates);
+        if (worded.size() == 1) {
+            return worded.get(0);
+        }
         if (!isShortReply(message, candidates) || rejects(message, candidates)) {
             return null;
         }
@@ -73,6 +83,24 @@ final class AssistantAmbiguityGuard {
         String chosen = chosenPart(message);
         return mentionedIn(chosen, candidates).isEmpty()
                 || NEGATIVE_WORDS.stream().anyMatch(chosen::contains);
+    }
+
+    // 지시에 있는 값이 하나일 때의 그 값
+    static String requestedValue(String message) {
+        Matcher matcher = REQUESTED_VALUE.matcher(message);
+        if (!matcher.find()) {
+            return null;
+        }
+        String value = matcher.group(1);
+        return matcher.find() ? null : value;
+    }
+
+    // 답의 모든 단어를 이름에 가진 입력란
+    private static List<AssistantReq.FieldDto> withAllWords(String message, List<AssistantReq.FieldDto> candidates) {
+        List<String> words = List.of(message.trim().split("\\s+"));
+        return candidates.stream()
+                .filter(f -> List.of(f.label().trim().split("\\s+")).containsAll(words))
+                .toList();
     }
 
     // 후보 이름의 앞말을 뺀 길이와 숫자 검사

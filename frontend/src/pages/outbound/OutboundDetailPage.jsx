@@ -6,7 +6,7 @@ import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import OutboundEditForm from './OutboundEditForm.jsx'
 import OutboundHistory from './OutboundHistory.jsx'
-import { ErrorText, Loading } from './PageState.jsx'
+import { ErrorText, Loading } from '../../components/PageState.jsx'
 import { CANCEL_REASON_LABELS, PRIORITY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './status.js'
 import './outbound.css'
 
