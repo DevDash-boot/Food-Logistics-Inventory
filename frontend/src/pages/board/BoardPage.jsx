@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { fetchHandovers, fetchNotices, fetchPinnedNotices } from '../../api/board.js'
 import { useAuth } from '../../auth/useAuth.js'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import BoardTabs from './BoardTabs.jsx'
 import HandoverTable from './HandoverTable.jsx'
 import NoticeTable from './NoticeTable.jsx'
@@ -128,16 +129,12 @@ function BoardPage({ kind }) {
           )}
         </form>
 
-        {error && (
-          <p className="bd-error" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText className="bd-gap">{error}</ErrorText>
 
         {!result ? (
-          !error && <p className="bd-sub">불러오는 중...</p>
+          !error && <Loading />
         ) : items.length === 0 ? (
-          <p className="bd-empty">
+          <Empty>
             {keyword || category || status
               ? '조건에 맞는 글이 없습니다. 검색어나 필터를 바꿔 보세요.'
               : isNotice
@@ -145,7 +142,7 @@ function BoardPage({ kind }) {
                   ? '이 쪽의 공지는 모두 위에 고정되어 있습니다.'
                   : '아직 공지가 없습니다.'
                 : '아직 인수인계가 없습니다. 첫 글을 남겨 보세요.'}
-          </p>
+          </Empty>
         ) : isNotice ? (
           <NoticeTable items={items} />
         ) : (

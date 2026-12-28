@@ -426,6 +426,20 @@ a.kpi:hover {
   color: var(--color-error);
 }
 
+/* 화면 공통 오류, 불러오는 중, 빈 목록 */
+.page-loading {
+  color: var(--color-muted);
+}
+
+.page-empty {
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-muted);
+  text-align: center;
+}
+
 /* 로그인 */
 .app-plain main:has(.login) {
   max-width: none;

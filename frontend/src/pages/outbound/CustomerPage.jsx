@@ -3,7 +3,7 @@ import { errorMessage } from '../../api/client.js'
 import * as api from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
-import { Empty, ErrorText, Loading } from './PageState.jsx'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import './outbound.css'
 
 const FILTERS = [

@@ -75,6 +75,10 @@ function SubscriptionPanel({ subscription }) {
   )
 }
 
+// 목록이 비었을 때의 안내. 읽기 전이거나 실패한 목록은 없다고 말하지 않는다
+const listNote = (list, failed, emptyText) =>
+  list ? emptyText : failed ? '불러오지 못했습니다.' : '불러오는 중...'
+
 function DashboardPage() {
   const { user } = useAuth()
   const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, partials, shortStocks, isOutboundWorker, failed } =
@@ -163,7 +167,9 @@ function DashboardPage() {
                 <Link to={`/board/notices/${post.id}`}>{post.title}</Link>
               </li>
             ))}
-            {!pinned?.length && <li className="cd-empty">고정된 공지가 없습니다.</li>}
+            {!pinned?.length && (
+              <li className="cd-empty">{listNote(pinned, failed.includes('공지'), '고정된 공지가 없습니다.')}</li>
+            )}
           </ul>
         </section>
         <section className="cd-panel">
@@ -177,7 +183,9 @@ function DashboardPage() {
                 <Link to={`/board/handovers/${post.id}`}>{post.title}</Link>
               </li>
             ))}
-            {!open?.content.length && <li className="cd-empty">처리 중인 인수인계가 없습니다.</li>}
+            {!open?.content.length && (
+              <li className="cd-empty">{listNote(open, failed.includes('인수인계'), '처리 중인 인수인계가 없습니다.')}</li>
+            )}
           </ul>
         </section>
       </div>

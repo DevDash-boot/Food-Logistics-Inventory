@@ -4,7 +4,7 @@ import { fetchOrders, fetchShippedOn, fetchSummary } from '../../api/outbound.js
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import OutboundTable from './OutboundTable.jsx'
-import { Empty, ErrorText, Loading } from './PageState.jsx'
+import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingTaskBoard from './PickingTaskBoard.jsx'
 import { DUE_LABELS, IN_PROGRESS, ORDER_SORT, STAGE_STATUSES, STATUS_LABELS, countOf, toDateInput } from './status.js'
 import './outbound.css'

@@ -10,6 +10,7 @@ function OutboundCreatePage() {
   const navigate = useNavigate()
   const [customers, setCustomers] = useState([])
   const [products, setProducts] = useState([])
+  const [loading, setLoading] = useState(true)
   const [customerId, setCustomerId] = useState('')
   const [requestedDate, setRequestedDate] = useState('')
   const [lines, setLines] = useState(() => [newLine()])
@@ -25,7 +26,8 @@ function OutboundCreatePage() {
         setCustomers(customerList)
         setProducts(productList)
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(errorMessage(e)))
+      .finally(() => setLoading(false))
   }, [])
 
   function updateLine(key, patch) {
@@ -91,7 +93,9 @@ function OutboundCreatePage() {
               onChange={(e) => setCustomerId(e.target.value)}
               required
             >
-              <option value="">선택하세요</option>
+              <option value="">
+                {loading ? '불러오는 중...' : customers.length ? '선택하세요' : '등록된 출고처가 없습니다'}
+              </option>
               {customers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {customer.name} ({customer.code})
@@ -158,7 +162,9 @@ function OutboundCreatePage() {
                 onChange={(e) => updateLine(line.key, { productId: e.target.value })}
                 required
               >
-                <option value="">상품 선택</option>
+                <option value="">
+                  {loading ? '불러오는 중...' : products.length ? '상품 선택' : '등록된 상품이 없습니다'}
+                </option>
                 {products.map((product) => (
                   <option
                     key={product.id}
