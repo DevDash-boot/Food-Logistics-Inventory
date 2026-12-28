@@ -67,10 +67,9 @@ public interface ReturnOrderRepository extends JpaRepository<ReturnOrder, Long> 
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-        SELECT DISTINCT r FROM ReturnOrder r
-        LEFT JOIN FETCH r.lines
-        WHERE r.id = :id AND r.organization.id = :organizationId
-        """)
+    SELECT r FROM ReturnOrder r
+    WHERE r.id = :id AND r.organization.id = :organizationId
+    """)
     Optional<ReturnOrder> findDetailForUpdate(
             @Param("id") Long id,
             @Param("organizationId") Long organizationId

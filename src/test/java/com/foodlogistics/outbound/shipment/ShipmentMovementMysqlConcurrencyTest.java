@@ -102,7 +102,7 @@ class ShipmentMovementMysqlConcurrencyTest {
             if (kind.equals("적치")) {
                 inventoryChangeService.putaway(f.org(), f.lot(), f.from(), 5, 1L, f.user());
             } else {
-                inventoryChangeService.returnRestock(f.org(), f.lot(), f.from(), 5, 1L, f.user());
+                inventoryChangeService.returnRestock(f.org(), f.lot(), f.from(), 5, 999999L, f.user());
             }
             return kind;
         };

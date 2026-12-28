@@ -11,7 +11,6 @@ import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLotRepository;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionRepository;
 import com.foodlogistics.inventory.domain.inventoryTransaction.InventoryTransactionType;
-import com.foodlogistics.outbound.outboundOrder.OutboundLine;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrderRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
@@ -79,10 +78,50 @@ public class ReturnOrderService {
         );
     }
 
+    // 같은 원출고의 LOT별 반품 처리를 순서대로 진행한다.
+    private void lockOriginalShipment(Long organizationId, ReturnOrder returnOrder) {
+        outboundOrderRepository.findForUpdate(
+                returnOrder.getOutboundOrder().getId(),
+                organizationId
+        ).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    // 출고하지 않은 LOT와 LOT별 누적 처리 수량 초과를 차단한다.
+    private void validateShippedLot(
+            Long organizationId,
+            ReturnOrder returnOrder,
+            Long lotId,
+            int quantity
+    ) {
+        Long outboundId = returnOrder.getOutboundOrder().getId();
+
+        long shipped = inventoryTransactionRepository.sumShippedQuantityByLot(
+                organizationId, outboundId, lotId, InventoryTransactionType.SHIPMENT
+        );
+
+        long processed = inventoryTransactionRepository.sumProcessedReturnQuantityByLot(
+                organizationId,
+                outboundId,
+                lotId,
+                java.util.List.of(
+                        InventoryTransactionType.RETURN,
+                        InventoryTransactionType.QUARANTINE
+                )
+        );
+
+        if (quantity <= 0 || quantity > shipped - processed) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "원출고에 없는 LOT이거나 해당 LOT의 남은 출고 수량을 초과합니다."
+            );
+        }
+    }
+
     @Transactional
     public ReturnOrder register(Long organizationId, Long userId, ReturnOrderReq request) {
+        // 같은 원출고에 대한 동시 반품 접수를 직렬화한다.
         OutboundOrder outboundOrder = outboundOrderRepository
-                .findDetail(request.outboundOrderId(), organizationId)
+                .findForUpdate(request.outboundOrderId(), organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
         if (outboundOrder.getStatus() != OutboundStatus.SHIPPED) {
@@ -93,12 +132,17 @@ public class ReturnOrderService {
 
         }
 
+        // 실제 SHIPMENT 거래 이력을 기준으로 상품별 반품 한도를 계산한다.
         Map<Long, Long> originalQuantities = new HashMap<>();
-        for (OutboundLine line : outboundOrder.getLines()) {
-            originalQuantities.merge(
-                    line.getProductId(),
-                    (long) line.getRequestedQuantity(),
-                    Long::sum
+
+        for (var shipped : inventoryTransactionRepository.findShippedQuantitiesByProduct(
+                organizationId,
+                outboundOrder.getId(),
+                InventoryTransactionType.SHIPMENT
+        )) {
+            originalQuantities.put(
+                    shipped.getProductId(),
+                    shipped.getShippedQuantity()
             );
         }
 
@@ -169,8 +213,9 @@ public class ReturnOrderService {
             Long returnOrderId,
             ReturnInspectionReq request
     ) {
+        // 같은 반품의 동시 검수 판정을 방지한다.
         ReturnOrder returnOrder = returnOrderRepository
-                .findDetail(returnOrderId, organizationId)
+                .findDetailForUpdate(returnOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
         User inspector = userRepository.findById(inspectorId)
@@ -220,6 +265,7 @@ public class ReturnOrderService {
         ReturnOrder returnOrder = returnOrderRepository
                 .findDetailForUpdate(returnOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        lockOriginalShipment(organizationId, returnOrder);
         ensureRequestKeyAvailable(returnOrderId, requestKey);
         User approver = findProcessingUser(organizationId, userId);
         InventoryLot lot = inventoryLotRepository
@@ -227,6 +273,7 @@ public class ReturnOrderService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         Long productId = lot.getProduct().getId();
         int quantity = request.quantity();
+        validateShippedLot(organizationId, returnOrder, lot.getId(), quantity);
         returnOrder.validateRestock(productId, quantity);
         long alreadyRestockedForProduct = inventoryTransactionRepository.sumReturnRestockedQuantityByProduct(
                 returnOrderId,
@@ -336,6 +383,7 @@ public class ReturnOrderService {
         ReturnOrder returnOrder = returnOrderRepository
                 .findDetailForUpdate(returnOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        lockOriginalShipment(organizationId, returnOrder);
         ensureRequestKeyAvailable(returnOrderId, requestKey);
         InventoryLot lot = inventoryLotRepository
                 .findByIdAndProductOrganizationId(request.inventoryLotId(), organizationId)
@@ -346,6 +394,7 @@ public class ReturnOrderService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         Long productId = lot.getProduct().getId();
         int quantity = request.quantity();
+        validateShippedLot(organizationId, returnOrder, lot.getId(), quantity);
         long alreadyQuarantined = qualityHoldRepository.sumReturnQuarantinedQuantity(returnOrderId);
         returnOrder.validateQuarantine(quantity, alreadyQuarantined);
         long alreadyQuarantinedForProduct = qualityHoldRepository.sumReturnQuarantinedQuantityByProduct(
