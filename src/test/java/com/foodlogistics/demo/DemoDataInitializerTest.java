@@ -94,6 +94,12 @@ class DemoDataInitializerTest {
     }
 
     @Test
+    void 할당_시연용_요청은_수량이_작다() {
+        assertThat(count("select count(*) from outbound_order_tb o join outbound_line_tb l on l.outbound_order_id = o.id "
+                + "where o.status = 'REQUESTED' and l.requested_quantity > 20")).isZero();
+    }
+
+    @Test
     void 반품_상태가_단계별로_나뉜다() {
         assertThat(returns("REQUESTED")).isEqualTo(40);
         assertThat(returns("INSPECTING")).isEqualTo(20);

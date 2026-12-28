@@ -328,7 +328,7 @@ public class DemoDataInitializer {
         LocalDateTime tonight = LocalDate.now(clock).atTime(23, 59);
         for (int i = 0; i < TODAY_ORDER_COUNT; i++) {
             Long orderId = outboundOrderService.create(orgId, userId, new OutboundOrderReq.CreateDto(
-                    tonight, customers.get(i), List.of(line(products.get(i).id(), 30)),
+                    tonight, customers.get(i), List.of(line(products.get(i).id(), i < 4 ? 30 : 10)),
                     OutboundPriority.HIGH)).id();
             if (i < 4) {
                 allocate(orgId, userId, orderId);
@@ -471,7 +471,9 @@ public class DemoDataInitializer {
         for (int i = 0; i < OUTBOUND_COUNT - 5; i++) {
             DemoProduct product = products.get(i % products.size());
             // 재고 부족 건은 가용 재고보다 조금 많은 수량
-            int quantity = i >= REQUESTED_END ? 1_000 + i % 4 * 100 : 30 + i % 6 * 12;
+            // 할당 전 요청은 시연하기 쉬운 작은 수량
+            int quantity = i >= REQUESTED_END ? 1_000 + i % 4 * 100
+                    : i >= ALLOCATED_END ? 5 + i % 6 * 2 : 30 + i % 6 * 12;
             Long customerId = customers.get(i % customers.size());
             OutboundPriority priority = priorities[i % priorities.length];
             int daysLater = 1 + i % 7;
