@@ -58,10 +58,12 @@ const dateOf = (item) => item.createdAt.slice(0, 10)
 // 시작일부터 적치를 마쳐 재고로 들어온 거래. 거래 이력은 최신순이라 시작일보다 앞선 기록에서 멈춘다
 async function fetchPutawayRecords(from) {
   const records = []
-  for (let page = 0; ; page += 1) {
-    const { content, totalPages } = await get('/api/inventory/transactions', { page })
-    records.push(...content.filter((item) => item.type === 'PUTAWAY' && dateOf(item) >= from))
-    if (page + 1 >= totalPages || dateOf(content.at(-1)) < from) {
+  for (let start = 0; ; start += 4) {
+    // 이력이 많아도 오래 걸리지 않게 네 쪽씩 읽는다
+    const pages = await Promise.all([0, 1, 2, 3].map((step) => get('/api/inventory/transactions', { page: start + step })))
+    const items = pages.flatMap((page) => page.content)
+    records.push(...items.filter((item) => item.type === 'PUTAWAY' && dateOf(item) >= from))
+    if (start + 4 >= pages[0].totalPages || dateOf(items.at(-1)) < from) {
       return records
     }
   }

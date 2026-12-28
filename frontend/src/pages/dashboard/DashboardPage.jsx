@@ -1,7 +1,6 @@
 // 대시보드: 전체 요약, 영역별 현황, 확인할 일, 차트, 구독과 게시판
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/useAuth.js'
-import { IN_PROGRESS, countOf } from '../outbound/status.js'
 import DashboardCharts from './DashboardCharts.jsx'
 import { SUBSCRIPTION_LABELS, inboundStages, outboundStages, returnStages, stockStages, today } from './flow.js'
 import { useDashboardData } from './useDashboardData.js'
@@ -9,6 +8,8 @@ import './dashboard.css'
 
 const show = (value, unit = '') => (value == null ? '-' : `${value.toLocaleString('ko-KR')}${unit}`)
 const sum = (stages) => (stages.some((stage) => stage.value == null) ? null : stages.reduce((total, stage) => total + stage.value, 0))
+// 오늘 끝낸 칸을 뺀 처리 중 건수
+const openSum = (stages) => sum(stages.filter((stage) => !stage.done))
 const day = (value) => value.slice(0, 10).replaceAll('-', '.')
 
 // 갈 화면이 있는 카드만 링크로 만든다
@@ -23,14 +24,15 @@ function Kpi({ label, value, note, to, tone }) {
   )
 }
 
-// 한 영역의 단계별 값
-function AreaPanel({ title, unit, stages }) {
-  const total = sum(stages)
+// 한 영역의 단계별 값. 입고와 출고는 합계에서 오늘 끝낸 건수를 뺀다
+function AreaPanel({ title, unit, stages, inProgress }) {
+  const total = stages.reduce((result, stage) => result + (stage.value ?? 0), 0)
+  const headline = inProgress ? `처리 중 ${show(openSum(stages), unit)}` : `전체 ${show(sum(stages), unit)}`
   return (
     <section className="cd-panel">
       <div className="cd-panel-head">
         <h2>{title}</h2>
-        <span>전체 {show(total, unit)}</span>
+        <span>{headline}</span>
       </div>
       <div className="cd-stages">
         {stages.map(({ label, value, notes, to, done }) => {
@@ -85,11 +87,14 @@ function DashboardPage() {
   const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, partials, shortStocks, isOutboundWorker, failed } =
     useDashboardData()
 
+  const inboundFlow = inboundStages(inbound, received)
+  const outboundFlow = outboundStages(summary, shipped)
+
   const kpis = [
     { label: '전체 재고', value: show(stock?.total, '개') },
     { label: '오늘 입고', value: show(received?.orders, '건'), note: received && show(received.quantity, '개'), tone: 'info' },
-    { label: '오늘 출고 완료', value: show(shipped?.orders, '건'), note: shipped && show(shipped.quantity, '개'), tone: 'ok', to: '/outbound' },
-    { label: '처리 중 주문', value: show(summary && countOf(summary, IN_PROGRESS), '건'), to: '/outbound' },
+    { label: '오늘 출고', value: show(shipped?.orders, '건'), note: shipped && show(shipped.quantity, '개'), tone: 'ok', to: '/outbound' },
+    { label: '처리 중 입출고', value: show(openSum([...inboundFlow, ...outboundFlow]), '건') },
     { label: '처리할 반품', value: show(returns && returns.REQUESTED + returns.INSPECTING, '건'), tone: 'warn' },
     { label: '구독', value: subscription === undefined ? '-' : (subscription?.planName ?? '없음') },
   ]
@@ -140,8 +145,8 @@ function DashboardPage() {
       </section>
 
       <div className="cd-grid">
-        <AreaPanel title="입고" unit="건" stages={inboundStages(inbound, received)} />
-        <AreaPanel title="출고" unit="건" stages={outboundStages(summary, shipped)} />
+        <AreaPanel title="입고" unit="건" stages={inboundFlow} inProgress />
+        <AreaPanel title="출고" unit="건" stages={outboundFlow} inProgress />
         <AreaPanel title="재고" unit="개" stages={stockStages(stock)} />
         <AreaPanel title="반품" unit="건" stages={returnStages(returns)} />
       </div>

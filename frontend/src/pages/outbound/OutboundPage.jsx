@@ -41,7 +41,7 @@ const STAGES = {
 // 출고 요청 화면 위의 요약 카드. 이름과 기준은 3D 메인 화면과 같다
 const KPIS = [
   { label: '오늘 출고 예정', count: (summary) => summary.todayScheduled },
-  { label: '처리 중 주문', count: (summary) => countOf(summary, IN_PROGRESS) },
+  { label: '처리 중 출고', count: (summary) => countOf(summary, IN_PROGRESS) },
   { label: '할당 대기', tone: 'warn', count: (summary) => countOf(summary, STAGE_STATUSES.allocation) },
   { label: '피킹', tone: 'info', count: (summary) => countOf(summary, STAGE_STATUSES.picking) },
   { label: '출고 검수', tone: 'warn', count: (summary) => countOf(summary, STAGE_STATUSES.inspection) },
@@ -137,7 +137,7 @@ function OutboundPage({ stage }) {
       {stage === 'all' && (
         <section className="kpis ol-kpis" aria-label="요약">
           <div className="kpi" data-tone="ok">
-            <small>오늘 출고 완료</small>
+            <small>오늘 출고</small>
             <strong>{shipped ? `${shipped.orders.toLocaleString('ko-KR')}건` : '-'}</strong>
             {shipped && <span>{shipped.quantity.toLocaleString('ko-KR')}개</span>}
           </div>
