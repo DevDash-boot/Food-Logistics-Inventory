@@ -134,6 +134,18 @@ class PickingFlowApiTest {
     // ---------- 작업 생성·해제 ----------
 
     @Test
+    void 우선순위로_작업_목록을_거른다() throws Exception {
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("priority", "NORMAL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mockMvc.perform(get("/api/picking-tasks").param("priority", "HIGH"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    @Test
     void 전부_할당되면_LOT별_라인을_가진_대기_작업이_생긴다() throws Exception {
         allocateTwoLots();
 

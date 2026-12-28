@@ -59,6 +59,7 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
             where pt.outboundOrder.organization.id = :organizationId
             and (:status is null or pt.status = :status)
             and (:outboundOrderId is null or pt.outboundOrder.id = :outboundOrderId)
+            and (:priority is null or pt.outboundOrder.priority = :priority)
             order by cast(pt.outboundOrder.requestedDate as LocalDate) asc,
                      case pt.outboundOrder.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
@@ -71,6 +72,7 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
     Page<PickingTask> search(@Param("organizationId") Long organizationId,
                              @Param("status") PickingStatus status,
                              @Param("outboundOrderId") Long outboundOrderId,
+                             @Param("priority") com.foodlogistics.outbound.outboundOrder.OutboundPriority priority,
                              Pageable pageable);
 
     // 소요 시간 비교용

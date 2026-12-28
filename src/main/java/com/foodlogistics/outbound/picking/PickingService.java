@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.account.user.*;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
@@ -127,8 +128,9 @@ public class PickingService {
 
     // 피킹 작업 목록
     public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
-                                                          Long outboundOrderId, Pageable pageable) {
-        Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, pageable);
+                                                          Long outboundOrderId, OutboundPriority priority,
+                                                          Pageable pageable) {
+        Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, priority, pageable);
         List<PickingRes.PickingTaskDto> content = toDtos(organizationId, pages.getContent());
         return PageResponse.from(new PageImpl<>(content, pages.getPageable(), pages.getTotalElements()));
     }
