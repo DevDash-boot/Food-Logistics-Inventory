@@ -24,6 +24,9 @@ export const fetchHoldCount = () => countAll('/api/inbound-orders/quality-holds'
 // 승인을 기다리는 폐기 신청 건수
 export const fetchDisposalCount = () => countAll('/api/inventory/disposal-requests', { status: 'PENDING_APPROVAL' })
 
+export const fetchPutawayTasks = (status) => get('/api/putaway-tasks', { status, size: 20, sort: 'id' })
+export const fetchPutawayTask = (id) => get(`/api/putaway-tasks/${id}`)
+
 // 조직의 재고 수량. today보다 먼저 만료된 LOT는 가용·할당·격리에 넣지 않고 따로 센다
 export async function fetchStock(today) {
   const stock = { total: 0, available: 0, allocated: 0, quarantined: 0, expired: 0, expiredRows: 0 }

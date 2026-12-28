@@ -180,5 +180,10 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
     .slice(0, 4)
     .map((event, index) => ({ ...event, id: index, time: shortTime(event.at) }))
 
-  return { kpis, rings, docks, events, cold, rooms, putaway, picking, flow, shelves }
+  // 냉동·냉장 위치 코드. 지게차가 랙 대신 창고 문 앞으로 간다
+  const coldCodes = Object.fromEntries(
+    [...byType('FROZEN'), ...byType('CHILLED')].map((item) => [item.code, item.storageType === 'FROZEN' ? 'frozen' : 'chilled']),
+  )
+
+  return { kpis, rings, docks, events, cold, rooms, putaway, picking, flow, shelves, coldCodes }
 }
