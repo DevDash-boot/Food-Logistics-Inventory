@@ -1,2 +1,14 @@
-// [D 담당] 반품·품질 API 호출 함수(반품 접수, 검수 결과 처리)를 모아 둔다.
-// api/client.js의 get·post·patch·del을 써서 만든다.
+import { get, request, post } from './client.js'
+
+const base = '/api/returns'
+export const fetchReturns = (query) => get(base, query)
+export const fetchReturn = (id) => get(`${base}/${id}`)
+export const createReturn = (body) => post(base, body)
+export const inspectReturn = (id, body) => post(`${base}/${id}/inspection`, body)
+// 같은 처리 시도를 재전송할 때는 동일한 요청 키를 사용한다.
+export const processReturn = async (id, type, body, key) => {
+  const { data } = await request(`${base}/${id}/${type}`, {
+    method: 'POST', body, headers: { 'Idempotency-Key': key },
+  })
+  return data
+}

@@ -1,2 +1,211 @@
-// [D 담당] 반품·품질 화면: 반품 접수, 검수 후 재입고·격리·폐기 처리 화면을 이 폴더(pages/returnquality/)에 만든다.
-// 만든 뒤 App.jsx의 <RequireAuth> 안에 라우트를 추가한다. API는 api/returns.js를 쓴다.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import * as api from '../../api/returns.js'
+import { errorMessage } from '../../api/client.js'
+import { fetchOrders, fetchShipment } from '../../api/outbound.js'
+import { useAuth } from '../../auth/useAuth.js'
+import { hasRole, ADMIN } from '../../auth/roles.js'
+import { useRead, useAction, allPages, dateTime } from '../inventory/model.js'
+import { Dialog, Field, Notice, Paged, Result, Table } from '../inventory/Shared.jsx'
+import DashboardHeader, { DqIcon, MetricCard, StatusPill } from '../subscription/DashboardHeader.jsx'
+import '../subscription/dq.css'
+
+const statuses = { REQUESTED: '접수', INSPECTING: '검수·처리 중', RESTOCKED: '재입고 완료', QUARANTINED: '격리 완료', DISPOSED: '폐기 완료', REJECTED: '반품 거부' }
+const results = { RESTOCKABLE: '재판매 가능', QUARANTINE: '품질 보류·격리', DISPOSE: '폐기', REJECT: '반품 거부' }
+const shippedOrders = () => allPages(fetchOrders, { status: 'SHIPPED', size: 100 })
+const listReturns = (page, status) => api.fetchReturns({ page, size: 20, sort: 'id,desc', status })
+const number = value => Number(value)
+
+// 조회 조건이 바뀌어도 이전 목록을 새 응답이 올 때까지 유지한다.
+function useReturnList(page, status) {
+  const [version, setVersion] = useState(0)
+  const [result, setResult] = useState(null)
+  const key = JSON.stringify([page, status, version])
+  useEffect(() => {
+    let current = true
+    listReturns(page, status).then(data => {
+      if (current) setResult({ key, data })
+    }).catch(error => {
+      if (current) setResult(previous => ({ key, data: previous?.data, error: errorMessage(error) }))
+    })
+    return () => { current = false }
+  }, [page, status, key])
+  return {
+    data: result?.data,
+    error: result?.key === key ? result.error : undefined,
+    loading: result?.key !== key,
+    refresh: () => setVersion(v => v + 1),
+  }
+}
+
+// 필터 결과가 짧아져도 기존 목록 영역을 유지해 스크롤이 튀지 않게 한다.
+function StableResults({ read, children }) {
+  const content = useRef(null)
+  const [minHeight, setMinHeight] = useState(0)
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(entries => {
+      const height = Math.ceil(entries[0].contentRect.height)
+      setMinHeight(previous => Math.max(previous, height))
+    })
+    observer.observe(content.current)
+    return () => observer.disconnect()
+  }, [])
+  return <div className="dq-stable-results" style={{ minHeight }} aria-busy={read.loading}>
+    <div ref={content} className="dq-results-content" inert={Boolean(read.loading && read.data)}>{children}</div>
+    {read.loading && read.data && <span className="dq-updating" role="status">목록 갱신 중…</span>}
+  </div>
+}
+
+function Create({ close, done }) {
+  const orders = useRead(shippedOrders)
+  const [orderId, setOrderId] = useState('')
+  const [quantities, setQuantities] = useState({})
+  const action = useAction()
+  const order = orders.data?.find(row => String(row.id) === orderId)
+  function submit(e) {
+    e.preventDefault()
+    const lines = Object.entries(quantities).filter(([, qty]) => number(qty) > 0)
+      .map(([productId, quantity]) => ({ productId: number(productId), quantity: number(quantity) }))
+    if (!lines.length) return
+    action.run(() => api.createReturn({ outboundOrderId: number(orderId), reason: new FormData(e.target).get('reason').trim(), lines }), done)
+  }
+  return <Dialog title="반품 접수" close={close} busy={action.busy}>
+    <Result read={orders}>{rows => <form className="dq-form" onSubmit={submit}>
+      <label>원출고<select required value={orderId} onChange={e => { setOrderId(e.target.value); setQuantities({}) }}>
+        <option value="">출고 완료 건 선택</option>
+        {rows.map(r => <option key={r.id} value={r.id}>#{r.id} · {r.customerName}</option>)}
+      </select></label>
+      {!rows.length && <p>출고 완료된 요청이 없습니다.</p>}
+      {order?.lines?.map(line => <label key={line.id}>{line.productName} (상품 #{line.productId})
+        <input type="number" min="0" max={line.requestedQuantity} value={quantities[line.productId] ?? 0}
+          onChange={e => setQuantities({ ...quantities, [line.productId]: e.target.value })} />
+      </label>)}
+      <label>반품 사유<textarea name="reason" required maxLength={255} /></label>
+      <Notice error={action.error} />
+      <button className="primary" disabled={!order || !Object.values(quantities).some(v => number(v) > 0)}>접수</button>
+    </form>}</Result>
+  </Dialog>
+}
+
+function Inspection({ id, close, done }) {
+  const action = useAction()
+  function submit(e) {
+    e.preventDefault()
+    const f = new FormData(e.target)
+    action.run(() => api.inspectReturn(id, { result: f.get('result'), note: f.get('note') }), done)
+  }
+  return <Dialog title="검수 판정" close={close} busy={action.busy}>
+    <form className="dq-form" onSubmit={submit}>
+      <label>판정<select name="result">{Object.entries(results).map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
+      <label>검수 메모<textarea name="note" maxLength={255} /></label>
+      <Notice error={action.error} /><button className="primary">판정 저장</button>
+    </form>
+  </Dialog>
+}
+
+function Processing({ row, type, close, done }) {
+  const shipment = useRead(fetchShipment, row.outboundOrderId)
+  const action = useAction()
+  const keys = useRef(new Map())
+  function submit(e) {
+    e.preventDefault()
+    const f = new FormData(e.target)
+    const body = { quantity: number(f.get('quantity')) }
+    if (type !== 'dispose') {
+      body.inventoryLotId = number(f.get('lot'))
+      body.storageLocationId = number(f.get('location'))
+    }
+    if (type !== 'restock') body.reason = f.get('reason').trim()
+    const signature = JSON.stringify(body)
+    if (!keys.current.has(signature)) keys.current.set(signature, crypto.randomUUID())
+    if (confirm('입력한 수량을 처리할까요?')) {
+      action.run(() => api.processReturn(row.id, type, body, keys.current.get(signature)), done)
+    }
+  }
+  const title = { restock: '재입고', quarantine: '품질 보류·격리', dispose: '폐기' }[type]
+  return <Dialog title={`${title} 처리`} close={close} busy={action.busy}>
+    <form className="dq-form" onSubmit={submit}>
+      {type !== 'dispose' && <>
+        <Result read={shipment}>{data => <label>원출고 LOT<select required name="lot" defaultValue="">
+          <option value="">LOT 선택</option>{data.lines.filter(l => l.quantity > 0).map(l =>
+            <option key={l.inventoryLotId + '-' + l.inventoryBalanceId} value={l.inventoryLotId}>
+              {l.lotNumber} · #{l.inventoryLotId} · 출고 {l.quantity}개</option>)}
+        </select></label>}</Result>
+        <Field label="보관 위치 ID" name="location" type="number" min="1" />
+      </>}
+      <Field label="처리 수량" name="quantity" type="number" min="1" />
+      {type !== 'restock' && <label>처리 사유<textarea name="reason" required maxLength={255} /></label>}
+      <Notice error={action.error} />
+      <p>응답이 끊겼다면 상세를 새로 조회한 뒤 같은 내용으로 재시도하세요.</p>
+      <button className={type === 'dispose' ? 'danger' : 'primary'}>{title} 처리</button>
+    </form>
+  </Dialog>
+}
+
+function Detail({ id, close, changed }) {
+  const read = useRead(api.fetchReturn, id)
+  const { user } = useAuth()
+  const quality = hasRole(user, ['QUALITY_STAFF', ...ADMIN])
+  const admin = hasRole(user, ADMIN)
+  const [mode, setMode] = useState('')
+  const [message, setMessage] = useState('')
+  function done() { setMode(''); setMessage('처리했습니다.'); read.refresh(); changed() }
+  return <>
+    <Dialog title={`반품 상세 #${id}`} close={close}>
+      <Notice message={message} />
+      <Result read={read}>{row => <>
+        <p><StatusPill value={row.status}>{statuses[row.status] ?? row.status}</StatusPill> · 원출고 #{row.outboundOrderId}</p>
+        <p>반품 사유 · {row.reason}</p>
+        <Table headers={['상품 ID', '수량']} rows={row.lines.map(l => ({ ...l, id: l.productId }))}
+          render={l => [l.productId, l.quantity]} />
+        {row.inspection && <p>검수 · {results[row.inspection.result]} · {dateTime(row.inspection.inspectedAt)} · {row.inspection.note}</p>}
+        <div className="dq-actions">
+          {quality && row.status === 'REQUESTED' && <button onClick={() => setMode('inspection')}>검수 판정</button>}
+          {quality && row.status === 'INSPECTING' && <>
+            {row.inspection?.result === 'RESTOCKABLE' && <button onClick={() => setMode('restock')}>재입고</button>}
+            {row.inspection?.result === 'QUARANTINE' && <button onClick={() => setMode('quarantine')}>격리</button>}
+            {admin && row.inspection?.result === 'DISPOSE' && <button onClick={() => setMode('dispose')}>폐기</button>}
+          </>}
+          <button onClick={read.refresh}>새로고침</button>
+        </div>
+      </>}</Result>
+    </Dialog>
+    {mode === 'inspection' && <Inspection id={id} close={() => setMode('')} done={done} />}
+    {mode && mode !== 'inspection' && read.data && <Processing row={read.data} type={mode} close={() => setMode('')} done={done} />}
+  </>
+}
+
+export default function ReturnQualityPage() {
+  const [page, setPage] = useState(0)
+  const [status, setStatus] = useState('')
+  const [selected, setSelected] = useState(null)
+  const read = useReturnList(page, status)
+  const rows = read.data?.content
+  const count = values => rows ? rows.filter(row => values.includes(row.status)).length : '—'
+  return <div className="inv iv dq-page">
+    <DashboardHeader kind="returns" eyebrow="RETURN OPERATIONS" title="반품·품질 관리" description="반품 접수부터 검수와 재입고·격리·폐기까지 한곳에서 관리합니다.">
+      <button className="primary" onClick={() => setSelected('new')}>＋ 반품 접수</button>
+    </DashboardHeader>
+    <section className="dq-overview" aria-label="표시된 반품 현황">
+      <div className="dq-overview-heading"><span className="dq-kicker">OPERATIONS SNAPSHOT</span><span>현재 페이지 기준</span></div>
+      <div className="dq-metric-grid">
+        <MetricCard icon="box" tone="blue" label="표시된 반품" value={rows?.length ?? '—'} caption="현재 조회 페이지" />
+        <MetricCard icon="clock" tone="amber" label="접수 대기" value={count(['REQUESTED'])} caption="검수 전" />
+        <MetricCard icon="inspect" tone="violet" label="검수·처리 중" value={count(['INSPECTING'])} caption="판정 및 후속 처리" />
+        <MetricCard icon="check" tone="green" label="처리 종료" value={count(['RESTOCKED', 'QUARANTINED', 'DISPOSED', 'REJECTED'])} caption="종료 상태 합계" />
+      </div>
+    </section>
+    <section className="dq-section">
+      <div className="dq-section-title"><span className="dq-section-icon"><DqIcon name="receipt" /></span>
+        <div><span className="dq-kicker">RETURN REGISTER</span><h2>반품 접수 목록</h2></div></div>
+      <div className="dq-tabs" aria-label="반품 상태 필터">{Object.entries({ '': '전체', ...statuses }).map(([v, label]) =>
+        <button key={v} aria-pressed={status === v} onClick={() => { setStatus(v); setPage(0) }}>{label}</button>)}</div>
+      <StableResults read={read}>
+        <Paged read={read} setPage={setPage} headers={['반품 번호', '원출고', '사유', '상태']}
+          render={r => [<button className="link" onClick={() => setSelected(r.id)}>#{r.id}</button>, `#${r.outboundOrderId}`, r.reason,
+            <StatusPill value={r.status}>{statuses[r.status] ?? r.status}</StatusPill>]} />
+      </StableResults>
+    </section>
+    {selected === 'new' ? <Create close={() => setSelected(null)} done={r => { setPage(0); setStatus(''); read.refresh(); setSelected(r.id) }} />
+      : selected && <Detail id={selected} close={() => setSelected(null)} changed={read.refresh} />}
+  </div>
+}

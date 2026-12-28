@@ -34,6 +34,8 @@ import OutboundDetailPage from './pages/outbound/OutboundDetailPage.jsx'
 import OutboundPage from './pages/outbound/OutboundPage.jsx'
 import OutboundStatementPage from './pages/outbound/OutboundStatementPage.jsx'
 import PickingManagePage from './pages/outbound/PickingManagePage.jsx'
+import ReturnQualityPage from './pages/returnquality/ReturnQualityPage.jsx'
+import SubscriptionPage from './pages/subscription/SubscriptionPage.jsx'
 
 function App() {
   return (
@@ -69,6 +71,10 @@ function App() {
             <Route path="inbound/inspection/:id" element={<InboundDetailPage inspection />} />
             <Route path="inbound/new" element={<OrderForm />} />
           </Route>
+
+          {/* 반품·품질, 구독·결제(D) */}
+          <Route path="returns" element={<ReturnQualityPage />} />
+          <Route path="subscription" element={<SubscriptionPage />} />
 
           {/* 재고·창고(B) */}
           <Route path="inventory">
