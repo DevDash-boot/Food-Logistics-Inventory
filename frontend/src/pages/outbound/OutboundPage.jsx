@@ -191,7 +191,7 @@ function OutboundPage({ stage }) {
         </div>
       </div>
 
-      <div className="ob-chips" role="group" aria-label="우선순위">
+      <div className="ob-chips ob-chips-above" role="group" aria-label="우선순위">
         {[false, true].map((value) => (
           <button
             key={String(value)}
