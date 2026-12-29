@@ -1832,9 +1832,9 @@ class InventoryMovementVerificationTest {
         if (actor != null) {
             request.header(HttpHeaders.AUTHORIZATION, tokens.get(actor));
         }
-        var before = LocalDateTime.now();
+        var before = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
         var result = mvc.perform(request).andReturn().getResponse();
-        return new Response(result.getStatus(), json.readTree(result.getContentAsByteArray()), before, LocalDateTime.now());
+        return new Response(result.getStatus(), json.readTree(result.getContentAsByteArray()), before, LocalDateTime.now(ZoneId.of("Asia/Seoul")));
     }
 
     private Response create(String actor, Stock stock) throws Exception {
