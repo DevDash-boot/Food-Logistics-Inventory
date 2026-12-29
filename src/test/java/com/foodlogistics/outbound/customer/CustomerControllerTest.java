@@ -140,6 +140,17 @@ class CustomerControllerTest {
     // ---------- 등록 ----------
 
     @Test
+    void 코드와_이름과_주소의_앞뒤_공백을_지우고_저장한다() throws Exception {
+        createCustomer(" C001 ", " 가나마트 ", " 서울 ")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.code").value("C001"))
+                .andExpect(jsonPath("$.data.name").value("가나마트"))
+                .andExpect(jsonPath("$.data.address").value("서울"));
+
+        createCustomer("C001 ", "다른 이름", null).andExpect(status().isConflict());
+    }
+
+    @Test
     void 등록하면_201과_공통_성공_형식으로_응답한다() throws Exception {
         createCustomer("C001", "가나마트", "서울시 중구")
                 .andExpect(status().isCreated())

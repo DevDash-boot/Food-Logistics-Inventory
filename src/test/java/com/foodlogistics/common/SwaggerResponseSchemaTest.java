@@ -94,6 +94,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
+        // local 프로필의 시작 문장은 MySQL 전용이라 H2에서는 바꾼다
+        "spring.datasource.hikari.connection-init-sql=SELECT 1",
         "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "JWT_SECRET=0123456789012345678901234567890123456789012345678901234567890123",
@@ -101,7 +103,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
-@DisableForeignKeys
 class SwaggerResponseSchemaTest {
 
     private static final String SCHEMA_PREFIX = "#/components/schemas/";
@@ -533,6 +534,8 @@ class SwaggerResponseSchemaTest {
         long inboundLineId = get("/api/inbound-orders/{id}", inboundId)
                 .path("data").path("lineDetailRes").get(0).path("inboundLineId").asLong();
         post("/api/inbound-orders/{id}/inspection/start", 200, null, inboundId);
+        post("/api/inbound-orders/{id}/inspection/cancel", 200, null, inboundId);
+        post("/api/inbound-orders/{id}/inspection/start", 200, null, inboundId);
         post("/api/inbound-orders/{id}/inspection", 200, "{\"inspectionLines\":[{\"inboundLineId\":" + inboundLineId
                 + ",\"lots\":[{\"receivedQuantity\":10,\"manufactureDate\":\"" + LocalDate.now().minusDays(1) + "T00:00:00"
                 + "\",\"expirationDate\":\"" + LocalDate.now().plusDays(30) + "T00:00:00"
@@ -611,6 +614,7 @@ class SwaggerResponseSchemaTest {
         get("/api/inventory");
         get("/api/inventory/lots/{lotNumber}", "LOT-SCHEMA-INV");
         get("/api/inventory/expiring");
+        get("/api/dashboard/stock-summary");
         get("/api/inventory/transactions");
 
         long cancelledId = dataId(post("/api/stocktakes", 201, """
@@ -719,7 +723,7 @@ class SwaggerResponseSchemaTest {
         given(portOnePaymentGateway.getPayment(anyString())).willAnswer(invocation ->
                 new PortOnePaymentGateway.PaymentDetails(invocation.getArgument(0),
                         cancelled.get() ? "CANCELLED" : "PAID", price, LocalDateTime.now()));
-        given(portOnePaymentGateway.cancelPayment(anyString(), anyString())).willAnswer(invocation -> {
+        given(portOnePaymentGateway.cancelPayment(anyString(), anyString(), anyString())).willAnswer(invocation -> {
             cancelled.set(true);
             return new PortOnePaymentGateway.CancellationDetails("SUCCEEDED");
         });

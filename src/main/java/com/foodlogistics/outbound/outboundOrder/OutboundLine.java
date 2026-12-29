@@ -46,6 +46,11 @@ public class OutboundLine {
         return product.getId();
     }
 
+    // 상품명
+    public String getProductName(){
+        return product.getName();
+    }
+
     // 요청 수량 변경
     void changeQuantity(int requestedQuantity){
         validateQuantity(requestedQuantity);

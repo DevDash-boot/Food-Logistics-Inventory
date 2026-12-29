@@ -375,9 +375,9 @@ class InventoryMovementVerificationTest {
                     .inventoryLot(em.getReference(InventoryLot.class, s.lot))
                     .fromLocation(em.getReference(StorageLocation.class, s.from))
                     .toLocation(em.getReference(StorageLocation.class, s.to))
-                    .quantity(10).reason("Completed fixture").requestedBy(user).build();
-            movement.start(user);
-            movement.complete(user);
+                    .quantity(10).reason("Completed fixture").requestedBy(user).requestedAt(LocalDateTime.now()).build();
+            movement.start(user, LocalDateTime.now());
+            movement.complete(user, LocalDateTime.now());
             return persist(movement).getId();
         });
         assertThat(row(id)).containsEntry("status", "COMPLETED");
@@ -1691,14 +1691,14 @@ class InventoryMovementVerificationTest {
                 .fromLocation(em.getReference(StorageLocation.class, from.id))
                 .toLocation(em.getReference(StorageLocation.class, to.id))
                 .requestedBy(em.getReference(User.class, readAccounts.get(requester).id))
-                .quantity(1).reason("Read fixture").build();
+                .quantity(1).reason("Read fixture").requestedAt(requestedAt).build();
         if (phase != ReadPhase.REQUEST) {
-            movement.start(em.getReference(User.class, readAccounts.get(starter).id));
+            movement.start(em.getReference(User.class, readAccounts.get(starter).id), LocalDateTime.now());
         }
         switch (phase) {
-            case COMPLETE -> movement.complete(em.getReference(User.class, readAccounts.get(completer).id));
-            case MANUAL -> movement.cancel(em.getReference(User.class, readAccounts.get(canceller).id));
-            case AUTO -> movement.autoCancel(MovementCancelReason.INSUFFICIENT_CAPACITY);
+            case COMPLETE -> movement.complete(em.getReference(User.class, readAccounts.get(completer).id), LocalDateTime.now());
+            case MANUAL -> movement.cancel(em.getReference(User.class, readAccounts.get(canceller).id), LocalDateTime.now());
+            case AUTO -> movement.autoCancel(MovementCancelReason.INSUFFICIENT_CAPACITY, LocalDateTime.now());
             case REQUEST, START -> { }
         }
         long id = persist(movement).getId();
@@ -1832,9 +1832,9 @@ class InventoryMovementVerificationTest {
         if (actor != null) {
             request.header(HttpHeaders.AUTHORIZATION, tokens.get(actor));
         }
-        var before = LocalDateTime.now();
+        var before = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
         var result = mvc.perform(request).andReturn().getResponse();
-        return new Response(result.getStatus(), json.readTree(result.getContentAsByteArray()), before, LocalDateTime.now());
+        return new Response(result.getStatus(), json.readTree(result.getContentAsByteArray()), before, LocalDateTime.now(ZoneId.of("Asia/Seoul")));
     }
 
     private Response create(String actor, Stock stock) throws Exception {

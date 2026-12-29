@@ -17,6 +17,11 @@ public class CustomerReq {
             @NotBlank(message = "출고처 이름은 필수입니다.")
             @Size(max = 100, message = "출고처 이름은 100자 이하입니다.") String name,
             @Size(max = 255, message = "출고처 주소는 255자 이하입니다.") String address) {
+        public CreateDto {
+            code = strip(code);
+            name = strip(name);
+            address = strip(address);
+        }
     }
 
     // 출고처 검색 조건
@@ -31,5 +36,14 @@ public class CustomerReq {
     public record UpdateDto(@NotBlank(message = "출고처 이름은 필수입니다.")
                             @Size(max = 100, message = "출고처 이름은 100자 이하입니다.") String name,
                             @Size(max = 255, message = "출고처 주소는 255자 이하입니다.") String address) {
+        public UpdateDto {
+            name = strip(name);
+            address = strip(address);
+        }
+    }
+
+    // 앞뒤 공백 제거
+    private static String strip(String value) {
+        return value == null ? null : value.strip();
     }
 }

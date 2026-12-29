@@ -12,13 +12,10 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -142,37 +139,38 @@ public class PickingWaveService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "피킹 묶음을 찾을 수 없습니다."));
     }
 
-    // 작업별 라인을 위치·LOT 기준으로 합친 응답
+    // 작업별 라인을 재고 기준으로 합친 응답
     private PickingWaveRes.WaveDto toRes(Long organizationId, PickingWave wave) {
         List<PickingTask> sortedTasks = wave.getTasks().stream()
                 .sorted(Comparator.comparing(PickingTask::getId))
                 .toList();
         List<PickingRes.PickingTaskDto> tasks = pickingService.toDtos(organizationId, sortedTasks);
 
-        Comparator<String> nullsLast = Comparator.nullsLast(Comparator.naturalOrder());
-        Map<List<String>, List<PickingWaveRes.WalkItemDto>> grouped = new LinkedHashMap<>();
-        Map<List<String>, LocalDate> expirations = new HashMap<>();
-        tasks.stream()
-                .flatMap(task -> task.lines().stream().map(line -> Map.entry(task, line)))
-                .sorted(Comparator
-                        .comparing((Map.Entry<PickingRes.PickingTaskDto, PickingRes.PickingLineDto> e) ->
-                                e.getValue().locationCode(), nullsLast)
-                        .thenComparing(e -> e.getValue().lotNumber(), nullsLast))
-                .forEach(e -> {
-                    PickingRes.PickingTaskDto task = e.getKey();
-                    PickingRes.PickingLineDto line = e.getValue();
-                    List<String> stockKey = Arrays.asList(line.locationCode(), line.lotNumber());
-                    expirations.put(stockKey, line.expirationDate());
-                    grouped.computeIfAbsent(stockKey, key -> new ArrayList<>())
-                            .add(new PickingWaveRes.WalkItemDto(task.id(), task.outboundOrderId(), line.id(),
-                                    line.allocatedQuantity(), line.quantity(), line.shortReason()));
-                });
+        // 위치 코드는 창고 안에서만 유일해 재고 번호로 묶음
+        Map<Long, PickingRes.PickingLineDto> stocks = new HashMap<>();
+        Map<Long, List<PickingWaveRes.WalkItemDto>> items = new HashMap<>();
+        tasks.forEach(task -> task.lines().forEach(line -> {
+            stocks.putIfAbsent(line.inventoryBalanceId(), line);
+            items.computeIfAbsent(line.inventoryBalanceId(), key -> new ArrayList<>())
+                    .add(new PickingWaveRes.WalkItemDto(task.id(), task.outboundOrderId(), line.id(),
+                            line.allocatedQuantity(), line.quantity(), line.shortReason()));
+        }));
 
+        Comparator<String> nullsLast = Comparator.nullsLast(Comparator.naturalOrder());
         List<PickingWaveRes.WalkLineDto> walkLines = new ArrayList<>();
-        grouped.forEach((key, items) -> walkLines.add(new PickingWaveRes.WalkLineDto(
-                key.get(0), key.get(1), expirations.get(key),
-                items.stream().mapToInt(PickingWaveRes.WalkItemDto::allocatedQuantity).sum(),
-                walkLines.size() + 1, items)));
+        stocks.values().stream()
+                .sorted(Comparator.comparing(PickingRes.PickingLineDto::warehouseName, nullsLast)
+                        .thenComparing(PickingRes.PickingLineDto::locationCode, nullsLast)
+                        .thenComparing(PickingRes.PickingLineDto::lotNumber, nullsLast)
+                        .thenComparing(PickingRes.PickingLineDto::inventoryBalanceId))
+                .forEach(stock -> {
+                    List<PickingWaveRes.WalkItemDto> merged = items.get(stock.inventoryBalanceId());
+                    walkLines.add(new PickingWaveRes.WalkLineDto(stock.inventoryBalanceId(),
+                            stock.warehouseName(), stock.locationCode(), stock.productName(),
+                            stock.lotNumber(), stock.expirationDate(),
+                            merged.stream().mapToInt(PickingWaveRes.WalkItemDto::allocatedQuantity).sum(),
+                            walkLines.size() + 1, merged));
+                });
         return new PickingWaveRes.WaveDto(wave, tasks, walkLines);
     }
 }

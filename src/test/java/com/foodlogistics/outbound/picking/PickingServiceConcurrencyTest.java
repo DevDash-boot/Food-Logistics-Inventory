@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.picking;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -46,7 +45,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 실제 커밋이 필요해 테스트 트랜잭션을 쓰지 않고, 끝나면 직접 정리한다.
 @SpringBootTest
 @Import(AllocationTestConfig.class)
-@DisableForeignKeys
 class PickingServiceConcurrencyTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
@@ -113,6 +111,7 @@ class PickingServiceConcurrencyTest {
                 auditLogRepository.searchByOrganization(organization.getId(), Pageable.unpaged()).getContent());
         userRepository.deleteById(userId);
         customerRepository.deleteById(customer.getId());
+        stock.removeRowsOf(organization.getId());
         productRepository.deleteById(product.getId());
         organizationRepository.deleteById(organization.getId());
         stock.reset();

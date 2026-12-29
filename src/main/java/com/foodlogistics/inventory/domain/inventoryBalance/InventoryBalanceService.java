@@ -19,8 +19,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 
 @Service
@@ -31,6 +31,7 @@ public class InventoryBalanceService {
     private final InventoryBalanceRepository inventoryBalanceRepository;
     private final InventoryLotRepository inventoryLotRepository;
     private final StorageLocalRepository storageLocalRepository;
+    private final Clock clock;
 
     public PageResponse<InventoryBalanceResponse.ListItem> getInventoryBalances(
             Long organizationId,
@@ -44,7 +45,7 @@ public class InventoryBalanceService {
         boolean quarantinedOnly = status == InventoryBalanceFilter.QUARANTINED;
 
         LocalDate expiredBefore = status == InventoryBalanceFilter.EXPIRED ?
-                LocalDate.now(ZoneId.of("Asia/Seoul")) : null;
+                LocalDate.now(clock) : null;
 
         Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, Sort.by("id"));
 
@@ -113,7 +114,7 @@ public class InventoryBalanceService {
             throw new ApiException(ErrorCode.INVALID_REQUEST);
         }
 
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        LocalDate today = LocalDate.now(clock);
 
         Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE);
 

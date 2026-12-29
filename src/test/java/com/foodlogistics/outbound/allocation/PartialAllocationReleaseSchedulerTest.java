@@ -90,7 +90,7 @@ class PartialAllocationReleaseSchedulerTest {
         assertStock(rice, 0, 10);
         // 이력에는 원래 할당한 사용자와 자동 해제 표시가 남는다
         assertThat(auditLogRepository.findByTargets(organization.getId(), "OutboundOrder", second, "OutboundOrder", second))
-                .filteredOn(log -> log.getAction().equals("OUTBOUND_ALLOCATION_RELEASED"))
+                .filteredOn(log -> log.getAction().equals("OUTBOUND_ALLOCATION_AUTO_RELEASED"))
                 .singleElement()
                 .satisfies(log -> {
                     assertThat(log.getChangeSummary()).startsWith("오래된 부분 할당 자동 해제 수량 10");

@@ -27,6 +27,11 @@ export default function InspectionForm({ order, onClose, onSaved }) {
     setFailure('')
   }
 
+  function toggleMissing(index) {
+    setLines(lines.map((line, i) => i === index ? { ...line, missing: !line.missing } : line))
+    setFailure('')
+  }
+
   async function submit(event) {
     event.preventDefault()
     if (busy) return
@@ -55,19 +60,25 @@ export default function InspectionForm({ order, onClose, onSaved }) {
       {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
         : !types ? <Loading />
         : <form className="receiving-form" onSubmit={submit}>
-          {lines.map(({ inboundLineId, productName, productId, expectedQuantity, lots }, i) => {
-            const received = lots.reduce((sum, lot) => sum + Number(lot.receivedQuantity), 0)
+          {lines.map(({ inboundLineId, productName, productId, expectedQuantity, lots, missing }, i) => {
+            const received = missing ? 0 : lots.reduce((sum, lot) => sum + Number(lot.receivedQuantity), 0)
             const diff = received - expectedQuantity
             return (
               <fieldset key={inboundLineId} disabled={busy}>
                 <div className="inbound-toolbar">
                   <h2>{productName} · {storage[types[productId]]}</h2>
-                  <button type="button" onClick={() => changeLots(i, [...lots, emptyLot()])}>+ LOT 추가</button>
+                  <div className="receiving-actions">
+                    <button type="button" onClick={() => toggleMissing(i)}>
+                      {missing ? '도착으로 되돌리기' : '미도착'}
+                    </button>
+                    {!missing && <button type="button" onClick={() => changeLots(i, [...lots, emptyLot()])}>+ LOT 추가</button>}
+                  </div>
                 </div>
                 <p>예정 {expectedQuantity}개 · 실입고 {received}개
                   {diff !== 0 && <strong className="receiving-diff"> · {Math.abs(diff)}개 {diff > 0 ? '초과' : '부족'}</strong>}
                 </p>
-                {lots.map((lot, j) => (
+                {missing && <p>도착하지 않은 품목입니다. LOT를 만들지 않고 실입고 0개로 저장합니다.</p>}
+                {!missing && lots.map((lot, j) => (
                   <LotFields key={j} lot={lot} number={j + 1} type={types[productId]}
                     remove={lots.length > 1 ? () => changeLots(i, lots.filter((_, k) => k !== j)) : null}
                     change={(field, value) => changeLots(i, lots.map((item, k) => k === j ? { ...item, [field]: value } : item))} />

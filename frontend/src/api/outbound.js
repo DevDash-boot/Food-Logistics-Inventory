@@ -89,8 +89,6 @@ const fetchAllPages = async (path, query) => {
 }
 
 export const fetchCustomers = () => fetchAllPages('/api/customers', { active: true, size: 100, sort: 'name' })
-// 사용 중지한 출고처까지 모두
-export const fetchAllCustomers = () => fetchAllPages('/api/customers', { size: 100, sort: 'name' })
 export const searchCustomers = (query) => get('/api/customers', query)
 export const createCustomer = (body) => post('/api/customers', body)
 export const updateCustomer = (id, body) => patch(`/api/customers/${id}`, body)

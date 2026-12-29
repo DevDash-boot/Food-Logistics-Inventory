@@ -3,12 +3,14 @@ package com.foodlogistics.returnquality.returnToSupplier;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
+import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.common.response.PageResponse;
 import com.foodlogistics.returnquality.qualityHold.QualityHold;
 import com.foodlogistics.returnquality.qualityHold.QualityHoldRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +25,7 @@ public class ReturnToSupplierService {
     private final ReturnToSupplierRepository returnToSupplierRepository;
     private final UserRepository userRepository;
     private final QualityHoldRepository qualityHoldRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     /// 반송 처리.
     @Transactional
@@ -49,6 +52,9 @@ public class ReturnToSupplierService {
                 .build();
 
         returnToSupplierRepository.save(rts);
+        eventPublisher.publishEvent(new AuditLogEvent(jwtPrincipal.organizationId() , processor.getId() ,
+                "RETURNED_TO_SUPPLIER" , "QualityHold" , qualityHold.getId() ,
+                "거래처 반송 수량 " + req.returnQuantity()));
 
         return new ReturnToSupplierRes.ReturnRes(
                 rts.getId() , processor.getId() ,

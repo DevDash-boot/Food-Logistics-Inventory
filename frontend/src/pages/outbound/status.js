@@ -57,6 +57,12 @@ export function toDateInput(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
+// 창고 이름과 위치 코드. 위치 코드는 창고마다 같을 수 있다
+export const stockPlace = (stock) => (stock.locationCode ? `${stock.warehouseName} ${stock.locationCode}` : null)
+
+// 부족 사유 통계가 흩어지지 않게 고르는 값
+export const SHORT_REASONS = ['파손', '위치에 없음', '수량 부족', '유통기한 문제']
+
 export const PRIORITY_LABELS = { HIGH: '긴급', NORMAL: '보통', LOW: '낮음' }
 
 // 납기 조건. 출고 완료와 취소는 서버가 뺀다
@@ -71,6 +77,7 @@ export const HISTORY_LABELS = {
   OUTBOUND_CANCELLED: '요청 취소',
   OUTBOUND_ALLOCATED: 'FEFO 할당',
   OUTBOUND_ALLOCATION_RELEASED: '할당 해제',
+  OUTBOUND_ALLOCATION_AUTO_RELEASED: '할당 자동 해제',
   PICKING_WAVE_CREATED: '묶음 피킹 생성',
   PICKING_WAVE_TASK_REMOVED: '묶음에서 제외',
   PICKING_STARTED: '피킹 시작',
@@ -91,6 +98,12 @@ const CODE_LABELS = {
   ON_HOLD: '보류',
   PASSED: '합격',
   FAILED: '불합격',
+}
+
+// 재고를 기다리다 할당이 자동으로 풀린 시각. 그 뒤에 다시 할당했으면 null
+export function autoReleasedAt(history) {
+  const last = history?.findLast((item) => item.action.startsWith('OUTBOUND_ALLOCAT'))
+  return last?.action === 'OUTBOUND_ALLOCATION_AUTO_RELEASED' ? last.createdAt : null
 }
 
 // 이력 문장 속 서버 코드를 화면 이름으로 바꾸고, 바뀌지 않은 값은 뺀다

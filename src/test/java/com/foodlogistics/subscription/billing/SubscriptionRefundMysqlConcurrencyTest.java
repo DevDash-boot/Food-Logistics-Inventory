@@ -146,7 +146,9 @@ class SubscriptionRefundMysqlConcurrencyTest {
                 });
 
         given(gateway.cancelPayment(
-                fixture.portOnePaymentId(), "동시 환불 테스트"
+                org.mockito.ArgumentMatchers.eq(fixture.portOnePaymentId()),
+                org.mockito.ArgumentMatchers.eq("동시 환불 테스트"),
+                org.mockito.ArgumentMatchers.anyString()
         )).willReturn(
                 new PortOnePaymentGateway.CancellationDetails("REQUESTED")
         );

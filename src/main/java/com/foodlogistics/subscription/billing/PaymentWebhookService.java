@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClientException;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 @Slf4j
 @Service
@@ -25,6 +26,7 @@ public class PaymentWebhookService {
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentCompletionService paymentCompletionService;
     private final PaymentRefundService paymentRefundService;
+    private final Clock clock;
 
     public void process(String eventId, PortOneWebhookPayload payload) {
         if (eventId == null || eventId.isBlank() || payload == null || payload.type() == null) {
@@ -43,7 +45,7 @@ public class PaymentWebhookService {
                         eventId,
                         payload.type(),
                         paymentId,
-                        LocalDateTime.now()
+                        LocalDateTime.now(clock)
                 ));
             });
             return;
@@ -79,7 +81,7 @@ public class PaymentWebhookService {
                     eventId,
                     payload.type(),
                     paymentId,
-                    LocalDateTime.now()
+                    LocalDateTime.now(clock)
             ));
         });
     }

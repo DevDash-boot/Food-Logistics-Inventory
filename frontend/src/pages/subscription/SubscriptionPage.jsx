@@ -7,7 +7,7 @@ import { Dialog, Notice, Paged, Result } from '../inventory/Shared.jsx'
 import DashboardHeader, { DqIcon, StatusPill } from './DashboardHeader.jsx'
 import './dq.css'
 
-const states = { PENDING: '결제 대기', ACTIVE: '이용 중', PAST_DUE: '갱신 실패·유예', CANCEL_SCHEDULED: '해지 예정', CANCELLED: '해지 완료', READY: '결제 대기', PAID: '결제 완료', FAILED: '결제 실패', PARTIAL_REFUNDED: '부분 환불', REFUNDED: '환불 완료' }
+const states = { PENDING: '결제 대기', ACTIVE: '이용 중', PAST_DUE: '갱신 실패·유예', CANCEL_SCHEDULED: '해지 예정', CANCELLED: '해지 완료', READY: '결제 대기', PAID: '결제 완료', FAILED: '결제 실패', REFUND_PENDING: '환불 확인 중', PARTIAL_REFUNDED: '부분 환불', REFUNDED: '환불 완료' }
 const money = (amount, currency = 'KRW') => new Intl.NumberFormat('ko-KR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount)
 const paymentPage = page => api.fetchPayments({ page, size: 20, sort: 'id,desc' })
 async function currentSubscription() {
@@ -18,12 +18,12 @@ async function currentSubscription() {
   }
 }
 
-function Refund({ payment, close, done }) {
+function Refund({ payment, close, done, failed }) {
   const action = useAction()
   function submit(e) {
     e.preventDefault()
     const reason = new FormData(e.target).get('reason').trim()
-    if (confirm(`${money(payment.amount)} 전액을 환불할까요?`)) action.run(() => api.refund(payment.id, reason), done)
+    if (confirm(`${money(payment.amount)} 전액을 환불할까요?`)) action.run(() => api.refund(payment.id, reason), done, failed)
   }
   return <Dialog title={`결제 #${payment.id} 환불`} close={close} busy={action.busy}>
     <form className="dq-form" onSubmit={submit}>
@@ -52,6 +52,14 @@ export default function SubscriptionPage() {
   function change(sub, operation) {
     const label = operation === 'cancel' ? '해지 예약' : '해지 철회'
     if (confirm(`${label}할까요?`)) action.run(() => api[operation](sub.id), () => refresh(`${label}했습니다.`))
+  }
+  // 결과를 받지 못한 환불의 재확인. 서버가 처음 요청의 사유로 이어서 처리
+  function recheckRefund(payment) {
+    if (confirm(`${money(payment.amount)} 환불 결과를 다시 확인할까요?`)) {
+      action.run(() => api.refund(payment.id, '환불 결과 재확인'), result =>
+        refresh(result.status === 'REFUNDED' ? '환불을 완료했습니다.' : '아직 처리 중입니다. 잠시 후 다시 확인하세요.'),
+        payments.refresh)
+    }
   }
   return <div className="inv iv dq-page">
     <DashboardHeader kind="billing" eyebrow="SUBSCRIPTION CENTER" title="WMS 구독·결제"
@@ -90,8 +98,10 @@ export default function SubscriptionPage() {
       <div><span className="dq-kicker">PAYMENT HISTORY</span><h2>결제·환불 내역</h2></div></div>
       <Paged read={payments} setPage={setPage} headers={['결제 번호', '금액', '결제일', '상태', '처리']}
         render={p => [p.paymentId, money(p.amount), dateTime(p.paidAt), <StatusPill value={p.status}>{states[p.status] ?? p.status}</StatusPill>,
-          p.status === 'PAID' ? <button onClick={() => setRefund(p)}>환불 요청</button> : '—']} />
+          p.status === 'PAID' ? <button onClick={() => setRefund(p)}>환불 요청</button>
+            : p.status === 'REFUND_PENDING' ? <button disabled={action.busy} onClick={() => recheckRefund(p)}>환불 다시 확인</button> : '—']} />
     </section>}
-    {refund && <Refund payment={refund} close={() => setRefund(null)} done={() => { setRefund(null); refresh('환불 결과를 반영했습니다.') }} />}
+    {refund && <Refund payment={refund} close={() => setRefund(null)} done={() => { setRefund(null); refresh('환불 결과를 반영했습니다.') }}
+      failed={payments.refresh} />}
   </div>
 }

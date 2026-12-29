@@ -1,7 +1,7 @@
 import { ErrorText, Loading } from '../../components/PageState.jsx'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { cancelOrder, confirmOrder, fetchOrder } from '../../api/inbound.js'
+import { cancelInspection, cancelOrder, confirmOrder, fetchOrder } from '../../api/inbound.js'
 import { errorMessage } from '../../api/client.js'
 import { hasRole, INBOUND_WORKERS } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
@@ -52,6 +52,21 @@ function Detail({ id, inspection }) {
     }
   }
 
+  async function undoInspection() {
+    if (busy || !window.confirm('검수 시작을 취소할까요? 입고 요청 상태로 돌아가 수정하거나 취소할 수 있습니다.')) return
+    setBusy(true)
+    setNotice('')
+    try {
+      await cancelInspection(id)
+      saved('검수 시작을 취소했습니다.')
+    } catch (e) {
+      setFailure(errorMessage(e))
+      if (e.status === 409) reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const canWrite = hasRole(user, INBOUND_WORKERS)
   const requested = canWrite && order?.status === 'REQUESTED'
   const canConfirm = canWrite && ['PASSED', 'PARTIAL_PASSED'].includes(order?.status)
@@ -88,7 +103,10 @@ function Detail({ id, inspection }) {
               <button disabled={busy} onClick={() => setMode('edit')}>수정</button>
               <InspectionAction order={order} disabled={busy} reload={reload} />
             </div>}
-            {canWrite && order.status === 'INSPECTING' && <InspectionAction order={order} reload={reload} />}
+            {canWrite && order.status === 'INSPECTING' && <div className="receiving-actions">
+              <button disabled={busy} onClick={undoInspection}>검수 시작 취소</button>
+              <InspectionAction order={order} reload={reload} />
+            </div>}
           </div>
           {['PUTAWAY_PENDING', 'COMPLETED'].includes(order.status) &&
             <p><Link to={'/inbound/putaway?orderId=' + id}>이 입고의 적치 작업 보기 →</Link></p>}
@@ -120,7 +138,7 @@ function ProductDetail({ lots }) {
     <section className="receiving-card">
       <div className="inbound-toolbar">
         <h2>{line.productName} · #{line.productId}</h2>
-        <strong>예정 {line.expectedQuantity}개 · {line.receivedQuantity == null ? '미검수' : '실입고 ' + line.receivedQuantity + '개'}</strong>
+        <strong>예정 {line.expectedQuantity}개 · {line.receivedQuantity == null ? '미검수' : line.receivedQuantity === 0 ? '미도착' : '실입고 ' + line.receivedQuantity + '개'}</strong>
       </div>
       {lots.filter((lot) => lot.inspectionId != null).map((lot) => (
         <div key={lot.inspectionId} className="receiving-lot">
