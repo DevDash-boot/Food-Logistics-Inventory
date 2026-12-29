@@ -110,7 +110,7 @@
 }
 
 /* 좁은 화면에서는 입고 한 건씩 항목 이름과 값을 나란히 보여 준다. */
-@media (max-width: 1050px) {
+@media (max-width: 640px) {
   .inbound table,
   .inbound tbody,
   .inbound tr {
@@ -297,4 +297,33 @@
   .receiving-line label:first-child {
     grid-column: 1 / -1;
   }
+}
+
+/* 출고 화면과 같은 둥근 조건 버튼 */
+.inbound button[aria-pressed] {
+  border-radius: 999px;
+}
+
+/* 작업 열이 있는 좁은 표에서 글자가 꺾이지 않게 함 */
+.inbound th {
+  white-space: nowrap;
+}
+
+.inbound td {
+  word-break: keep-all;
+}
+
+@media (max-width: 1050px) {
+  .inbound :is(th, td) {
+    padding-inline: var(--space-2);
+  }
+}
+
+/* 마우스를 올린 표 줄 */
+.inbound tbody tr:hover {
+  background: var(--color-hover);
+}
+
+.receiving-actions {
+  align-items: center;
 }

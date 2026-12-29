@@ -12,6 +12,7 @@ import {
   LOAD_REACH,
   OFFICE,
   PILLARS,
+  BAYS_PER_ROW,
   RACK_RECTS,
   SCANNER,
   YARD_STACK,
@@ -151,6 +152,15 @@ export function createPlan(canvas, { onPick, onSelect }) {
     RACK_RECTS.forEach((rack) => {
       rect(rack.x0 - 2.7, rack.z0 - RACK_PAD, rack.x0 - 0.15, rack.z1 + RACK_PAD, { fill: COLOR.in })
       write(cramped() ? rack.code : `${rack.code} 랙`, px(rack.x0 - 1.42), pz((rack.z0 + rack.z1) / 2), { size: 13 * fontScale(), weight: 700, color: '#ffffff' })
+      // 상온 위치가 하나도 없는 랙은 빈 이유를 표시
+      if (info.shelves && !layout.cells.some((cell) => cell.rack === rack && cell.shelf)) {
+        const text = cramped() ? '상온 위치 없음' : '상온 위치 없음 · 냉장·냉동 재고는 오른쪽 창고'
+        const size = 12 * fontScale()
+        context.font = `700 ${size}px ${FONT}`
+        // 상자 기준점이 왼쪽 위라 랙 가운데에 맞춰 옮김
+        const x = px(rack.x0 + (BAYS_PER_ROW * BAY.w) / 2) - (context.measureText(text).width + 16) / 2
+        chip(text, x, pz((rack.z0 + rack.z1) / 2) - (size + 11) / 2, '#ffffff', { size, ink: COLOR.muted, border: COLOR.soft })
+      }
     })
   }
 

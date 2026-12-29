@@ -20,7 +20,8 @@ public class BoardPostReq {
             @Size(max = 200, message = "제목은 200자 이하입니다.") String title,
             @NotBlank(message = "내용은 필수입니다.")
             @Size(max = 10000, message = "내용은 10000자 이하입니다.") String content,
-            Boolean pinned, LocalDate displayStartDate, LocalDate displayEndDate) {
+            Boolean pinned, LocalDate displayStartDate, LocalDate displayEndDate,
+            @Schema(description = "대상 파트. 생략하면 전체") BoardPostCategory category) {
 
         public CreateNoticeDto {
             pinned = pinned != null && pinned;
@@ -35,7 +36,8 @@ public class BoardPostReq {
             @NotBlank(message = "내용은 필수입니다.")
             @Size(max = 10000, message = "내용은 10000자 이하입니다.") String content,
             @NotNull(message = "상단 고정 여부는 필수입니다.") Boolean pinned,
-            LocalDate displayStartDate, LocalDate displayEndDate) {
+            LocalDate displayStartDate, LocalDate displayEndDate,
+            @Schema(description = "대상 파트. 생략하면 전체") BoardPostCategory category) {
     }
 
     // 인수인계 작성

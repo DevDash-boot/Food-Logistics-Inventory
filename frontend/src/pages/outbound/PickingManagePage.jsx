@@ -4,6 +4,7 @@ import { errorMessage } from '../../api/client.js'
 import {
   fetchAssignees,
   fetchDailyProductivity,
+  fetchFailReasons,
   fetchPartialAllocations,
   fetchProductivity,
   fetchShortReasons,
@@ -15,6 +16,7 @@ import {
 import { ADMIN, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
+import CutoffSetting from './CutoffSetting.jsx'
 import { formatDateTime, toDateInput } from './status.js'
 import './outbound.css'
 import './picking.css'
@@ -50,6 +52,7 @@ function PickingManagePage() {
   const [data, setData] = useState(null)
   const [daily, setDaily] = useState(null)
   const [error, setError] = useState('')
+  const [dailyError, setDailyError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [newAssignee, setNewAssignee] = useState({})
   const invalidRange = Boolean(from && to && from > to)
@@ -81,14 +84,15 @@ function PickingManagePage() {
       fetchShortReasons(from, to),
       fetchShortStocks(),
       fetchPartialAllocations(),
+      fetchFailReasons(from, to),
     ])
       .then((results) => {
         if (!ignore) {
           // 한 영역이 실패해도 나머지는 보여 준다. 읽지 못한 값은 null이다
-          const [productivity, stalled, slow, shortReasons, shortStocks, partials] = results.map(
+          const [productivity, stalled, slow, shortReasons, shortStocks, partials, failReasons] = results.map(
             (result) => (result.status === 'fulfilled' ? result.value : null),
           )
-          setData({ productivity, stalled, slow, shortReasons, shortStocks, partials })
+          setData({ productivity, stalled, slow, shortReasons, shortStocks, partials, failReasons })
           setError('')
         }
       })
@@ -98,11 +102,11 @@ function PickingManagePage() {
   }, [from, to, minutes, invalidRange, reloadKey])
 
   async function showDaily(worker) {
-    setError('')
+    setDailyError('')
     try {
       setDaily({ worker, rows: await fetchDailyProductivity(from, to, worker.assigneeId) })
     } catch (e) {
-      setError(errorMessage(e))
+      setDailyError(errorMessage(e))
     }
   }
 
@@ -127,14 +131,15 @@ function PickingManagePage() {
       <div className="ob-head">
         <div>
           <h1>피킹 관리</h1>
-          <p className="ob-muted">작업자별 생산성과 오래 걸린 작업, 부족 사유와 확인할 재고를 봅니다.</p>
         </div>
         <Link to="/outbound/picking" className="ob-btn">
           피킹 작업으로
         </Link>
       </div>
 
-      <div className="ob-filter">
+      <CutoffSetting canChange={isAdmin} />
+
+      <div className="ob-filter ob-block">
         <label>
           완료일
           <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
@@ -196,8 +201,9 @@ function PickingManagePage() {
                 </table>
               </div>
             )}
+            <ErrorText>{dailyError}</ErrorText>
             {daily && (
-              <div className="ob-table-wrap">
+              <div className="ob-table-wrap pk-daily">
                 <h3>{daily.worker.assigneeName} 일자별 추이</h3>
                 <table className="ob-table">
                   <thead>
@@ -340,12 +346,34 @@ function PickingManagePage() {
           </section>
 
           <section>
+            <h2>검수 불합격 통계</h2>
+            {!data.failReasons?.length ? (
+              <NoRows rows={data.failReasons}>기간 안에 검수 불합격이 없습니다.</NoRows>
+            ) : (
+              <div className="ob-table-wrap">
+                <table className="ob-table">
+                  <thead>
+                    <tr>
+                      <th>사유</th>
+                      <th>건수</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.failReasons.map((row) => (
+                      <tr key={row.reason}>
+                        <td>{row.reason}</td>
+                        <td>{row.count}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section>
             <h2>실사할 재고</h2>
-            <p className="ob-muted">
-              덜 담은 수량은 출고 확정이나 할당 해제 뒤 출고 가능 재고로 돌아갑니다. 파손·분실이면 다시 할당되지 않게
-              실사로 수량을 맞춰 주세요. 실사를 완료하면 목록에서 빠집니다. 하나도 담지 못해 할당을 해제한 요청은 나오지 않으니
-              바로 실사해 주세요.
-            </p>
+            <p className="ob-muted">파손·분실이면 실사로 수량을 맞춰 주세요.</p>
             {!data.shortStocks?.length ? (
               <NoRows rows={data.shortStocks}>실사할 재고가 없습니다.</NoRows>
             ) : (
@@ -384,10 +412,7 @@ function PickingManagePage() {
 
           <section>
             <h2>하루 넘은 부분 할당</h2>
-            <p className="ob-muted">
-              재고 일부만 잡고 기다리는 요청입니다. 이틀이 지나면 자동으로 풀고, 전부 할당할 수 있는 요청부터 다시
-              할당합니다. 급하면 한쪽을 직접 해제하고 다시 할당해 주세요.
-            </p>
+            <p className="ob-muted">이틀이 지나면 자동으로 해제하고 다시 할당합니다.</p>
             {!data.partials?.length ? (
               <NoRows rows={data.partials}>오래 기다리는 부분 할당이 없습니다.</NoRows>
             ) : (

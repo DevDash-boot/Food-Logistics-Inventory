@@ -31,7 +31,7 @@ function PickingWaveCard({ wave, canWork, busy, failure, pickOf, setPick, onStar
         <table className="ob-table">
           <thead>
             <tr>
-              <th>순서</th>
+              <th>동선 순서</th>
               <th>위치</th>
               <th>상품</th>
               <th>LOT</th>

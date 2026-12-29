@@ -4,12 +4,14 @@ import { errorMessage } from '../../api/client.js'
 import * as api from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
+import AllocationPreview from './AllocationPreview.jsx'
 import OutboundEditForm from './OutboundEditForm.jsx'
 import OutboundHistory from './OutboundHistory.jsx'
 import ShortReasonField from './ShortReasonField.jsx'
 import { ErrorText, Loading } from '../../components/PageState.jsx'
 import { CANCEL_REASON_LABELS, PRIORITY_LABELS, STATUS_LABELS, STATUS_TONES, autoReleasedAt, formatDateTime, stockPlace } from './status.js'
 import './outbound.css'
+import { confirmDialog, toast } from '../../components/feedback.js'
 
 const STEPS = ['요청', '할당', '피킹', '검수', '출고']
 // 상태별 현재 단계 번호
@@ -35,6 +37,10 @@ async function load(id) {
   return { order, allocations, task, history, shipment }
 }
 
+// LOT 번호에서 바로 출고처 추적
+const lotLink = ({ lotNumber, inventoryLotId }) =>
+  lotNumber ? <Link to={`/outbound/recalls?lot=${encodeURIComponent(lotNumber)}`}>{lotNumber}</Link> : `LOT ${inventoryLotId}`
+
 function OutboundDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -51,8 +57,14 @@ function OutboundDetailPage() {
   const [editing, setEditing] = useState(false)
   // 변경 양식 옆에 보여 줄 오류
   const [editError, setEditError] = useState('')
+  // 복사 버튼 아래에 보여 줄 오류
+  const [copyError, setCopyError] = useState('')
+  // 검수 영역에 보여 줄 오류
+  const [inspectError, setInspectError] = useState('')
   // 피킹 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
   const [picks, setPicks] = useState({})
+
+  const [preview, setPreview] = useState(null)
 
   const reload = useCallback(async () => setData(await load(id)), [id])
 
@@ -71,17 +83,21 @@ function OutboundDetailPage() {
   }, [editRequest, id])
 
   // 상태를 바꾸는 요청은 모두 여기를 거치고, 끝나면 서버 상태를 다시 읽는다.
-  async function run(action, confirmMessage, showError = setError) {
-    if (confirmMessage && !window.confirm(confirmMessage)) {
+  async function run(action, { confirm, danger, done: message, showError = setError } = {}) {
+    if (confirm && !(await confirmDialog(confirm, { danger }))) {
       return
     }
     setBusy(true)
     setError('')
     setEditError('')
+    setInspectError('')
+    setCopyError('')
+    setPreview(null)
     let done = true
     try {
       await action()
       setReason('')
+      toast(message)
     } catch (e) {
       done = false
       showError(errorMessage(e))
@@ -96,21 +112,33 @@ function OutboundDetailPage() {
   }
 
   async function saveEdit(action) {
-    if (await run(action, null, setEditError)) {
+    if (await run(action, { showError: setEditError, done: '출고 요청을 변경했습니다.' })) {
       setEditing(false)
     }
   }
 
-  async function copy() {
-    if (!window.confirm('출고처와 상품이 같은 새 출고 요청을 만들까요? 출고일은 가능한 가장 이른 날로 정해집니다.')) {
-      return
-    }
+  // 재고를 바꾸지 않는 조회라 화면을 다시 읽지 않는다
+  async function showPreview() {
     setBusy(true)
     setError('')
     try {
-      navigate(`/outbound/orders/${(await api.copyOrder(id)).id}`)
+      setPreview(await api.previewAllocation(id))
     } catch (e) {
       setError(errorMessage(e))
+    }
+    setBusy(false)
+  }
+
+  async function copy() {
+    if (!await confirmDialog('출고처와 상품이 같은 새 출고 요청을 만들까요? 출고일은 가능한 가장 이른 날로 정해집니다.')) {
+      return
+    }
+    setBusy(true)
+    setCopyError('')
+    try {
+      navigate(`/outbound/orders/${(await api.copyOrder(id)).id}`)
+    } catch (e) {
+      setCopyError(errorMessage(e))
       setBusy(false)
     }
   }
@@ -155,7 +183,7 @@ function OutboundDetailPage() {
         }),
       )
       setPicks({})
-    })
+    }, { done: '피킹을 완료했습니다.' })
   }
 
   const button = (label, onClick, kind = '') => (
@@ -207,6 +235,7 @@ function OutboundDetailPage() {
           {editable && !editing && button('변경', () => setEditing(true))}
         </div>
       </div>
+      <ErrorText>{copyError}</ErrorText>
 
       {status !== 'CANCELLED' && (
         <ol className="ob-steps">
@@ -261,6 +290,10 @@ function OutboundDetailPage() {
         </div>
       </section>
 
+      {preview && preview.outboundOrderId === order.id && beforeAllocation && (
+        <AllocationPreview preview={preview} lines={order.lines} />
+      )}
+
       {activeAllocations.length > 0 && (
         <section className="ob-section">
           <h2>FEFO 할당 결과</h2>
@@ -277,7 +310,7 @@ function OutboundDetailPage() {
                 {activeAllocations.map((allocation) => (
                   <tr key={allocation.id}>
                     <td>{order.lines.find((line) => line.id === allocation.outboundLineId)?.productName ?? '-'}</td>
-                    <td>{allocation.lotNumber ?? `LOT ${allocation.inventoryLotId}`}</td>
+                    <td>{lotLink(allocation)}</td>
                     <td className="ob-num">{allocation.quantity}</td>
                   </tr>
                 ))}
@@ -294,7 +327,7 @@ function OutboundDetailPage() {
             <table className="ob-table ob-table-cards">
               <thead>
                 <tr>
-                  <th className="ob-num">순서</th>
+                  <th className="ob-num">동선 순서</th>
                   <th>위치</th>
                   <th>상품</th>
                   <th>LOT</th>
@@ -307,7 +340,7 @@ function OutboundDetailPage() {
               <tbody>
                 {task.lines.map((line) => (
                   <tr key={line.id}>
-                    <td className="ob-num" data-label="순서">{line.pickSequence}</td>
+                    <td className="ob-num" data-label="동선 순서">{line.pickSequence}</td>
                     <td data-label="위치">{stockPlace(line) ?? '-'}</td>
                     <td data-label="상품">{line.productName}</td>
                     <td data-label="LOT">{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
@@ -356,7 +389,7 @@ function OutboundDetailPage() {
         </p>
       )}
 
-      <ErrorText className="ob-section">{error}</ErrorText>
+      {status !== 'INSPECTING' && <ErrorText className="ob-section">{error || inspectError}</ErrorText>}
 
       {canWork && beforeAllocation && (
         <div className="ob-actions">
@@ -383,39 +416,46 @@ function OutboundDetailPage() {
           {button(
             '요청 취소',
             () =>
-              run(
-                () => api.cancelOrder(id, cancelReason, cancelMemo.trim() || null),
-                '이 출고 요청을 취소할까요?',
-              ),
+              run(() => api.cancelOrder(id, cancelReason, cancelMemo.trim() || null), {
+                confirm: '이 출고 요청을 취소할까요?',
+                danger: true,
+                done: '출고 요청을 취소했습니다.',
+              }),
             'ob-btn-danger',
           )}
+          {!hasAllocated && button('할당 미리보기', showPreview)}
           {hasAllocated
-            ? button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))
-            : button('FEFO 할당', () => run(() => api.allocateOrder(id)), 'ob-btn-primary')}
+            ? button('할당 해제', () => run(() => api.releaseOrder(id), { confirm: '잡아 둔 재고를 풀까요?', done: '할당을 해제했습니다.' }))
+            : button('FEFO 할당', () => run(() => api.allocateOrder(id), { done: '할당을 처리했습니다.' }), 'ob-btn-primary')}
         </div>
       )}
 
       {canWork && status === 'ALLOCATED' && task && (
         <div className="ob-actions">
-          {button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))}
-          {!inWave && button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
+          {button('할당 해제', () => run(() => api.releaseOrder(id), { confirm: '잡아 둔 재고를 풀까요?', done: '할당을 해제했습니다.' }))}
+          {!inWave && button('피킹 시작', () => run(() => api.startPicking(task.id), { done: '피킹을 시작했습니다.' }), 'ob-btn-primary')}
         </div>
+      )}
+
+      {canWork && status === 'PICKING' && task?.pickingStatus === 'ON_HOLD' && (
+        <p className="ob-notice" role="status">
+          검수 불합격으로 보류 중입니다. 상품을 확인한 뒤 보류를 해제해 주세요.
+        </p>
       )}
 
       {canWork && status === 'PICKING' && task && (
         <div className="ob-actions">
           {task.pickingStatus !== 'IN_PROGRESS' &&
             button('리콜 LOT 할당 해제', () =>
-              run(() => api.releaseOrder(id), '리콜된 LOT가 있을 때만 풀 수 있습니다. 잡아 둔 재고를 풀까요?'),
+              run(() => api.releaseOrder(id), { confirm: '리콜된 LOT가 있을 때만 풀 수 있습니다. 잡아 둔 재고를 풀까요?', done: '할당을 해제했습니다.' }),
             )}
           {task.pickingStatus === 'PENDING' &&
             !inWave &&
-            button('피킹 시작', () => run(() => api.startPicking(task.id)), 'ob-btn-primary')}
+            button('피킹 시작', () => run(() => api.startPicking(task.id), { done: '피킹을 시작했습니다.' }), 'ob-btn-primary')}
           {task.pickingStatus === 'IN_PROGRESS' && !inWave && button('피킹 완료', completePicking, 'ob-btn-primary')}
           {task.pickingStatus === 'ON_HOLD' && (
             <>
-              <span className="ob-muted">검수 불합격으로 보류 중입니다.</span>
-              {button('보류 해제', () => run(() => api.resumePicking(task.id)), 'ob-btn-primary')}
+              {button('보류 해제', () => run(() => api.resumePicking(task.id), { done: '보류를 해제했습니다.' }), 'ob-btn-primary')}
             </>
           )}
         </div>
@@ -428,7 +468,7 @@ function OutboundDetailPage() {
             {order.inspectionResult === 'PASSED' ? (
               <>
                 <p role="status">검수에 합격했습니다.{pickedTotal > 0 && ' 아래에서 출고를 확정해 주세요.'}</p>
-                <p className="ob-muted">합격을 잘못 눌렀다면 확정하기 전에 불합격으로 정정할 수 있습니다. 정정하면 처음부터 다시 피킹합니다.</p>
+                <p className="ob-muted">불합격으로 정정하면 처음부터 다시 피킹합니다.</p>
                 <div className="ob-actions">
                   {failReasonInput}
                   {button(
@@ -436,7 +476,12 @@ function OutboundDetailPage() {
                     () =>
                       run(
                         () => api.inspectOrder(id, 'FAILED', reason),
-                        '합격을 불합격으로 바꿀까요? 입력한 피킹 수량이 지워지고 다시 피킹해야 합니다.',
+                        {
+                          showError: setInspectError,
+                          confirm: '합격을 불합격으로 바꿀까요? 입력한 피킹 수량이 지워지고 다시 피킹해야 합니다.',
+                          danger: true,
+                          done: '검수 불합격으로 정정했습니다.',
+                        },
                       ),
                     'ob-btn-danger',
                   )}
@@ -445,20 +490,21 @@ function OutboundDetailPage() {
             ) : (
               <div className="ob-actions">
                 {failReasonInput}
-                {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason)), 'ob-btn-danger')}
-                {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true)), 'ob-btn-danger')}
-                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null), '검수 합격으로 기록할까요?'))}
+                {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason), { done: '검수 불합격을 기록했습니다.', showError: setInspectError }), 'ob-btn-danger')}
+                {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true), { done: '불합격 후 보류했습니다.', showError: setInspectError }), 'ob-btn-danger')}
+                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null), { confirm: '검수 합격으로 기록할까요?', done: '검수 합격으로 기록했습니다.', showError: setInspectError }))}
               </div>
             )}
+            <ErrorText>{inspectError}</ErrorText>
           </section>
 
           <section className="ob-section">
             <h2>출고 확정</h2>
             {task && pickedTotal === 0 ? (
               <>
-                <p role="status">실제로 담은 상품이 없어 확정할 수 없습니다. 할당을 해제해 주세요.</p>
+                <p className="ob-notice" role="status">실제로 담은 상품이 없어 확정할 수 없습니다. 할당을 해제해 주세요.</p>
                 <div className="ob-actions">
-                  {button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))}
+                  {button('할당 해제', () => run(() => api.releaseOrder(id), { confirm: '잡아 둔 재고를 풀까요?', done: '할당을 해제했습니다.' }))}
                 </div>
               </>
             ) : (
@@ -467,17 +513,14 @@ function OutboundDetailPage() {
                   실출고 <b>{pickedTotal}</b>개 (할당 {allocatedTotal}개)
                   {shortTotal > 0 && ` · 덜 담은 ${shortTotal}개는 출고 가능 재고로 돌아가고 실사할 재고에 표시됩니다`}
                 </p>
-                <p className="ob-muted">
-                  검수에 합격한 요청만 확정할 수 있고, 합격 여부는 서버가 확인합니다. 확정하면 재고가 차감되며 되돌릴 수
-                  없습니다.
-                </p>
+                <p className="ob-muted">확정하면 재고가 차감되며 되돌릴 수 없습니다.</p>
                 <div className="ob-actions">
                   {button(
                     '출고 확정',
                     () =>
                       run(
                         () => api.confirmOrder(id),
-                        `실출고 ${pickedTotal}개를 확정할까요? 확정하면 되돌릴 수 없습니다.`,
+                        { confirm: `실출고 ${pickedTotal}개를 확정할까요? 확정하면 되돌릴 수 없습니다.`, done: '출고를 확정했습니다.' },
                       ),
                     'ob-btn-primary',
                   )}
@@ -487,6 +530,8 @@ function OutboundDetailPage() {
           </section>
         </>
       )}
+
+      {status === 'INSPECTING' && <ErrorText className="ob-section">{error}</ErrorText>}
 
       {status === 'SHIPPED' && !shipment && <ErrorText className="ob-section">출고 확정 결과를 불러오지 못했습니다.</ErrorText>}
       {shipment && (
@@ -508,7 +553,7 @@ function OutboundDetailPage() {
               <tbody>
                 {shipment.lines.map((line, index) => (
                   <tr key={index}>
-                    <td>{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
+                    <td>{lotLink(line)}</td>
                     <td>{line.locationCode ?? '-'}</td>
                     <td className="ob-num">{line.quantity}</td>
                   </tr>

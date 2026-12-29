@@ -281,6 +281,16 @@
     var(--hub-card);
 }
 
+/* 누르면 해당 화면으로 이동하는 요약 카드 */
+a.hub-kpi {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.hub-kpi:hover {
+  border-color: var(--tone);
+}
+
 /* 시점 전환과 확대·축소 */
 .hub-tools {
   position: absolute;
@@ -398,7 +408,7 @@
   font-size: 0.85rem;
 }
 
-.hub-feed li {
+.hub-feed li a {
   display: grid;
   grid-template-columns: 8px 84px 1fr;
   gap: var(--space-2);
@@ -477,7 +487,7 @@
   font-size: 0.85rem;
 }
 
-.hub-docks li {
+.hub-docks li a {
   display: grid;
   grid-template-columns: 8px 1fr auto;
   gap: var(--space-2);
@@ -789,8 +799,23 @@
   color: var(--hub-amber);
 }
 
-.hub-docks a {
+/* 항목 전체가 작업 화면으로 가는 링크 */
+.hub-feed li a,
+.hub-docks li a {
+  margin: 0 calc(var(--space-1) * -1);
+  padding: var(--space-1);
+  border-radius: 6px;
   color: inherit;
+  text-decoration: none;
+}
+
+.hub-feed li a:hover,
+.hub-docks li a:hover {
+  background: #e0f2fe;
+}
+
+.hub-info dd a {
+  text-decoration: underline;
   text-underline-offset: 3px;
 }
 
@@ -886,12 +911,15 @@
     transform: none;
   }
 
+  /* 같은 너비의 칸과 칸 사이 가운데 화살표 */
   .hub-flow li {
+    flex: 1;
     min-width: 0;
   }
 
   .hub-flow li + li::before {
-    content: none;
+    left: -2px;
+    transform: translate(-50%, -50%);
   }
 }
 
@@ -968,7 +996,14 @@
     transform: none;
   }
 
+  /* 화살표를 칸 사이 가운데에 배치 */
   .hub-flow li + li::before {
+    left: calc(var(--space-2) / -2);
+    transform: translate(-50%, -50%);
+  }
+
+  /* 둘째 줄 첫 칸은 화살표 없음 */
+  .hub-flow li:nth-child(4)::before {
     content: none;
   }
 
@@ -1124,4 +1159,126 @@
     padding: var(--space-3);
     font-size: 0.8125rem;
   }
+}
+
+/* 중간 폭은 요약 카드를 낮은 한 줄로 놓아 장면을 덜 가린다 */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .hub-kpis {
+    right: 346px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .hub-kpi {
+    min-width: 0;
+    padding: var(--space-2) 10px;
+  }
+
+  .hub-kpi .hub-icon {
+    display: none;
+  }
+
+  .hub-kpi strong {
+    font-size: 1.2rem;
+  }
+
+  .hub-kpi em {
+    display: block;
+  }
+
+  .hub-tools {
+    top: 156px;
+  }
+
+  .hub-info {
+    top: 208px;
+    max-height: calc(100% - 224px);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .app-hub .app-nav {
+    gap: 0;
+    font-size: 0.875rem;
+  }
+
+  .app-hub .app-nav > * {
+    padding-inline: 8px;
+  }
+}
+
+/* 상단 메뉴가 넘치는 폭은 서랍 메뉴 */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .app-hub .app-nav,
+  .app-hub .header-user {
+    display: none;
+  }
+
+  .app-hub .app-menu-toggle,
+  .app-hub .sidebar-close {
+    display: inline-grid;
+  }
+
+  .app-hub .sidebar {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 120;
+    width: 280px;
+    visibility: hidden;
+    transform: translateX(-100%);
+  }
+
+  .app-hub .sidebar.is-open {
+    visibility: visible;
+    transform: none;
+  }
+
+  .app-hub .sidebar-backdrop {
+    display: block;
+  }
+}
+
+/* 세로가 짧은 화면은 카드를 줄여 AI 도우미 버튼 위에 모두 담는다 */
+@media (min-width: 900px) and (max-height: 820px) {
+  .hub-side .hub-card {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .hub-feed {
+    gap: 0;
+  }
+
+  .hub-feed span small {
+    display: inline;
+    margin-left: var(--space-1);
+  }
+
+  .hub-ring svg {
+    width: 52px;
+    height: 52px;
+  }
+}
+
+.hub-feed time small {
+  display: block;
+}
+
+/* 카드 숨기기 */
+.hub.is-clean :is(.hub-kpis, .hub-side, .hub-flow, .hub-legend, .hub-map) {
+  display: none;
+}
+
+/* 요약 카드가 사라진 자리로 도구 줄 올림 */
+.hub.is-clean .hub-tools {
+  top: var(--space-3);
+}
+
+.hub.is-clean .hub-info {
+  top: 72px;
+  max-height: calc(100% - 88px);
+}
+
+/* 도구 줄과 겹치는 안내 문구 숨김 */
+.hub.is-clean .hub-demo {
+  display: none;
 }

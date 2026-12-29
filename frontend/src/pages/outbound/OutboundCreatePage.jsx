@@ -2,9 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import { createCustomer, createOrder, fetchCustomers, fetchProducts } from '../../api/outbound.js'
+import { types as STORAGE_LABELS } from '../inventory/model.js'
+import { PRIORITY_LABELS, formatDateTime } from './status.js'
 import './outbound.css'
 
 const newLine = () => ({ key: crypto.randomUUID(), productId: '', quantity: '' })
+
+// 시연에서 고르는 항목을 선택 칸 맨 위에 배치
+const pinFirst = (items, isPinned) => [...items].sort((a, b) => isPinned(b) - isPinned(a))
 
 function OutboundCreatePage() {
   const navigate = useNavigate()
@@ -13,18 +18,20 @@ function OutboundCreatePage() {
   const [loading, setLoading] = useState(true)
   const [customerId, setCustomerId] = useState('')
   const [requestedDate, setRequestedDate] = useState('')
+  const [priority, setPriority] = useState('NORMAL')
   const [lines, setLines] = useState(() => [newLine()])
   const [adding, setAdding] = useState(false)
   const [newCode, setNewCode] = useState('')
   const [newName, setNewName] = useState('')
   const [error, setError] = useState('')
+  const [customerError, setCustomerError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     Promise.all([fetchCustomers(), fetchProducts()])
       .then(([customerList, productList]) => {
-        setCustomers(customerList)
-        setProducts(productList)
+        setCustomers(pinFirst(customerList, (item) => item.code === 'DEMO-MART'))
+        setProducts(pinFirst(productList, (item) => item.sku === 'DEMO-MILK'))
       })
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false))
@@ -35,7 +42,7 @@ function OutboundCreatePage() {
   }
 
   async function addCustomer() {
-    setError('')
+    setCustomerError('')
     try {
       const created = await createCustomer({ code: newCode.trim(), name: newName.trim() })
       setCustomers([...customers, created])
@@ -44,7 +51,7 @@ function OutboundCreatePage() {
       setNewCode('')
       setNewName('')
     } catch (e) {
-      setError(errorMessage(e))
+      setCustomerError(errorMessage(e))
     }
   }
 
@@ -56,6 +63,7 @@ function OutboundCreatePage() {
       const order = await createOrder({
         customerId: Number(customerId),
         requestedDate,
+        priority,
         lines: lines.map((line) => ({
           productId: Number(line.productId),
           requestedQuantity: Number(line.quantity),
@@ -68,17 +76,29 @@ function OutboundCreatePage() {
     }
   }
 
+  const customer = customers.find((item) => String(item.id) === customerId)
+  const productOf = (line) => products.find((item) => String(item.id) === line.productId)
+  const picked = lines
+    .filter((line) => line.productId)
+    .map((line) => ({ ...line, name: productOf(line)?.name }))
+  // 담은 상품의 보관 온도대
+  const zones = [...new Set(lines.map((line) => STORAGE_LABELS[productOf(line)?.storageType]).filter(Boolean))]
+  const total = picked.reduce((sum, line) => sum + Number(line.quantity || 0), 0)
+
   return (
     <div className="ol">
     <div className="ob-create">
+      <Link to="/outbound" className="ob-back">
+        ← 출고 요청 목록으로
+      </Link>
       <div className="ob-head">
         <div>
           <h1>출고 요청 등록</h1>
-          <p className="ob-muted">출고처와 출고일, 내보낼 상품을 입력합니다.</p>
         </div>
       </div>
 
       <form className="ob-form" onSubmit={handleSubmit}>
+        <div className="ob-create-main">
         <section className="ob-card" aria-labelledby="basic-title">
         <h2 id="basic-title">
           <span className="ob-card-num" aria-hidden="true">1</span>기본 정보
@@ -134,8 +154,14 @@ function OutboundCreatePage() {
               </button>
             </div>
           )}
+          {adding && customerError && (
+            <p className="form-error" role="alert">
+              {customerError}
+            </p>
+          )}
         </div>
 
+        <div className="ob-when">
         <div className="ob-field">
           <label htmlFor="requestedDate">출고일</label>
           <input
@@ -147,6 +173,24 @@ function OutboundCreatePage() {
             required
           />
         </div>
+        <fieldset className="ob-field ob-priority">
+          <legend>우선순위</legend>
+          <div className="ob-segment">
+            {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+              <label key={value} data-value={value}>
+                <input
+                  type="radio"
+                  name="priority"
+                  value={value}
+                  checked={priority === value}
+                  onChange={() => setPriority(value)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        </div>
         </section>
 
         <section className="ob-card" aria-labelledby="lines-title">
@@ -154,7 +198,20 @@ function OutboundCreatePage() {
             <span className="ob-card-num" aria-hidden="true">2</span>출고 상품
           </h2>
           {lines.map((line, index) => (
-            <div key={line.key} className="ob-row ob-line">
+            <div key={line.key} className="ob-line">
+              <div className="ob-line-product">
+                <div className="ob-line-meta">
+                  {productOf(line) ? (
+                    <>
+                      <span className="ob-zone" data-zone={productOf(line).storageType}>
+                        {STORAGE_LABELS[productOf(line).storageType]}
+                      </span>
+                      <span>{productOf(line).sku}</span>
+                    </>
+                  ) : (
+                    <span>상품 {index + 1}</span>
+                  )}
+                </div>
               <select
                 className="ob-input"
                 aria-label={`상품 ${index + 1}`}
@@ -177,6 +234,9 @@ function OutboundCreatePage() {
                   </option>
                 ))}
               </select>
+              </div>
+              <label className="ob-line-quantity">
+                출고 수량
               <input
                 className="ob-input"
                 type="number"
@@ -187,6 +247,7 @@ function OutboundCreatePage() {
                 onChange={(e) => updateLine(line.key, { quantity: e.target.value })}
                 required
               />
+              </label>
               <button
                 type="button"
                 className="ob-btn ob-line-remove"
@@ -203,6 +264,43 @@ function OutboundCreatePage() {
             + 상품 추가
           </button>
         </section>
+        </div>
+
+        <aside className="ob-slip" aria-label="등록할 내용">
+        <div className="ob-slip-head">
+          <h2>등록할 내용</h2>
+          {priority === 'HIGH' && (
+            <span className="badge" data-tone="error">
+              긴급
+            </span>
+          )}
+        </div>
+        <dl>
+          <dt>출고처</dt>
+          <dd>{customer?.name ?? '-'}</dd>
+          <dt>출고일</dt>
+          <dd>{formatDateTime(requestedDate) || '-'}</dd>
+          <dt>우선순위</dt>
+          <dd data-urgent={priority === 'HIGH' || undefined}>{PRIORITY_LABELS[priority]}</dd>
+          <dt>보관 온도대</dt>
+          <dd>{zones.join(' + ') || '-'}</dd>
+        </dl>
+        {picked.length === 0 ? (
+          <p className="ob-muted">상품을 고르면 여기에 담깁니다.</p>
+        ) : (
+          <ul>
+            {picked.map((line) => (
+              <li key={line.key}>
+                <span>{line.name}</span>
+                <b>{line.quantity ? `${Number(line.quantity).toLocaleString('ko-KR')}개` : '-'}</b>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="ob-slip-total">
+          <span>상품 {picked.length}종</span>
+          <strong>{total.toLocaleString('ko-KR')}개</strong>
+        </p>
 
         {error && (
           <p className="form-error" role="alert">
@@ -210,14 +308,15 @@ function OutboundCreatePage() {
           </p>
         )}
 
-        <div className="ob-form-actions">
+        <div className="ob-slip-actions">
+          <button type="submit" className="ob-btn ob-btn-primary" disabled={submitting}>
+            {submitting ? '등록 중...' : '출고 요청 등록'}
+          </button>
           <Link to="/outbound" className="ob-btn">
             취소
           </Link>
-          <button type="submit" className="ob-btn ob-btn-primary" disabled={submitting}>
-            {submitting ? '등록 중...' : '등록'}
-          </button>
         </div>
+        </aside>
       </form>
     </div>
     </div>

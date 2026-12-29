@@ -17,12 +17,25 @@
   color: var(--color-muted);
 }
 
-.account-link {
+.account-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
   color: inherit;
-  overflow-wrap: anywhere;
 }
 
-.header-user .account-link {
+.account-icon:hover,
+.account-icon[aria-current='page'] {
+  border-color: var(--color-primary-text);
+  color: var(--color-primary-text);
+}
+
+.header-user .account-name {
   max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -125,21 +138,137 @@
 }
 
 .account-profile {
-  max-width: 42rem;
+  max-width: 48rem;
+  margin-inline: auto;
+}
+
+/* 내 정보는 본문 영역의 한가운데 */
+#root main:has(.account-profile) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: var(--space-4);
+}
+
+#root main .account:has(.account-profile) {
+  width: 100%;
+}
+
+.account-profile h2 {
+  margin: var(--space-4) 0 var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.account-profile-top,
+.account-who,
+.account .account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.account-who {
+  justify-content: flex-start;
   margin-top: var(--space-3);
+}
+
+.account-avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-info);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.account-who b,
+.account-who small,
+.account .account-row b,
+.account .account-row small {
+  display: block;
+}
+
+.account-who b {
+  font-size: 1.25rem;
+}
+
+.account-who small,
+.account .account-row small,
+.account-profile > p {
+  color: var(--color-muted);
 }
 
 .account-profile dl {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-3);
-  border-top: 1px solid var(--color-border);
-  padding-block: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
 }
 
 .account-profile dd {
   margin: 0;
   font-weight: 600;
+}
+
+.account-profile dd.account-ok {
+  color: var(--tone-ok-fg);
+}
+
+.account-menus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-menus a {
+  display: block;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
+.account .account-row {
+  color: inherit;
+}
+
+.account-menus a:hover {
+  border-color: var(--color-primary-text);
+}
+
+.account .account-row:hover b {
+  text-decoration: underline;
+}
+
+.account-logout {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  text-align: right;
+}
+
+.account-home {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.account-home:hover {
+  border-color: var(--color-primary-text);
 }
 
 .account-search {
@@ -298,4 +427,77 @@
   .account td:nth-child(even) {
     grid-column: 1 / -1;
   }
+}
+
+/* 로그인·가입의 화면 이동 링크는 버튼 모양 */
+.auth-card .account-links a {
+  flex: 1;
+  padding: 10px var(--space-3);
+  border: 1px solid #bcd3e2;
+  border-radius: 8px;
+  background: var(--color-surface);
+  font-weight: 600;
+  text-align: center;
+}
+
+.auth-card .account-links a:hover {
+  background: #e0f2fe;
+}
+
+/* 좁은 화면에서는 카드 위 한 줄을 차지해 겹치지 않게 */
+@media (max-width: 1023px) {
+  .login-form .account-home {
+    position: static;
+    justify-self: end;
+    margin-bottom: var(--space-3);
+    white-space: nowrap;
+  }
+
+  .login .login-form {
+    align-content: start;
+  }
+}
+
+/* 감사 로그 표는 좁은 화면에서 항목 이름을 붙인 카드 */
+.account .audit-table td:first-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 1050px) {
+  .account .audit-table tr {
+    display: block;
+  }
+
+  .account .audit-table td {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    grid-column: auto;
+    grid-row: auto;
+    white-space: normal;
+  }
+
+  .account .audit-table td + td {
+    margin-top: var(--space-1);
+  }
+
+  .account .audit-table td::before {
+    content: attr(data-label);
+    color: var(--color-muted);
+  }
+}
+
+/* 직원 계정 생성도 본문 영역의 한가운데 */
+#root main:has(.account-create) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: var(--space-4);
+}
+
+#root main .account-create {
+  width: 100%;
+}
+
+#root main .account-create .auth-card {
+  margin-inline: auto;
 }

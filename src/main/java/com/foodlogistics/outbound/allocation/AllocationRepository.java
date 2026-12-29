@@ -1,8 +1,10 @@
 package com.foodlogistics.outbound.allocation;
 
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
+import com.foodlogistics.outbound.lotTrace.LotTraceRes;
 import com.foodlogistics.outbound.picking.PickingLine;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -20,6 +22,21 @@ public interface AllocationRepository extends JpaRepository<Allocation, Long> {
                   and l.product.organization.id = :organizationId
             """)
     Optional<InventoryLot> findLot(Long lotId, Long organizationId);
+
+    // LOT 번호 일부로 추적 후보 조회, 출고된 적 있는 LOT 먼저
+    @Query("""
+                select new com.foodlogistics.outbound.lotTrace.LotTraceRes$LotDto(
+                    l.id, l.lotNumber, p.name, count(distinct a.outboundOrder.id))
+                from InventoryLot l
+                join l.product p
+                left join Allocation a on a.inventoryLot = l
+                  and a.allocationStatus = com.foodlogistics.outbound.allocation.AllocationStatus.SHIPPED
+                where p.organization.id = :organizationId
+                  and (:keyword = '' or lower(l.lotNumber) like lower(concat('%', :keyword, '%')))
+                group by l.id, l.lotNumber, p.name
+                order by case when count(a.id) > 0 then 0 else 1 end, l.id desc
+            """)
+    List<LotTraceRes.LotDto> searchLots(Long organizationId, String keyword, Pageable pageable);
 
     // 리콜 등록 직렬화용 LOT 잠금
     @Lock(LockModeType.PESSIMISTIC_WRITE)

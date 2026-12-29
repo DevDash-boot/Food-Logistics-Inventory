@@ -9,6 +9,9 @@ import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
 import com.foodlogistics.outbound.customer.Customer;
 import com.foodlogistics.outbound.customer.CustomerRepository;
+import com.foodlogistics.outbound.picking.PickingRepository;
+import com.foodlogistics.outbound.picking.PickingStatus;
+import com.foodlogistics.outbound.picking.PickingTask;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +61,8 @@ class OutboundOrderDueFilterApiTest {
     ProductRepository productRepository;
     @Autowired
     OutboundOrderRepository outboundOrderRepository;
+    @Autowired
+    PickingRepository pickingRepository;
 
     private Organization organization;
     private Customer customer;
@@ -188,10 +193,40 @@ class OutboundOrderDueFilterApiTest {
     }
 
     @Test
+    void openOnly는_출고_완료와_취소를_뺀다() throws Exception {
+        order(OutboundStatus.REQUESTED, TODAY, OutboundPriority.HIGH);
+        order(OutboundStatus.ALLOCATED, TODAY, OutboundPriority.HIGH);
+        order(OutboundStatus.SHIPPED, TODAY, OutboundPriority.HIGH);
+        order(OutboundStatus.CANCELLED, TODAY, OutboundPriority.HIGH);
+
+        mockMvc.perform(get(BASE).param("openOnly", "true").param("priority", "HIGH"))
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+    }
+
+    @Test
+    void pickedOn은_그날_피킹을_완료한_요청만_나온다() throws Exception {
+        Long today = order(OutboundStatus.INSPECTING, TODAY);
+        completePicking(today, TODAY.plusHours(9));
+        completePicking(order(OutboundStatus.SHIPPED, TODAY), TODAY.minusSeconds(1));
+        order(OutboundStatus.INSPECTING, TODAY);
+
+        mockMvc.perform(get(BASE).param("pickedOn", TODAY.toLocalDate().toString()))
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(today));
+    }
+
+    @Test
     void 없는_납기_조건_값은_400이다() throws Exception {
         list("LATE")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    private void completePicking(Long orderId, LocalDateTime completedAt) {
+        PickingTask task = PickingTask.create(outboundOrderRepository.findById(orderId).orElseThrow());
+        ReflectionTestUtils.setField(task, "status", PickingStatus.COMPLETED);
+        ReflectionTestUtils.setField(task, "completedAt", completedAt);
+        pickingRepository.save(task);
     }
 
     private ResultActions list(String dueFilter) throws Exception {

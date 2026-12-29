@@ -53,14 +53,15 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                                                @Param("from") LocalDateTime from,
                                                @Param("toExclusive") LocalDateTime toExclusive);
 
-    // 출고 날짜·우선순위·출고일시·등록순 고정 목록 검색
+    // 작업 번호순 또는 출고 날짜·우선순위·출고일시·등록순 목록 검색
     @Query("""
             select pt from PickingTask pt
             where pt.outboundOrder.organization.id = :organizationId
             and (:status is null or pt.status = :status)
             and (:outboundOrderId is null or pt.outboundOrder.id = :outboundOrderId)
             and (:priority is null or pt.outboundOrder.priority = :priority)
-            order by cast(pt.outboundOrder.requestedDate as LocalDate) asc,
+            order by case when :byNumber = true then pt.id end asc,
+                     cast(pt.outboundOrder.requestedDate as LocalDate) asc,
                      case pt.outboundOrder.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
@@ -73,7 +74,15 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                              @Param("status") PickingStatus status,
                              @Param("outboundOrderId") Long outboundOrderId,
                              @Param("priority") com.foodlogistics.outbound.outboundOrder.OutboundPriority priority,
+                             @Param("byNumber") boolean byNumber,
                              Pageable pageable);
+
+    // 출고일 순 기본 검색
+    default Page<PickingTask> search(Long organizationId, PickingStatus status, Long outboundOrderId,
+                                     com.foodlogistics.outbound.outboundOrder.OutboundPriority priority,
+                                     Pageable pageable) {
+        return search(organizationId, status, outboundOrderId, priority, false, pageable);
+    }
 
     // 소요 시간 비교용
     record DurationRow(Long taskId, Long outboundOrderId, Long assigneeId, String assigneeName,

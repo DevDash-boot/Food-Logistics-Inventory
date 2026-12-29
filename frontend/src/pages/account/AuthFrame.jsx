@@ -14,11 +14,22 @@ export default function AuthFrame({ title, description, children }) {
           </span>
         </Link>
         <div className="login-copy">
-          <h2>입고부터 출고, 반품까지 하나의 기준으로.</h2>
-          <p>LOT와 유통기한을 기준으로 재고를 관리하고, 기한이 빠른 상품부터 출고합니다.</p>
+          <h2>
+            입고부터 출고, 반품까지
+            <br />
+            하나의 기준으로.
+          </h2>
+          <p>
+            LOT와 유통기한을 기준으로 재고를 관리하고,
+            <br />
+            기한이 빠른 상품부터 출고합니다.
+          </p>
         </div>
       </section>
       <div className="login-form">
+        <Link to="/" className="account-home">
+          ← 메인 화면으로
+        </Link>
         <section className="auth-card">
           <h1>{title}</h1>
           <p>{description}</p>

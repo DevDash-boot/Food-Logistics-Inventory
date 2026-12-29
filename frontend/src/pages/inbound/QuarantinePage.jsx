@@ -9,6 +9,7 @@ import { useResource } from './useResource.js'
 import { returnRequest } from './supplierReturn.js'
 import './inbound.css'
 import './quarantine.css'
+import { confirmDialog, toast } from '../../components/feedback.js'
 
 const dateTime = (value) => value?.slice(0, 16).replace('T', ' ')
 const count = (quantity) => quantity.toLocaleString('ko-KR') + '개'
@@ -18,7 +19,6 @@ export default function QuarantinePage({ history = false }) {
   const [query, setQuery] = useState({ page: 0, size: 10, sort: history ? 'processedAt,desc' : 'createdAt,desc' })
   const { data, error, reload } = useResource(history ? fetchSupplierReturns : fetchHolds, query)
   const [selected, setSelected] = useState(null)
-  const [notice, setNotice] = useState('')
   const [warning, setWarning] = useState('')
   const canReturn = !history && hasRole(user, INBOUND_WORKERS)
   const title = history ? '반송 이력' : '격리 재고'
@@ -32,7 +32,7 @@ export default function QuarantinePage({ history = false }) {
   function finish(result, message) {
     setSelected(null)
     setWarning(message)
-    setNotice(result ? selected.productName + ' ' + count(result.returnQuantity) +
+    toast(result ? selected.productName + ' ' + count(result.returnQuantity) +
       ' 반송 완료 · 격리 잔량 ' + count(result.remainingQuantity) : '')
     // 마지막 한 건을 전량 반송하면 이전 페이지로 이동한다.
     if (result?.remainingQuantity === 0 && data.content.length === 1 && query.page > 0) {
@@ -50,7 +50,6 @@ export default function QuarantinePage({ history = false }) {
       </div>
       <p>{history ? '거래처에 반송한 수량과 처리자를 확정 건별로 확인합니다.'
         : '입고 검수에서 불합격한 상품 중 격리 잔량이 있는 LOT입니다. 출고 가능 재고에서 제외됩니다.'}</p>
-      {notice && <p role="status" className="receiving-card">{notice}</p>}
       <ErrorText>{warning && <>{warning} <Link to="/inbound/return-to-supplier">반송 이력 확인</Link></>}</ErrorText>
       <div className="inbound-toolbar">
         <strong aria-live="polite">{data && '총 ' + data.totalElements.toLocaleString('ko-KR') + '건'}</strong>
@@ -139,8 +138,8 @@ function ReturnDialog({ hold, onClose, onFinish }) {
     if (busy) return
     try {
       const request = returnRequest(hold, quantity, reason)
-      if (!window.confirm(hold.supplierName + '에 ' + hold.productName + ' ' + count(request.returnQuantity) +
-        '를 반송할까요? 확정 후 취소할 수 없습니다.')) return
+      if (!await confirmDialog(hold.supplierName + '에 ' + hold.productName + ' ' + count(request.returnQuantity) +
+        '를 반송할까요? 확정 후 취소할 수 없습니다.', { danger: true })) return
       setBusy(true)
       const result = await returnToSupplier(hold.orderId, request)
       onFinish(result, '')

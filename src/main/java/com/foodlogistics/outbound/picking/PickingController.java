@@ -28,9 +28,10 @@ public class PickingController {
             @RequestParam(required = false) PickingStatus status,
             @RequestParam(required = false) Long outboundOrderId,
             @RequestParam(required = false) OutboundPriority priority,
+            @RequestParam(defaultValue = "false") boolean byNumber,
             @ParameterObject @AllowedSort({"id"}) Pageable pageable) {
         PageResponse<PickingRes.PickingTaskDto> res = pickingService
-                .search(principal.organizationId(), status, outboundOrderId, priority, pageable);
+                .search(principal.organizationId(), status, outboundOrderId, priority, byNumber, pageable);
         return ApiResponse.ok(res);
     }
 

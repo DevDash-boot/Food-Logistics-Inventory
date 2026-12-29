@@ -49,6 +49,12 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             and (:openOnly = false or o.status not in (
                     com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
                     com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
+            and (:pickedFrom is null or exists (
+                    select pt.id from PickingTask pt
+                    where pt.outboundOrder = o
+                    and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+                    and pt.completedAt >= :pickedFrom
+                    and pt.completedAt < :pickedTo))
             """,
             countQuery = """
                     select count(o) from OutboundOrder o
@@ -60,6 +66,12 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                     and (:openOnly = false or o.status not in (
                             com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
                             com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
+                    and (:pickedFrom is null or exists (
+                            select pt.id from PickingTask pt
+                            where pt.outboundOrder = o
+                            and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+                            and pt.completedAt >= :pickedFrom
+                            and pt.completedAt < :pickedTo))
                     """)
     Page<OutboundOrder> search(@Param("organizationId") Long organizationId,
                                @Param("status") OutboundStatus status,
@@ -67,6 +79,8 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                                @Param("toExclusive") LocalDateTime toExclusive,
                                @Param("priority") OutboundPriority priority,
                                @Param("openOnly") boolean openOnly,
+                               @Param("pickedFrom") LocalDateTime pickedFrom,
+                               @Param("pickedTo") LocalDateTime pickedTo,
                                Pageable pageable);
 
     // 출고 요청 목록을 우선순위순
@@ -81,6 +95,12 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
             and (:openOnly = false or o.status not in (
                     com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
                     com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
+            and (:pickedFrom is null or exists (
+                    select pt.id from PickingTask pt
+                    where pt.outboundOrder = o
+                    and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+                    and pt.completedAt >= :pickedFrom
+                    and pt.completedAt < :pickedTo))
             order by (case o.priority
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.HIGH then 0
                          when com.foodlogistics.outbound.outboundOrder.OutboundPriority.NORMAL then 1
@@ -98,6 +118,12 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                     and (:openOnly = false or o.status not in (
                             com.foodlogistics.outbound.outboundOrder.OutboundStatus.SHIPPED,
                             com.foodlogistics.outbound.outboundOrder.OutboundStatus.CANCELLED))
+                    and (:pickedFrom is null or exists (
+                            select pt.id from PickingTask pt
+                            where pt.outboundOrder = o
+                            and pt.status = com.foodlogistics.outbound.picking.PickingStatus.COMPLETED
+                            and pt.completedAt >= :pickedFrom
+                            and pt.completedAt < :pickedTo))
                     """)
     Page<OutboundOrder> searchOrderedByPriority(@Param("organizationId") Long organizationId,
                                                 @Param("status") OutboundStatus status,
@@ -106,6 +132,8 @@ public interface OutboundOrderRepository extends JpaRepository<OutboundOrder, Lo
                                                 @Param("priority") OutboundPriority priority,
                                                 @Param("sign") int sign,
                                                 @Param("openOnly") boolean openOnly,
+                                                @Param("pickedFrom") LocalDateTime pickedFrom,
+                                                @Param("pickedTo") LocalDateTime pickedTo,
                                                 Pageable pageable);
 
     // 우리 조직의 상태별 건수

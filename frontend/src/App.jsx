@@ -27,6 +27,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import AccountCreatePage from './pages/account/AccountCreatePage.jsx'
 import MyAccountPage from './pages/account/MyAccountPage.jsx'
 import UserManagementPage from './pages/account/UserManagementPage.jsx'
+import AuditLogPage from './pages/account/AuditLogPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
 import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
@@ -34,6 +35,7 @@ import OutboundDetailPage from './pages/outbound/OutboundDetailPage.jsx'
 import OutboundPage from './pages/outbound/OutboundPage.jsx'
 import OutboundStatementPage from './pages/outbound/OutboundStatementPage.jsx'
 import PickingManagePage from './pages/outbound/PickingManagePage.jsx'
+import RecallPage from './pages/outbound/RecallPage.jsx'
 import ReturnQualityPage from './pages/returnquality/ReturnQualityPage.jsx'
 import SubscriptionPage from './pages/subscription/SubscriptionPage.jsx'
 
@@ -55,6 +57,7 @@ function App() {
           <Route element={<RequireRole roles={ADMIN} />}>
             <Route path="users" element={<UserManagementPage />} />
             <Route path="users/new" element={<AccountCreatePage />} />
+            <Route path="users/audit-logs" element={<AuditLogPage />} />
           </Route>
           <Route path="forbidden" element={<ForbiddenPage />} />
           {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}
@@ -96,6 +99,7 @@ function App() {
             <Route path="inspection" element={<OutboundPage key="inspection" stage="inspection" />} />
             <Route path="confirmation" element={<OutboundPage key="confirmation" stage="confirmation" />} />
             <Route path="customers" element={<CustomerPage />} />
+            <Route path="recalls" element={<RecallPage />} />
             <Route path="orders/:id" element={<OutboundDetailPage />} />
             <Route path="orders/:id/statement" element={<OutboundStatementPage />} />
             <Route element={<RequireRole roles={OUTBOUND_WORKERS} />}>

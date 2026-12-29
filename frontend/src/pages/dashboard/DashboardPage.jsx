@@ -1,7 +1,8 @@
-// 대시보드: 전체 요약, 영역별 현황, 확인할 일, 차트, 구독과 게시판
+// 대시보드: 전체 요약, 확인할 일, 영역별 현황, 차트, 구독과 게시판
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/useAuth.js'
 import DashboardCharts from './DashboardCharts.jsx'
+import RecentWork from './RecentWork.jsx'
 import { SUBSCRIPTION_LABELS, inboundStages, outboundStages, returnStages, stockStages, today } from './flow.js'
 import { useDashboardData } from './useDashboardData.js'
 import './dashboard.css'
@@ -12,11 +13,31 @@ const sum = (stages) => (stages.some((stage) => stage.value == null) ? null : st
 const openSum = (stages) => sum(stages.filter((stage) => !stage.done))
 const day = (value) => value.slice(0, 10).replaceAll('-', '.')
 
+// 0이 아닌데 0%로 보이지 않게 표시
+const percentText = (value, total) => (value > 0 && value / total < 0.01 ? '1% 미만' : `${Math.round((value / total) * 100)}%`)
+
+// 요약 카드 아이콘 그림
+const ICONS = {
+  stock: 'M4 7l8-4 8 4v10l-8 4-8-4V7zm0 0l8 4 8-4M12 11v10',
+  inbound: 'M12 3v11m-4-4l4 4 4-4M4 15v5h16v-5',
+  outbound: 'M12 15V4m-4 4l4-4 4 4M4 15v5h16v-5',
+  progress: 'M20 12a8 8 0 1 1-3-6.2M20 4v5h-5',
+  returns: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 0 0-10',
+  subscription: 'M3 6h18v12H3zM3 10h18',
+}
+
 // 갈 화면이 있는 카드만 링크로 만든다
-function Kpi({ label, value, note, to, tone }) {
+function Kpi({ label, value, note, to, tone, icon }) {
   const Tag = to ? Link : 'div'
   return (
     <Tag to={to} className="kpi" data-tone={tone}>
+      {icon && (
+        <i className="cd-icon" data-icon={icon} aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d={ICONS[icon]} />
+          </svg>
+        </i>
+      )}
       <small>{label}</small>
       <strong>{value}</strong>
       {note && <span>{note}</span>}
@@ -25,14 +46,17 @@ function Kpi({ label, value, note, to, tone }) {
 }
 
 // 한 영역의 단계별 값. 입고와 출고는 합계에서 오늘 끝낸 건수를 뺀다
-function AreaPanel({ title, unit, stages, inProgress }) {
+function AreaPanel({ title, unit, stages, inProgress, share, extra }) {
   const total = stages.reduce((result, stage) => result + (stage.value ?? 0), 0)
   const headline = inProgress ? `처리 중 ${show(openSum(stages), unit)}` : `전체 ${show(sum(stages), unit)}`
   return (
     <section className="cd-panel">
       <div className="cd-panel-head">
         <h2>{title}</h2>
-        <span>{headline}</span>
+        <span>
+          {headline}
+          {extra && ` · ${extra}`}
+        </span>
       </div>
       <div className="cd-stages">
         {stages.map(({ label, value, notes, to, done }) => {
@@ -42,6 +66,7 @@ function AreaPanel({ title, unit, stages, inProgress }) {
               <small>{label}</small>
               <strong>{show(value)}</strong>
               <i style={{ '--level': `${total ? (value / total) * 100 : 0}%` }} />
+              {share && total > 0 && value != null && <span>전체의 {percentText(value, total)}</span>}
               {notes?.map((note) => (
                 <span key={note}>{note}</span>
               ))}
@@ -59,6 +84,7 @@ function SubscriptionPanel({ subscription }) {
       <div className="cd-panel-head">
         <h2>구독·결제</h2>
         {subscription && <span>{SUBSCRIPTION_LABELS[subscription.status]}</span>}
+        <Link to="/subscription">전체 보기</Link>
       </div>
       {subscription ? (
         <dl className="cd-facts">
@@ -84,20 +110,23 @@ const listNote = (list, failed, emptyText) =>
 
 function DashboardPage() {
   const { user } = useAuth()
-  const { summary, shipped, inbound, received, stock, returns, holds, disposals, subscription, pinned, open, stalled, partials, shortStocks, isOutboundWorker, failed } =
+  const { summary, shipped, inbound, received, stock, fillRate, returns, holds, disposals, subscription, pinned, notices, open, stalled, partials, shortStocks, recentInbound, recentOutbound, isOutboundWorker, failed } =
     useDashboardData()
 
   const inboundFlow = inboundStages(inbound, received)
   const outboundFlow = outboundStages(summary, shipped)
 
   const kpis = [
-    { label: '전체 재고', value: show(stock?.total, '개') },
-    { label: '오늘 입고', value: show(received?.orders, '건'), note: received && show(received.quantity, '개'), tone: 'info' },
-    { label: '오늘 출고', value: show(shipped?.orders, '건'), note: shipped && show(shipped.quantity, '개'), tone: 'ok', to: '/outbound' },
-    { label: '처리 중 입출고', value: show(openSum([...inboundFlow, ...outboundFlow]), '건') },
-    { label: '처리할 반품', value: show(returns && returns.REQUESTED + returns.INSPECTING, '건'), tone: 'warn' },
-    { label: '구독', value: subscription === undefined ? '-' : (subscription?.planName ?? '없음') },
+    { label: '전체 재고', icon: 'stock', value: show(stock?.total, '개'), to: '/inventory' },
+    { label: '오늘 입고', icon: 'inbound', value: show(received?.orders, '건'), note: received && show(received.quantity, '개'), tone: 'info', to: '/inbound/inspection?status=COMPLETED' },
+    { label: '오늘 출고', icon: 'outbound', value: show(shipped?.orders, '건'), note: shipped && show(shipped.quantity, '개'), tone: 'ok', to: '/outbound' },
+    { label: '처리 중 입출고', icon: 'progress', value: show(openSum([...inboundFlow, ...outboundFlow]), '건'), to: '/outbound' },
+    { label: '처리할 반품', icon: 'returns', value: show(returns && returns.REQUESTED + returns.INSPECTING, '건'), tone: 'warn', to: '/returns' },
+    { label: '구독', icon: 'subscription', value: subscription === undefined ? '-' : (subscription?.planName ?? '없음'), to: '/subscription' },
   ]
+
+  // 고정 공지를 앞에 두고 남는 자리는 최근 공지
+  const noticeRows = pinned && notices && [...pinned, ...notices.content.filter((post) => !post.pinned)].slice(0, 4)
 
   const alert = (count) => (count ? 'error' : undefined)
   const checks = [
@@ -110,8 +139,9 @@ function DashboardPage() {
         ]
       : []),
     { label: '입고 격리 처리 대기', count: holds, to: '/inbound/quality-holds', tone: alert(holds) },
-    { label: '만료 재고', count: stock?.expiredRows, tone: alert(stock?.expiredRows) },
-    { label: '폐기 승인 대기', count: disposals, tone: disposals ? 'warn' : undefined },
+    { label: '만료 재고', count: stock?.expiredRows, to: '/inventory?status=EXPIRED', tone: alert(stock?.expiredRows) },
+    // 폐기 승인 화면이 없어 만료 재고 목록으로
+    { label: '폐기 승인 대기', count: disposals, to: '/inventory?status=EXPIRED', tone: disposals ? 'warn' : undefined },
     { label: '처리 중인 인수인계', count: open?.totalElements, to: '/board/handovers' },
   ]
 
@@ -138,25 +168,32 @@ function DashboardPage() {
         </p>
       )}
 
+      <h2 className="ch-title">전체 현황</h2>
       <section className="kpis cd-kpis" aria-label="전체 요약">
         {kpis.map((kpi) => (
           <Kpi key={kpi.label} {...kpi} />
         ))}
       </section>
 
-      <div className="cd-grid">
-        <AreaPanel title="입고" unit="건" stages={inboundFlow} inProgress />
-        <AreaPanel title="출고" unit="건" stages={outboundFlow} inProgress />
-        <AreaPanel title="재고" unit="개" stages={stockStages(stock)} />
-        <AreaPanel title="반품" unit="건" stages={returnStages(returns)} />
-      </div>
-
       <h2 className="ch-title">확인할 일</h2>
-      <section className="kpis cd-kpis" aria-label="확인할 일">
+      <section className="kpis cd-kpis cd-checks" aria-label="확인할 일">
         {checks.map(({ count, ...check }) => (
           <Kpi key={check.label} {...check} value={show(count, '건')} />
         ))}
       </section>
+
+      <div className="cd-grid">
+        <AreaPanel title="입고" unit="건" stages={inboundFlow} inProgress />
+        <AreaPanel title="출고" unit="건" stages={outboundFlow} inProgress />
+        <AreaPanel title="재고" unit="개" stages={stockStages(stock)} share extra={fillRate != null && `창고 사용률 ${fillRate}%`} />
+        <AreaPanel title="반품" unit="건" stages={returnStages(returns)} />
+      </div>
+
+      <RecentWork
+        inbound={recentInbound}
+        outbound={recentOutbound}
+        emptyText={(list, name, text) => listNote(list, failed.includes(name), text)}
+      />
 
       <DashboardCharts summary={summary} summaryFailed={failed.includes('출고 현황')} />
 
@@ -164,17 +201,20 @@ function DashboardPage() {
         <SubscriptionPanel subscription={subscription} />
         <section className="cd-panel">
           <div className="cd-panel-head">
-            <h2>고정 공지</h2>
+            <h2>공지</h2>
             <Link to="/board/notices">전체 보기</Link>
           </div>
           <ul className="cd-list">
-            {pinned?.slice(0, 4).map((post) => (
+            {noticeRows?.map((post) => (
               <li key={post.id}>
-                <Link to={`/board/notices/${post.id}`}>{post.title}</Link>
+                <Link to={`/board/notices/${post.id}`}>
+                  {post.pinned && <span className="cd-pin" role="img" aria-label="고정" />}
+                  {post.title}
+                </Link>
               </li>
             ))}
-            {!pinned?.length && (
-              <li className="cd-empty">{listNote(pinned, failed.includes('공지'), '고정된 공지가 없습니다.')}</li>
+            {!noticeRows?.length && (
+              <li className="cd-empty">{listNote(noticeRows, failed.includes('공지'), '등록된 공지가 없습니다.')}</li>
             )}
           </ul>
         </section>

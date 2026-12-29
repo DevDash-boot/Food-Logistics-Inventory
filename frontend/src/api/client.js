@@ -147,4 +147,5 @@ async function dataOf(path, options) {
 export const get = (path, query) => dataOf(path, { query })
 export const post = (path, body) => dataOf(path, { method: 'POST', body })
 export const patch = (path, body) => dataOf(path, { method: 'PATCH', body })
+export const put = (path, body) => dataOf(path, { method: 'PUT', body })
 export const del = (path) => dataOf(path, { method: 'DELETE' })

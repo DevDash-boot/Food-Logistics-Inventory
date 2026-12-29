@@ -1,5 +1,5 @@
 // [C 담당] 출고 API 호출 함수(출고 요청, 할당, 피킹·검수, 확정)를 모아 둔다.
-import { del, get, patch, post } from './client.js'
+import { del, get, patch, post, put } from './client.js'
 
 const ORDERS = '/api/outbound-orders'
 
@@ -32,6 +32,24 @@ export const allocateOrder = (id) => post(`${ORDERS}/${id}/allocate`)
 // 재고 일부만 잡은 채 minutes분 넘게 기다리는 요청 (기본 하루)
 export const fetchPartialAllocations = (minutes = 1440) => get(`${ORDERS}/partial-allocations`, { minutes })
 export const releaseOrder = (id) => post(`${ORDERS}/${id}/release`)
+
+export const previewAllocation = (id) => get(`${ORDERS}/${id}/allocation-preview`)
+export const allocateBatch = (outboundOrderIds) => post(`${ORDERS}/allocate-batch`, { outboundOrderIds })
+
+// 당일 출고 마감 시각 (변경은 조직 관리자만)
+export const fetchCutoff = () => get('/api/outbound-settings')
+export const changeCutoff = (cutoffTime) => put('/api/outbound-settings/cutoff', { cutoffTime })
+
+// 검수 불합격 사유별 건수
+export const fetchFailReasons = (from, to) => get('/api/shipping-inspections/fail-reasons', { from, to })
+
+// LOT 리콜(등록·해제는 조직 관리자만)과 출고처 추적
+export const fetchRecalls = () => get('/api/lot-recalls')
+export const registerRecall = (lotId, reason) => post('/api/lot-recalls', { lotId, reason })
+export const releaseRecall = (id) => post(`/api/lot-recalls/${id}/release`)
+export const traceLot = (lotId) => get(`${ORDERS}/lot-trace`, { lotId })
+// LOT 번호 일부로 찾는 추적 후보
+export const searchLots = (keyword) => get(`${ORDERS}/lot-trace/lots`, { keyword })
 
 // 피킹 작업 목록. 응답 lines[]에 위치 코드, LOT 번호, 할당 수량, 피킹 수량이 있다. sort는 id만 허용된다.
 export const fetchPickingTasks = (query) => get('/api/picking-tasks', { sort: 'id', ...query })

@@ -10,6 +10,7 @@ import { useResource } from './useResource.js'
 import OrderForm from './OrderForm.jsx'
 import InspectionForm from './InspectionForm.jsx'
 import InspectionAction from './InspectionAction.jsx'
+import { confirmDialog, toast } from '../../components/feedback.js'
 
 const dateTime = (value) => value?.slice(0, 16).replace('T', ' ')
 const results = { PASSED: '합격', PARTIAL_PASS: '부분 합격', FAILED: '불합격' }
@@ -26,10 +27,9 @@ function Detail({ id, inspection }) {
   const [mode, setMode] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  const [notice, setNotice] = useState('')
 
   function saved(message) {
-    setNotice(message)
+    toast(message)
     setMode('')
     setFailure('')
     reload()
@@ -37,9 +37,8 @@ function Detail({ id, inspection }) {
 
   async function action(confirming) {
     const prompt = confirming ? '합격 수량 ' + passed + '개를 적치 대기로 확정할까요?' : '입고 요청을 취소할까요? 취소 후에는 검수할 수 없습니다.'
-    if (busy || !window.confirm(prompt)) return
+    if (busy || !(await confirmDialog(prompt, { danger: !confirming }))) return
     setBusy(true)
-    setNotice('')
     try {
       if (confirming) await confirmOrder(id)
       else await cancelOrder(id)
@@ -53,9 +52,8 @@ function Detail({ id, inspection }) {
   }
 
   async function undoInspection() {
-    if (busy || !window.confirm('검수 시작을 취소할까요? 입고 요청 상태로 돌아가 수정하거나 취소할 수 있습니다.')) return
+    if (busy || !(await confirmDialog('검수 시작을 취소할까요? 입고 요청 상태로 돌아가 수정하거나 취소할 수 있습니다.'))) return
     setBusy(true)
-    setNotice('')
     try {
       await cancelInspection(id)
       saved('검수 시작을 취소했습니다.')
@@ -92,7 +90,6 @@ function Detail({ id, inspection }) {
         <Link to="/inbound">← 입고 요청 목록</Link>
         <Link to={order?.status === 'INSPECTING' ? '/inbound/inspection?status=INSPECTING' : '/inbound/inspection'}>입고 검수 목록</Link>
       </div>
-      {notice && <p role="status">{notice}</p>}
       <ErrorText>{failure}</ErrorText>
       {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
         : !order ? <Loading />

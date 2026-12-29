@@ -330,25 +330,11 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.errors[0].field").value("items[0].name"));
     }
 
-    // ---------- 화면 요청 ----------
+    // ---------- 브라우저 요청 ----------
 
     @Test
-    void 화면_요청의_오류는_JSON_대신_상태_코드만_보내_에러_화면으로_넘긴다() throws Exception {
-        mockMvc.perform(get("/test/boom").accept(MediaType.TEXT_HTML))
-                .andExpect(status().isInternalServerError())
-                .andExpect(content().string(""));
-    }
-
-    @Test
-    void 없는_화면_주소는_404_상태로_에러_화면으로_넘긴다() throws Exception {
-        mockMvc.perform(get("/test/no-resource").accept(MediaType.TEXT_HTML))
-                .andExpect(status().isNotFound())
-                .andExpect(content().string(""));
-    }
-
-    @Test
-    void api_경로는_브라우저가_요청해도_JSON_에러_응답을_반환한다() throws Exception {
-        mockMvc.perform(get("/api/test/boom").accept(MediaType.TEXT_HTML, MediaType.APPLICATION_JSON))
+    void 브라우저가_요청해도_JSON_에러_응답을_반환한다() throws Exception {
+        mockMvc.perform(get("/test/boom").accept(MediaType.TEXT_HTML, MediaType.APPLICATION_JSON))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
     }

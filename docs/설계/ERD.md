@@ -1393,7 +1393,7 @@ erDiagram
 - 반송 시 격리 행을 잠그고 요청 잔량과 DB 잔량의 일치를 확인한 뒤 차감과 이력 저장을 같은 트랜잭션에서 처리한다. 두 테이블의 직원 컬럼은 `V20261218_2`에서 `processor`로 통일했다.
 - `ReceivingInspection.reason`은 최대 1,000자의 사유다. 전량 합격은 `NULL`로 저장한다. 전량 불합격 시 입력한 사유를 우선하고 빈 사유는 온도 이탈·소비기한 만료에 따라 자동 기록한다.
 - `BoardPost.post_type`: `NOTICE`, `HANDOVER`
-- `BoardPost.category`: `INBOUND`, `INVENTORY`, `OUTBOUND`, `QUALITY` (인수인계만)
+- `BoardPost.category`: `INBOUND`, `INVENTORY`, `OUTBOUND`, `QUALITY` (인수인계는 분류로 필수, 공지는 대상 파트로 선택이며 없으면 전체)
 - `BoardPost.status`: `OPEN`, `DONE` (인수인계만)
 - `SubscriptionPlan`: `ACTIVE`, `INACTIVE`
 - `BillingKey`: `ACTIVE`, `DELETED`

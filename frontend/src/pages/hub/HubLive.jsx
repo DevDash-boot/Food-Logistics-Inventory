@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { fetchInboundCounts, fetchInboundOrders, fetchPutawayTask, fetchPutawayTasks, fetchReceivedOn, fetchStock } from '../../api/hub.js'
 import { fetchAllocations, fetchOrder, fetchOrders, fetchPickingTask, fetchPickingTasks, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
 import { fetchLocations, fetchWarehouses } from '../../api/warehouse.js'
+import { useAuth } from '../../auth/useAuth.js'
 import { ORDER_SORT, toDateInput } from '../outbound/status.js'
 import HubInfo from './HubInfo.jsx'
 import { LEGEND, SHELF_LEGEND } from './hubData.js'
@@ -35,6 +36,15 @@ const JOB_API = {
   order: fetchOrder,
   putaways: async (status) => (await fetchPutawayTasks(status)).content,
   putaway: fetchPutawayTask,
+}
+
+// 화면을 나가 있던 동안 처리한 실적도 옮기게 사용자별 조회 상태 유지
+let jobFeed = null
+function jobFeedFor(userId) {
+  if (jobFeed?.userId !== userId) {
+    jobFeed = { userId, feed: createJobFeed(JOB_API) }
+  }
+  return jobFeed.feed
 }
 
 const VIEWS = [
@@ -106,7 +116,7 @@ function drawMap(canvas, motion) {
 
 // 카드가 가리는 자리를 빼고 평면도가 들어갈 여백
 function planInset(hub) {
-  if (hub.clientWidth < 900) {
+  if (hub.clientWidth < 900 || hub.classList.contains('is-clean')) {
     return { left: 8, right: 8, top: 8, bottom: 8 }
   }
   const area = hub.getBoundingClientRect()
@@ -147,6 +157,7 @@ function Ring({ value, label, tone }) {
 
 // 로그인 후 메인 화면. 숫자와 목록은 모두 서버에서 읽은 값이다
 function HubLive() {
+  const { user } = useAuth()
   const sceneRef = useRef(null)
   const sceneApi = useRef(null)
   const mapRef = useRef(null)
@@ -160,6 +171,8 @@ function HubLive() {
   const [liveError, setLiveError] = useState(false)
   const [view, setView] = useState('3d')
   const [routes, setRoutes] = useState(true)
+  const [pan, setPan] = useState(false)
+  const [clean, setClean] = useState(false)
   const [tip, setTip] = useState(null)
   const [target, setTarget] = useState(null)
   const [info, setInfo] = useState(null)
@@ -268,7 +281,7 @@ function HubLive() {
 
   useEffect(() => {
     let ignore = false
-    const feed = createJobFeed(JOB_API)
+    const feed = jobFeedFor(user.id)
     async function poll() {
       const jobs = await feed.poll()
       if (!ignore && jobs) {
@@ -280,7 +293,7 @@ function HubLive() {
       ignore = true
       stop()
     }
-  }, [])
+  }, [user.id])
 
   useEffect(() => {
     const tick = setInterval(() => setNow(new Date()), 1000)
@@ -304,6 +317,11 @@ function HubLive() {
     }
   }
 
+  function togglePan() {
+    setPan(!pan)
+    sceneApi.current?.setPan(!pan)
+  }
+
   function toggleRoutes() {
     const next = !routes
     setRoutes(next)
@@ -316,7 +334,7 @@ function HubLive() {
   const missing = ready ? null : liveError ? '불러오지 못했습니다' : '불러오는 중입니다'
 
   return (
-    <div ref={hubRef} className="hub">
+    <div ref={hubRef} className={clean ? 'hub is-clean' : 'hub'}>
       <div className="hub-scene">
         <div className="hub-canvas" ref={sceneRef} />
         <canvas className="hub-plan" ref={planRef} hidden={view !== '2d'} aria-label="2D 창고 평면도" />
@@ -337,7 +355,7 @@ function HubLive() {
 
       <section className="hub-kpis" aria-label="요약">
         {live.kpis.map((kpi) => (
-          <div key={kpi.key} className="hub-card hub-kpi" data-tone={kpi.tone}>
+          <Link key={kpi.key} to={kpi.to} className="hub-card hub-kpi" data-tone={kpi.tone}>
             <span className={`hub-icon hub-${kpi.tone}`}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d={KPI_ICONS[kpi.key]} />
@@ -349,7 +367,7 @@ function HubLive() {
                 {kpi.value} <em>{kpi.unit}</em>
               </strong>
             </div>
-          </div>
+          </Link>
         ))}
       </section>
 
@@ -370,8 +388,16 @@ function HubLive() {
           </button>
         </div>
         <div>
+          {view === '3d' && (
+            <button type="button" aria-pressed={pan} title="끌어서 화면 이동 (마우스 오른쪽 끌기로도 이동)" onClick={togglePan}>
+              화면 이동
+            </button>
+          )}
           <button type="button" aria-pressed={routes} onClick={toggleRoutes}>
             이동 경로
+          </button>
+          <button type="button" aria-pressed={clean} title="창고 화면만 크게 보기" onClick={() => setClean(!clean)}>
+            카드 숨기기
           </button>
         </div>
       </div>
@@ -385,12 +411,17 @@ function HubLive() {
             {live.events.length === 0 && <li className="hub-empty">{missing ?? '최근 입출고가 없습니다'}</li>}
             {live.events.map((event) => (
               <li key={event.id}>
-                <i className={`hub-dot hub-${event.tone}`} />
-                <time>{event.time}</time>
-                <span title={event.title}>
-                  {event.title}
-                  <small>{event.detail}</small>
-                </span>
+                <Link to={event.to}>
+                  <i className={`hub-dot hub-${event.tone}`} />
+                  <time>
+                    {event.time}
+                    <small>{event.when}</small>
+                  </time>
+                  <span title={event.title}>
+                    {event.title}
+                    <small>{event.detail}</small>
+                  </span>
+                </Link>
               </li>
             ))}
           </ul>
@@ -403,12 +434,14 @@ function HubLive() {
               const name = `${dock.kind === 'in' ? '입고' : '출고'} ${dock.id}`
               return (
                 <li key={`${dock.kind}${dock.id}`} title={dock.name}>
-                  <i className={`hub-dot hub-${dock.tone}`} />
-                  <span>
-                    {dock.kind === 'out' ? <Link to={`/outbound/orders/${dock.orderId}`}>{name}</Link> : name}
-                    <small>{dock.label}</small>
-                  </span>
-                  <b>{dock.text}</b>
+                  <Link to={dock.kind === 'out' ? `/outbound/orders/${dock.orderId}` : `/inbound/${dock.orderId}`}>
+                    <i className={`hub-dot hub-${dock.tone}`} />
+                    <span>
+                      {name}
+                      <small>{dock.label}</small>
+                    </span>
+                    <b>{dock.text}</b>
+                  </Link>
                 </li>
               )
             })}

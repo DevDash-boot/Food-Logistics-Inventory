@@ -15,7 +15,7 @@ public class PickingRes {
     // 피킹 작업 응답
     public record PickingTaskDto(Long id, Long outboundOrderId, OutboundStatus outboundStatus,
                                  PickingStatus pickingStatus, Long assigneeId, List<PickingLineDto> lines,
-                                 OutboundPriority priority, Long waveId) {
+                                 OutboundPriority priority, Long waveId, LocalDateTime requestedDate) {
         public PickingTaskDto(PickingTask pickingTask, List<PickingLine> sortedLines,
                               Map<Long, StockLocation> locations, Map<Long, String> lotNumbers,
                               Map<Long, LocalDate> expirations) {
@@ -23,7 +23,8 @@ public class PickingRes {
                     pickingTask.getOutboundOrder().getStatus(), pickingTask.getStatus(),
                     pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId(),
                     toLineDtos(sortedLines, locations, lotNumbers, expirations), pickingTask.getOutboundOrder().getPriority(),
-                    pickingTask.getWave() == null ? null : pickingTask.getWave().getId());
+                    pickingTask.getWave() == null ? null : pickingTask.getWave().getId(),
+                    pickingTask.getOutboundOrder().getRequestedDate());
         }
         private static List<PickingLineDto> toLineDtos(List<PickingLine> lines, Map<Long, StockLocation> locations,
                                                        Map<Long, String> lotNumbers,

@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/useAuth.js'
 import AuthFrame from './AuthFrame.jsx'
 import RoleFields from './RoleFields.jsx'
 import { accountRequest } from './accountForm.js'
+import { confirmDialog } from '../../components/feedback.js'
 
 export default function AccountCreatePage({ signup = false }) {
   const { isLoggedIn, user } = useAuth()
@@ -22,7 +23,7 @@ export default function AccountCreatePage({ signup = false }) {
     try {
       const body = accountRequest(new FormData(event.currentTarget), signup)
       if (!signup && body.roleCodes.includes('ORG_ADMIN') &&
-        !window.confirm(body.name + '님에게 조직 관리자 권한을 부여할까요?')) return
+        !await confirmDialog(body.name + '님에게 조직 관리자 권한을 부여할까요?')) return
       setBusy(true)
       if (signup) {
         await signUp(body)

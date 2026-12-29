@@ -20,10 +20,10 @@ function HubInfo({ info, onClose }) {
         </div>
       )}
       <dl>
-        {info.rows.map(([label, value], index) => (
+        {info.rows.map(([label, value, to], index) => (
           <div key={`${index}${label}`}>
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            <dd>{to ? <Link to={to}>{value}</Link> : value}</dd>
           </div>
         ))}
       </dl>

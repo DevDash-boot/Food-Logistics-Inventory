@@ -328,6 +328,7 @@ class SwaggerResponseSchemaTest {
         post("/api/outbound-orders/{id}/confirm", 200, null, orderId);
 
         getAt("/api/outbound-orders/lot-trace?lotId={lotId}", "/api/outbound-orders/lot-trace", lotId);
+        get("/api/outbound-orders/lot-trace/lots");
         // 리콜 응답의 pendingOrders에 담길 할당 상태 출고 요청
         allocationStock.addLot(5, lotId, product.getId(), lot.getExpirationDate(), 1);
         post("/api/outbound-orders/{id}/allocate", 200, null, newOrder(1).path("id").asLong());

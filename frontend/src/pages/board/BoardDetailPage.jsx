@@ -15,6 +15,7 @@ import { ErrorText, Loading } from '../../components/PageState.jsx'
 import BoardTabs from './BoardTabs.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './labels.js'
 import './board.css'
+import { confirmDialog } from '../../components/feedback.js'
 
 // 공지사항(kind='notices')과 인수인계(kind='handovers')의 상세 화면
 function BoardDetailPage({ kind }) {
@@ -26,6 +27,8 @@ function BoardDetailPage({ kind }) {
   const [post, setPost] = useState(null)
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
+  // 댓글 오류, id가 없으면 입력칸 아래
+  const [commentError, setCommentError] = useState(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -41,20 +44,21 @@ function BoardDetailPage({ kind }) {
   // 화면의 권한 검사는 편의 기능이다. 실제 검사는 서버가 한다.
   const canManage = isNotice ? isAdmin : post && (isAdmin || post.writerId === user.id)
 
-  async function run(action) {
+  async function run(action, showError = setError) {
     setBusy(true)
     setError('')
+    setCommentError(null)
     try {
       await action()
     } catch (e) {
-      setError(errorMessage(e))
+      showError(errorMessage(e))
     } finally {
       setBusy(false)
     }
   }
 
-  const remove = () =>
-    window.confirm('이 글을 삭제할까요? 삭제하면 되돌릴 수 없습니다.') &&
+  const remove = async () =>
+    (await confirmDialog('이 글을 삭제할까요? 삭제하면 되돌릴 수 없습니다.', { danger: true })) &&
     run(async () => {
       await (isNotice ? deleteNotice(id) : deleteHandover(id))
       navigate(`/board/${kind}`)
@@ -73,7 +77,7 @@ function BoardDetailPage({ kind }) {
       const created = await createComment(id, comment.trim())
       setPost((current) => ({ ...current, comments: [created, ...current.comments] }))
       setComment('')
-    })
+    }, (text) => setCommentError({ text }))
   }
 
   const removeComment = (commentId) =>
@@ -83,10 +87,10 @@ function BoardDetailPage({ kind }) {
         ...current,
         comments: current.comments.filter((c) => c.id !== commentId),
       }))
-    })
+    }, (text) => setCommentError({ id: commentId, text }))
 
   return (
-    <div className="bd">
+    <div className="bd bd-narrow">
       <div className="bd-top">
         <Link to={`/board/${kind}`} className="bd-btn">
           목록으로
@@ -103,7 +107,7 @@ function BoardDetailPage({ kind }) {
           <div className="bd-doc-head">
           <div className="bd-meta">
             {post.pinned && <b>고정 공지</b>}
-            {!isNotice && <b>{CATEGORY_LABELS[post.category]}</b>}
+            {post.category && <b>{CATEGORY_LABELS[post.category]}</b>}
             {!isNotice && (
               <span className="badge" data-tone={STATUS_TONES[post.status]}>
                 {STATUS_LABELS[post.status]}
@@ -152,6 +156,7 @@ function BoardDetailPage({ kind }) {
                         <span className="bd-sub">
                           작성자 {c.writerName} {formatDateTime(c.createdAt)}
                         </span>
+                        {commentError?.id === c.id && <ErrorText>{commentError.text}</ErrorText>}
                       </div>
                       {(isAdmin || c.writerId === user.id) && (
                         <button type="button" className="bd-btn" disabled={busy} onClick={() => removeComment(c.id)}>
@@ -174,6 +179,7 @@ function BoardDetailPage({ kind }) {
                   댓글 쓰기
                 </button>
               </form>
+              {commentError && !commentError.id && <ErrorText>{commentError.text}</ErrorText>}
             </section>
           )}
           </div>

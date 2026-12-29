@@ -60,7 +60,7 @@ frontend/
 
 | 파트 | 화면 (`pages/`) | API 호출 (`api/`) | 라우트 (`App.jsx`) |
 |---|---|---|---|
-| A 입고·사용자 | `pages/inbound/`, `pages/account/` | `api/inbound.js`, `api/putaway.js`, `api/users.js`, `api/auth.js` | 입고관리, 사용자 관리, 내 정보, 가입·로그인 |
+| A 입고·사용자 | `pages/inbound/`, `pages/account/` | `api/inbound.js`, `api/putaway.js`, `api/users.js`, `api/auth.js`, `api/audit.js` | 입고관리, 사용자 관리, 내 정보, 가입·로그인 |
 | B 재고·창고 | `pages/inventory/` | `api/inventory.js` | 재고·창고 주소 추가 |
 | C 출고·게시판 | `pages/outbound/`, `pages/board/` | `api/outbound.js`, `api/board.js` | 출고·게시판 주소 추가 |
 | D 반품·품질·구독 | `pages/returnquality/`, `pages/subscription/` | `api/returns.js`, `api/subscription.js` | 반품·구독 주소 추가 |
@@ -75,7 +75,7 @@ frontend/
 |---|---|---|
 | 가입·로그인 | `/signup`, `/login` | 새 조직과 첫 관리자 계정을 함께 생성한다. 가입 후 아이디만 로그인 화면에 전달한다. |
 | 내 정보 | `/me` | 로그인한 사용자가 상단이나 사이드바의 이름을 눌러 조직과 역할을 확인한다. |
-| 사용자 관리 | `/users`, `/users/new` | 조직 관리자만 직원을 검색·생성하고 역할과 활성 상태를 변경한다. 마지막 활성 관리자 보호는 서버가 검사한다. |
+| 사용자 관리 | `/users`, `/users/new`, `/users/audit-logs` | 조직 관리자만 직원을 검색·생성하고 역할과 활성 상태를 변경한다. 마지막 활성 관리자 보호는 서버가 검사한다. 감사 로그는 대상 종류와 번호로 거른다. |
 | 입고 요청 | `/inbound`, `/inbound/new`, `/inbound/:id` | 입고 번호로 상세를 연다. 입고 담당자와 관리자가 요청 등록·수정·취소 및 합격분 확정을 진행한다. |
 | 입고 검수 | `/inbound/inspection`, `/inbound/inspection/:id` | 실제 도착을 확인한 입고 담당자 또는 관리자가 검수 대기 목록에서 검수 시작을 누른다. 검수 중 목록에서 검수 입력을 눌러 LOT별 판정을 저장한다. 도착하지 않은 품목은 `미도착`으로 표시하고, 잘못 시작한 검수는 입고 상세의 `검수 시작 취소`로 되돌린다. |
 | 격리·반송 | `/inbound/quality-holds`, `/inbound/return-to-supplier` | 불합격 수량은 자동 격리된다. 입고 담당자와 관리자가 거래처 반송을 확정한다. 전량 반송한 건은 이력에서 확인한다. |

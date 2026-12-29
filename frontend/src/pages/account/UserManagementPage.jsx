@@ -8,6 +8,7 @@ import { useAuth } from '../../auth/useAuth.js'
 import { roleNames, selectedRoles } from './accountForm.js'
 import RoleFields from './RoleFields.jsx'
 import './account.css'
+import { toast } from '../../components/feedback.js'
 
 const initial = { keyword: '', status: '', roleCode: '', page: 0, size: 10, sort: 'id,desc' }
 
@@ -17,8 +18,12 @@ export default function UserManagementPage() {
   const [query, setQuery] = useState(initial)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState(state?.createdId ? state.createdId + ' 계정을 생성했습니다.' : '')
+  const createdId = state?.createdId
   const [editor, setEditor] = useState(null)
+
+  useEffect(() => {
+    if (createdId) toast(createdId + ' 계정을 생성했습니다.')
+  }, [createdId])
 
   useEffect(() => {
     let ignore = false
@@ -34,7 +39,7 @@ export default function UserManagementPage() {
   }, [query])
 
   function load(changes, message = '') {
-    setNotice(message)
+    toast(message)
     setResult(null)
     setError('')
     setQuery({ ...query, ...changes })
@@ -83,7 +88,6 @@ export default function UserManagementPage() {
           <button type="reset">초기화</button>
         </div>
       </form>
-      {notice && <p className="account-notice" role="status">{notice}</p>}
       <div className="account-toolbar">
         <strong aria-live="polite">{result && '총 ' + result.totalElements.toLocaleString('ko-KR') + '명'}</strong>
         <select aria-label="정렬 기준" value={query.sort} onChange={(e) => load({ sort: e.target.value, page: 0 })}>

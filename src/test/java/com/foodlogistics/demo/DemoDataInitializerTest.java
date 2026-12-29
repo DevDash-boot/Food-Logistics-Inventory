@@ -54,9 +54,9 @@ class DemoDataInitializerTest {
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(906);
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(908);
-        assertThat(count("select count(*) from return_order_tb")).isEqualTo(36);
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(920);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(909);
+        assertThat(count("select count(*) from return_order_tb")).isEqualTo(39);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
     }
 
@@ -67,7 +67,7 @@ class DemoDataInitializerTest {
         assertThat(orders("PICKING")).isEqualTo(15);
         assertThat(orders("ALLOCATED")).isEqualTo(40);
         assertThat(orders("WAITING_STOCK")).isEqualTo(9);
-        assertThat(orders("REQUESTED")).isEqualTo(29);
+        assertThat(orders("REQUESTED")).isEqualTo(30);
         assertThat(orders("CANCELLED")).isEqualTo(5);
         assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(40);
     }
@@ -109,6 +109,13 @@ class DemoDataInitializerTest {
     @Test
     void 반품_상태가_단계별로_나뉜다() {
         assertThat(returns("REQUESTED")).isEqualTo(8);
+        assertThat(returns("REJECTED")).isEqualTo(3);
+        assertThat(count("select count(*) from inbound_order_tb where status = 'INSPECTING'")).isEqualTo(4);
+        assertThat(count("select count(*) from putaway_task_tb where status = 'IN_PROGRESS'")).isEqualTo(3);
+        assertThat(count("select count(*) from putaway_task_tb where status = 'ON_HOLD'")).isEqualTo(3);
+        assertThat(count("select count(distinct b.id) from inventory_balance_tb b join inventory_lot_tb l on l.id = b.inventory_lot_id "
+                + "where b.available_quantity > 0 and l.expiration_date between current_date and dateadd('DAY', 7, current_date)"))
+                .isEqualTo(4);
         assertThat(returns("INSPECTING")).isEqualTo(6);
         assertThat(returns("RESTOCKED")).isEqualTo(12);
         assertThat(returns("DISPOSED")).isEqualTo(5);
@@ -129,15 +136,15 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(872);
-        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(16);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(882);
+        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(22);
     }
 
     @Test
     void 진행_중인_입고가_단계마다_두_자리다() {
         assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(18);
         assertThat(count("select count(*) from inbound_order_tb where status in ('PASSED', 'PARTIAL_PASSED')")).isEqualTo(12);
-        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(16);
+        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(22);
     }
 
     @Test
@@ -153,7 +160,7 @@ class DemoDataInitializerTest {
     void 다시_실행해도_중복_생성하지_않는다() {
         initializer.run();
 
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(908);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(909);
         assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(9);
     }
 
@@ -253,6 +260,24 @@ class DemoDataInitializerTest {
         assertThat(received).isBetween(300, 700);
         int minShipped = TODAY.getDayOfWeek().getValue() >= 6 ? 100 : 150;
         assertThat(shipped).isBetween(minShipped, 700);
+    }
+
+    // 화면에서 0건이나 평평한 그래프로 보이지 않는 데이터
+    @Test
+    void 납기_지연과_검수_불합격과_날짜별_변화가_있다() {
+        assertThat(jdbc.queryForObject("select count(*) from outbound_order_tb "
+                + "where status not in ('SHIPPED', 'CANCELLED') and cast(requested_date as date) < ?",
+                Integer.class, TODAY)).isEqualTo(3);
+        assertThat(count("select count(*) from shipping_inspection_tb where result = 'FAILED'")).isGreaterThanOrEqualTo(5);
+        assertThat(lastDays(14).stream().map(day -> onDay("select sum(available_delta) from inventory_transaction_tb "
+                + "where type = 'PUTAWAY' and cast(created_at as date) = ?", day)).distinct().count())
+                .isGreaterThanOrEqualTo(4);
+        assertThat(jdbc.queryForObject("select count(*) from picking_task_tb "
+                + "where status = 'IN_PROGRESS' and started_at < ?", Integer.class,
+                TODAY.atTime(19, 0))).isEqualTo(2);
+        // 처리 전 반품이 최신 번호
+        assertThat(jdbc.queryForList("select status from return_order_tb order by id desc limit 8", String.class))
+                .containsOnly("REQUESTED");
     }
 
     private List<LocalDate> days(String sql) {

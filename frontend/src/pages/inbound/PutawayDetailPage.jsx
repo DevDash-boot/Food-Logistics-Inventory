@@ -10,6 +10,7 @@ import { storage } from './receiving.js'
 import { completionRequest, taskStates, timeLabel, units } from './putaway.js'
 import './inbound.css'
 import './putaway.css'
+import { confirmDialog, toast } from '../../components/feedback.js'
 
 export default function PutawayDetailPage() {
   const { taskId } = useParams()
@@ -26,18 +27,16 @@ function TaskDetail({ id }) {
   const { user } = useAuth()
   const { data: task, error, reload } = useResource(fetchTask, id)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
   const canWrite = hasRole(user, PUTAWAY_WORKERS)
 
   async function run(action, message) {
     if (busy) return
     setBusy(true)
-    setNotice('')
     setFailure('')
     try {
       await action()
-      setNotice(message)
+      toast(message)
       reload()
     } catch (e) {
       // 다른 작업자가 먼저 처리했거나 응답이 유실된 경우 재전송하지 않고 최신 이력을 확인한다.
@@ -56,7 +55,6 @@ function TaskDetail({ id }) {
   const state = taskStates[task?.status]
   return (
     <>
-      {notice && <p className="receiving-card" role="status">{notice}</p>}
       <ErrorText>{failure}</ErrorText>
       {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
         : !task ? <Loading />
@@ -152,12 +150,12 @@ function PlacementForm({ task, busy, run }) {
   const location = locations?.find((item) => String(item.id) === locationId)
   const max = location && Math.min(task.remainingQuantity, location.remainingCapacity)
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     try {
       const body = completionRequest(task, location, quantity)
       const description = location.warehouseName + ' · ' + location.code + '에 ' + units(body.quantity)
-      if (!window.confirm(description + '를 적치할까요? 처리 즉시 재고에 반영됩니다.')) return
+      if (!await confirmDialog(description + '를 적치할까요? 처리 즉시 재고에 반영됩니다.')) return
       run(() => completeTask(task.taskId, body), description + '를 적치했습니다.')
     } catch (e) {
       setWarning(errorMessage(e))

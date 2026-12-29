@@ -134,10 +134,10 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
   const open = flow.some((step) => step.value == null) ? null : flow.reduce((sum, step) => sum + step.value, 0)
 
   const kpis = [
-    { key: 'stock', label: '전체 재고', value: count(stock), unit: '개', tone: 'amber' },
-    { key: 'out', label: '오늘 출고', value: count(shipped?.orders), unit: shipped ? `건 · ${count(shipped.quantity)}개` : '건', tone: 'green' },
-    { key: 'in', label: '오늘 입고', value: count(received?.orders), unit: received ? `건 · ${count(received.quantity)}개` : '건', tone: 'blue' },
-    { key: 'order', label: '처리 중 입출고', value: count(open), unit: '건', tone: 'purple' },
+    { key: 'stock', to: '/inventory', label: '전체 재고', value: count(stock), unit: '개', tone: 'amber' },
+    { key: 'out', to: '/outbound', label: '오늘 출고', value: count(shipped?.orders), unit: shipped ? `건 · ${count(shipped.quantity)}개` : '건', tone: 'green' },
+    { key: 'in', to: '/inbound/inspection?status=COMPLETED', label: '오늘 입고', value: count(received?.orders), unit: received ? `건 · ${count(received.quantity)}개` : '건', tone: 'blue' },
+    { key: 'order', to: '/dashboard', label: '처리 중 입출고', value: count(open), unit: '건', tone: 'purple' },
   ]
 
   const rings = [
@@ -164,14 +164,18 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
   const events = [
     ...(inbound ?? []).map((order) => ({
       at: order.createdAt,
+      when: '입고 등록',
       tone: order.status === 'FAILED' || order.status === 'CANCELLED' ? 'amber' : 'blue',
       title: `입고 #${order.inboundOrderId} ${order.supplierName ?? ''}`,
+      to: `/inbound/${order.inboundOrderId}`,
       detail: `(${INBOUND_LABELS[order.status] ?? order.status})`,
     })),
     ...(outbound ?? []).map((order) => ({
       at: order.requestedDate,
+      when: '출고 예정',
       tone: order.status === 'CANCELLED' ? 'amber' : 'purple',
       title: `출고 #${order.id} ${order.customerName ?? ''}`,
+      to: `/outbound/orders/${order.id}`,
       detail: `(${STATUS_LABELS[order.status] ?? order.status})`,
     })),
   ]

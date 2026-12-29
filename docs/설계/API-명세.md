@@ -10,7 +10,7 @@
 - 모든 재고 변경 API는 처리자와 참조 이력을 남긴다.
 - 개발 중에는 `local` 프로필에서 Swagger UI(`/swagger-ui.html`)로 API를 확인한다(#69). 기본 프로필과 `docker` 프로필에서는 꺼져 있다. 그룹은 `1-입고`, `2-재고`, `3-출고`, `4-반품`, `5-사용자`, `6-구독`, `7-게시판`이며 영역 패키지 기준이다([코드 컨벤션](코드-컨벤션.md)).
 - Swagger UI의 **Authorize**에 JWT를 넣고 호출한다(`Bearer ` 접두어 제외). 가입(`POST /api/organizations`)·로그인(`POST /api/auth/login`)·재발급(`POST /api/auth/refresh`)·로그아웃(`POST /api/auth/logout`)·`/api/health`는 문서에서 인증 제외로 표시하고, 에러 형식은 각 API의 `default` 응답으로 보인다.
-- 화면(mustache)은 `/api` 밖의 경로(`/`, `/login` 등)로 제공하며, 이 문서의 JSON 응답 규칙은 `/api`에만 적용한다. 업무 화면은 React SPA로 옮겼고, mustache 화면은 제거(#96) 전까지 이 방식으로 남는다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
+- 화면은 React SPA가 따로 배포되며 백엔드는 `/api` REST API만 제공한다([화면 SPA 전환 가이드](../가이드/화면-SPA-전환-가이드.md)).
 - `/api/**`는 JWT 인증이 필요하다(#66). 인증 없이 열리는 주소는 아래 "사용자·권한"을 따르고, CSRF는 끈다. 도메인 API의 역할별 권한 검사는 #13에서 적용하며, 적용 현황은 아래 "역할별 권한"을 따른다.
 - 다른 출처의 화면(React 개발 서버 등)은 환경 변수 `CORS_ALLOWED_ORIGINS`(쉼표 구분)에 적은 출처만 `/api`를 호출할 수 있다(#94). 기본값은 비어 있고(`local` 프로필만 `http://localhost:5173`), 같은 출처 호출은 영향이 없다. 허용 메서드는 `GET`·`POST`·`PUT`·`PATCH`·`DELETE`, 허용 요청 헤더는 `Authorization`·`Content-Type`·`Idempotency-Key`이며, 화면이 읽을 수 있게 `Authorization`·`Refresh-Token` 응답 헤더를 노출한다. 사전 요청(`OPTIONS`)은 토큰 없이 응답한다.
 - 응답·에러 형식(`ApiResponse`·`ErrorResponse`·`PageResponse`)과 공통 에러 코드는 구현되어 있다(#14). 아래 엔드포인트는 기준 설계이며 파트별 Issue에서 구현한다. 구현이 끝난 API는 "요청·응답 예시"에 상세를 적는다.
@@ -89,7 +89,7 @@
     - 클래스 단위 검증(예: 시작일이 종료일보다 앞서야 함)처럼 특정 필드가 없는 오류는 `field`가 `null`이다
   - `reason`: 해당 필드의 실패 사유. 서버 OS 언어나 요청 `Accept-Language`와 관계없이 한국어로 응답한다(`spring.web.locale: ko_KR` 고정)
 - `500`은 `message`를 고정 문구로 응답하고, 상세 원인은 서버 로그에만 남긴다.
-- 이 형식은 `/api` 요청과 HTML을 받지 않는 요청에 쓴다. `/api` 밖의 화면 주소를 브라우저(`Accept`에 `text/html`)로 요청하다 실패하면 JSON 대신 에러 화면(`templates/error/404`·`4xx`·`5xx`)을 보여 준다. React로 옮긴 화면의 오류는 프론트가 처리하고 이 형식은 `/api` 응답에만 쓴다. mustache 에러 화면은 이전을 마치면 제거한다(#96).
+- 이 형식은 브라우저 요청을 포함한 모든 요청의 오류에 쓴다. 화면의 오류 표시는 프론트가 처리한다.
 
 ### 공통 에러 코드표
 
@@ -1026,7 +1026,7 @@ LOT 상세의 `data` 예시
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 필수, #8) |
-| GET | `/api/outbound-orders?status=&priority=&dueFilter=&from=&to=&page=&size=` | 출고 요청 목록. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. `dueFilter`(#8)는 `OVERDUE`(오늘 0시 이전), `TODAY`(오늘), `SOON`(내일부터 3일 안)이고 출고 완료·취소 요청은 빼며 `from`·`to`와 함께 쓰면 겹치는 구간만 남는다. 없는 값은 400 `INVALID_REQUEST`(#9). 정렬 값이 같은 요청은 최근 등록순(`id` 내림차순)이다 |
+| GET | `/api/outbound-orders?status=&priority=&dueFilter=&openOnly=&pickedOn=&from=&to=&page=&size=` | 출고 요청 목록. `openOnly=true`는 출고 완료·취소 요청을 빼고, `pickedOn`(날짜)은 그날 피킹을 완료한 요청만 남긴다. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. `dueFilter`(#8)는 `OVERDUE`(오늘 0시 이전), `TODAY`(오늘), `SOON`(내일부터 3일 안)이고 출고 완료·취소 요청은 빼며 `from`·`to`와 함께 쓰면 겹치는 구간만 남는다. 없는 값은 400 `INVALID_REQUEST`(#9). 정렬 값이 같은 요청은 최근 등록순(`id` 내림차순)이다 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
 | PATCH | `/api/outbound-orders/{id}` | 출고 요청일·출고처·우선순위·상품 수량을 한 번에 변경(접수 상태만, #8) |
 | POST | `/api/outbound-orders/{id}/copy` | 지난 출고 요청 복사(`201`, #8) |
@@ -1042,6 +1042,7 @@ LOT 상세의 `data` 예시
 | POST | `/api/outbound-orders/allocate-batch` | 여러 출고 요청 일괄 할당(#6). 출고 날짜(`requestedDate`의 날짜)가 빠른 순, 같으면 우선순위가 높은 순, 같으면 출고일시가 빠른 순, 같으면 등록순으로 처리한다 |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
+| GET | `/api/outbound-orders/lot-trace/lots?keyword=` | 추적할 LOT 후보 검색(#8). LOT 번호에 `keyword`가 들어간 같은 조직 LOT를 대소문자 구분 없이 최대 20건 준다. 출고된 적 있는 LOT가 먼저이고 그 안에서는 최근 등록순이다. `keyword`가 비면 전체에서 고른다. 응답 `[{ lotId, lotNumber, productName, shippedCount }]` |
 | GET | `/api/outbound-orders/summary` | 출고 현황 요약(#8, #9). `statusCounts`(상태별 건수), `todayScheduled`(오늘 출고 예정), `urgentPending`(우선순위 `HIGH`이고 출고 완료·취소가 아닌 요청 수, 출고일 무관), `todayPickingCompleted`(오늘 완료한 피킹 작업 수), `overdue`(납기 초과 진행 중 요청 수, #8) |
 | POST | `/api/lot-recalls` | LOT 리콜 등록(`ORG_ADMIN`, `201`, #8) |
 | POST | `/api/lot-recalls/{id}/release` | LOT 리콜 해제(`ORG_ADMIN`, `200`, #8) |
@@ -1051,7 +1052,7 @@ LOT 상세의 `data` 예시
 | PATCH | `/api/customers/{id}` | 출고처 이름·주소 수정(#8) |
 | POST | `/api/customers/{id}/deactivate` | 출고처 사용 중지(#8) |
 | POST | `/api/customers/{id}/activate` | 출고처 다시 사용(#8) |
-| GET | `/api/picking-tasks?status=&outboundOrderId=&priority=&page=&size=` | 피킹 작업 목록(#9). `priority`(`HIGH`·`NORMAL`·`LOW`, 선택)는 출고 요청의 우선순위로 거른다. 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순으로 고정되고 `sort`는 순서에 영향이 없다 |
+| GET | `/api/picking-tasks?status=&outboundOrderId=&priority=&page=&size=` | 피킹 작업 목록(#9). `priority`(`HIGH`·`NORMAL`·`LOW`, 선택)는 출고 요청의 우선순위로 거른다. 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순이고 `sort`는 순서에 영향이 없다. `byNumber=true`면 작업 번호순이며 피킹 화면의 기본값이다. 응답에는 출고 일시 `requestedDate`가 들어간다 |
 | GET | `/api/picking-tasks/productivity?from=&to=` | 작업자별 피킹 생산성(#9). 완료일 기준 기간(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `assigneeId`, `assigneeName`, `completedCount`, `averageSeconds`(시작→완료 평균 초), `shortRate`(부족 라인/전체 라인, 0.0~1.0). `from`이 `to`보다 늦으면 400 |
 | GET | `/api/picking-tasks/productivity/daily?from=&to=&assigneeId=` | 생산성 일자별 추이(#9). `from`·`to`(`yyyy-MM-dd`)는 필수이고 둘 다 포함, 최대 92일. `assigneeId`는 선택(특정 작업자만). 응답 `[{ date, completedCount, averageSeconds, shortRate }]`를 날짜 오름차순으로 주며 작업이 없는 날은 0으로 채운다. 기간 누락·역전·92일 초과는 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/stalled?minutes=60` | 오래 방치된 진행 중 작업(#9). 시작한 지 `minutes`분(기본 60, 1 이상)이 넘은 `IN_PROGRESS` 작업을 오래된 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, startedAt, elapsedMinutes }]`. 담당자 재배정(`PATCH .../assignee`)과 이어 쓴다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |
@@ -1336,6 +1337,7 @@ API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목�
 | 상세 | 목록 항목, `content`, `updatedAt`, `comments`(최신순, 공지는 빈 목록). 인수인계 상세·수정·상태 변경 응답에 댓글을 담는다 |
 | 댓글 | `id`, `writerId`, `writerName`, `content`, `createdAt`, `updatedAt`(수정한 적 없으면 `null`) |
 
+- 공지 작성·수정의 `category`(`INBOUND`·`INVENTORY`·`OUTBOUND`·`QUALITY`)는 대상 파트 표시이며 생략하거나 `null`이면 전체다. 조회 권한은 바꾸지 않는다.
 - `GET /api/notices/pinned`는 오늘이 노출 기간 안인 고정 공지만 돌려준다. 시작일과 종료일 당일도 포함하며 기간이 없으면 항상 나온다. 목록과 상세에서는 기간 밖 공지도 보인다.
 
 #### 상태 코드

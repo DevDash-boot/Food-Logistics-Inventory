@@ -2,6 +2,7 @@ import { useState } from 'react'
 import * as api from '../../api/inventory.js'
 import { groups, pair, states, types, useAccess, useAction, useRead } from './model.js'
 import { Badge, Dialog, Field, Heading, Notice, Paged, Result, Select, Table } from './Shared.jsx'
+import { confirmDialog } from '../../components/feedback.js'
 
 function CategoryManager({ changed, close }) {
   const [group, setGroup] = useState('DAIRY')
@@ -31,8 +32,8 @@ function CategoryManager({ changed, close }) {
     <Notice error={action.error} />
     <Result read={read}>{rows => <Table headers={['상세 카테고리', '관리']} rows={rows} render={r => [
       r.name, <div className="iv-actions"><button onClick={() => setEdit(r)}>수정</button>
-        <button className="danger" onClick={() => {
-          if (confirm(r.name + ' 카테고리를 삭제할까요? 연결된 상품이 있으면 삭제할 수 없습니다.'))
+        <button className="danger" onClick={async () => {
+          if (await confirmDialog(r.name + ' 카테고리를 삭제할까요? 연결된 상품이 있으면 삭제할 수 없습니다.', { danger: true }))
             action.run(() => api.deleteCategory(r.id), done)
         }}>삭제</button></div>,
     ]} />}</Result>
@@ -118,8 +119,8 @@ export default function Products() {
     {edit && <Dialog busy={action.busy} close={() => setEdit(null)} title={!edit.id ? '상품 등록' : write ? '상품 수정' : '상품 상세'}>
       <Result read={edit.id ? detail : { data: {} }}>{item => <ProductForm item={item}
         save={body => action.run(() => api.saveProduct(edit.id, body), () => done('상품을 저장했습니다.'))}
-        remove={() => {
-          if (confirm(item.name + ' 상품을 삭제할까요? 재고가 남아 있으면 삭제할 수 없습니다.'))
+        remove={async () => {
+          if (await confirmDialog(item.name + ' 상품을 삭제할까요? 재고가 남아 있으면 삭제할 수 없습니다.', { danger: true }))
             action.run(() => api.deleteProduct(item.id), () => done('상품을 삭제했습니다.'))
         }} />}</Result>
       <Notice error={action.error} />

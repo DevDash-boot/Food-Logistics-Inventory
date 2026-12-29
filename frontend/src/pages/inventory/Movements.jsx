@@ -4,6 +4,7 @@ import { dateTime, phases, useAccess, useAction, useRead } from './model.js'
 import { Badge, Dialog, Field, Heading, Notice, Paged, Select } from './Shared.jsx'
 import { LocationRows, LocationSelect, WarehouseSelect } from './Locations.jsx'
 import MoveForm from './MoveForm.jsx'
+import { confirmDialog } from '../../components/feedback.js'
 
 const reasons = { MANUAL_CANCEL: '사용자 취소', INSUFFICIENT_STOCK: '가용 재고 부족', INSUFFICIENT_CAPACITY: '도착지 공간 부족' }
 
@@ -30,8 +31,8 @@ export default function Movements() {
   const read = useRead(api.movements, query)
   const action = useAction()
   const { request, write } = useAccess()
-  function transition(row, fn, verb) {
-    if (!confirm('#' + row.id + ' · ' + row.productName + ' ' + row.quantity + '개 이동을 ' + verb + '할까요?')) return
+  async function transition(row, fn, verb) {
+    if (!await confirmDialog('#' + row.id + ' · ' + row.productName + ' ' + row.quantity + '개 이동을 ' + verb + '할까요?')) return
     setMessage('')
     action.run(() => fn(row.id), data => {
       setMessage('#' + data.id + ' 이동 ' + phases[data.status])

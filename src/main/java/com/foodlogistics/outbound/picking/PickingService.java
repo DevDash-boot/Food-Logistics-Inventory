@@ -133,7 +133,15 @@ public class PickingService {
     public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
                                                           Long outboundOrderId, OutboundPriority priority,
                                                           Pageable pageable) {
-        Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, priority, pageable);
+        return search(organizationId, status, outboundOrderId, priority, false, pageable);
+    }
+
+    // byNumber면 작업 번호순
+    public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
+                                                          Long outboundOrderId, OutboundPriority priority,
+                                                          boolean byNumber, Pageable pageable) {
+        Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, priority,
+                byNumber, pageable);
         List<PickingRes.PickingTaskDto> content = toDtos(organizationId, pages.getContent());
         return PageResponse.from(new PageImpl<>(content, pages.getPageable(), pages.getTotalElements()));
     }
