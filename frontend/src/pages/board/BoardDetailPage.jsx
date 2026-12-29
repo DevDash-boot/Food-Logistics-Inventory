@@ -86,7 +86,7 @@ function BoardDetailPage({ kind }) {
     })
 
   return (
-    <div className="bd">
+    <div className="bd bd-narrow">
       <div className="bd-top">
         <Link to={`/board/${kind}`} className="bd-btn">
           목록으로

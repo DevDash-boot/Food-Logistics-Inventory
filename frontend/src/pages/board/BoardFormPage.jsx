@@ -10,6 +10,9 @@ import {
   updateNotice,
 } from '../../api/board.js'
 import { ErrorText } from '../../components/PageState.jsx'
+import { useAuth } from '../../auth/useAuth.js'
+import BoardTabs from './BoardTabs.jsx'
+import Chips from './Chips.jsx'
 import { CATEGORY_LABELS } from './labels.js'
 import './board.css'
 
@@ -19,6 +22,7 @@ function BoardFormPage({ kind }) {
   const navigate = useNavigate()
   const isNotice = kind === 'notices'
   const editing = Boolean(id)
+  const { user } = useAuth()
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
   const [pinned, setPinned] = useState(false)
@@ -74,52 +78,76 @@ function BoardFormPage({ kind }) {
     }
   }
 
+  const back = editing ? `/board/${kind}/${id}` : `/board/${kind}`
+
   return (
     <div className="bd">
+      <Link to={back} className="bd-back">
+        ← {editing ? '글로' : '목록으로'}
+      </Link>
       <div className="bd-top">
-        <h1>
-          {isNotice ? '공지' : '인수인계'} {editing ? '수정' : '쓰기'}
-        </h1>
+        <div>
+          <h1>
+            {isNotice ? '공지' : '인수인계'} {editing ? '수정' : '쓰기'}
+          </h1>
+          <p>{isNotice ? '현장 작업자에게 알릴 내용을 적습니다.' : '다음 담당자가 이어받을 일을 적습니다.'}</p>
+        </div>
+        {!editing && <BoardTabs create />}
       </div>
-      <div className="bd-body">
-      <form className="bd-form" onSubmit={submit}>
-        {!isNotice && (
+
+      <form className="bd-split bd-write" onSubmit={submit}>
+        <div className="bd-card bd-form">
+          {!isNotice && (
+            <div className="bd-field">
+              <span>분류</span>
+              <Chips
+                label="분류"
+                value={category}
+                options={Object.entries(CATEGORY_LABELS)}
+                onChange={setCategory}
+              />
+            </div>
+          )}
           <label>
-            분류
-            <select value={category} onChange={(e) => setCategory(e.target.value)}>
-              {Object.entries(CATEGORY_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            제목
+            <input value={title} maxLength={200} required onChange={(e) => setTitle(e.target.value)} />
           </label>
-        )}
-        <label>
-          제목
-          <input value={title} maxLength={200} required onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        <label>
-          내용
-          <textarea value={content} maxLength={10000} required onChange={(e) => setContent(e.target.value)} />
-        </label>
-        {isNotice && (
-          <label className="bd-check">
-            <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
-            목록 맨 위에 고정
+          <label>
+            내용
+            <textarea value={content} maxLength={10000} required onChange={(e) => setContent(e.target.value)} />
           </label>
-        )}
-        <ErrorText className="bd-gap">{error}</ErrorText>
-        <div className="bd-actions">
-          <button type="submit" className="bd-btn bd-btn-main" disabled={submitting}>
+          {isNotice && (
+            <label className="bd-check">
+              <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
+              목록 맨 위에 고정
+            </label>
+          )}
+        </div>
+
+        <aside className="bd-card bd-preview" aria-label="목록 노출 미리보기">
+          <b>목록 노출 미리보기</b>
+          <div className="bd-sample">
+            <div className="bd-row-badges">
+              {isNotice && pinned && (
+                <span className="badge" data-tone="error">
+                  고정 공지
+                </span>
+              )}
+              {!isNotice && <span className="bd-tag">{CATEGORY_LABELS[category]}</span>}
+            </div>
+            <p className="bd-row-title">{title || '제목 없음'}</p>
+            <p className="bd-excerpt">{content || '내용을 입력하면 여기에 보입니다.'}</p>
+            {!editing && <span className="bd-sub">{user.name}</span>}
+          </div>
+          <ErrorText>{error}</ErrorText>
+          <button type="submit" className="bd-btn bd-btn-main bd-block" disabled={submitting}>
             {editing ? '수정 저장' : '글 올리기'}
           </button>
-          <Link to={editing ? `/board/${kind}/${id}` : `/board/${kind}`} className="bd-btn">
+          <Link to={back} className="bd-btn bd-block">
             취소
           </Link>
-        </div>
+        </aside>
       </form>
-      </div>
     </div>
   )
 }
