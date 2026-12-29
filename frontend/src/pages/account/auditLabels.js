@@ -1,3 +1,6 @@
+import { ROLE_LABELS } from '../../auth/roleLabels.js'
+import { CANCEL_REASON_LABELS, STATUS_LABELS } from '../outbound/status.js'
+
 // 감사 로그의 대상과 행위 이름. 없는 값은 코드 그대로 표시
 export const TARGET_LABELS = {
   InboundOrder: '입고 요청',
@@ -98,4 +101,36 @@ export const ACTION_LABELS = {
   PAYMENT_FAILED: '결제 실패',
   PAYMENT_REFUNDED: '환불 완료',
   PAYMENT_REFUND_FAILED: '환불 실패',
+}
+
+// 서버가 변경 내용에 영문으로 저장하는 상태값
+const VALUE_LABELS = {
+  ...STATUS_LABELS,
+  ...CANCEL_REASON_LABELS,
+  ...ROLE_LABELS,
+  PASSED: '합격',
+  PARTIAL_PASSED: '부분 합격',
+  FAILED: '불합격',
+  RESTOCKABLE: '재입고 가능',
+  QUARANTINE: '격리',
+  DISPOSE: '폐기',
+  REJECT: '거부',
+  OPEN: '처리 중',
+  DONE: '처리 완료',
+  HIGH: '긴급',
+  NORMAL: '보통',
+  LOW: '낮음',
+  PENDING: '대기',
+  ACTIVE: '이용 중',
+  CANCEL_SCHEDULED: '해지 예약',
+  PAST_DUE: '연체',
+}
+
+// 사용자가 적은 메모는 그대로 두고 상태값과 일시만 변환
+export function summaryText(summary) {
+  const [body, ...memo] = summary.split('메모: ')
+  const translated = body
+    .replace(/\b[A-Z][A-Z_]+\b/g, (word) => VALUE_LABELS[word] ?? word)
+    .replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/g, '$1 $2')
+  return [translated, ...memo].join('메모: ')
 }

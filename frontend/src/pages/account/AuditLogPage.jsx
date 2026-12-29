@@ -3,7 +3,7 @@ import { fetchAuditLogs } from '../../api/audit.js'
 import { errorMessage } from '../../api/client.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
-import { ACTION_LABELS, TARGET_LABELS } from './auditLabels.js'
+import { ACTION_LABELS, TARGET_LABELS, summaryText } from './auditLabels.js'
 import './account.css'
 
 const initial = { targetType: '', targetId: '', page: 0, size: 20, sort: 'id,desc' }
@@ -81,7 +81,7 @@ export default function AuditLogPage() {
                   <td data-label="처리자">{log.username}</td>
                   <td data-label="행위">{ACTION_LABELS[log.action] ?? log.action}</td>
                   <td data-label="대상">{TARGET_LABELS[log.targetType] ?? log.targetType} #{log.targetId}</td>
-                  <td data-label="변경 내용">{log.changeSummary}</td>
+                  <td data-label="변경 내용">{summaryText(log.changeSummary)}</td>
                 </tr>
               ))}
             </tbody>
