@@ -4,6 +4,7 @@ import { errorMessage } from '../../api/client.js'
 import {
   fetchAssignees,
   fetchDailyProductivity,
+  fetchFailReasons,
   fetchPartialAllocations,
   fetchProductivity,
   fetchShortReasons,
@@ -15,6 +16,7 @@ import {
 import { ADMIN, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
+import CutoffSetting from './CutoffSetting.jsx'
 import { formatDateTime, toDateInput } from './status.js'
 import './outbound.css'
 import './picking.css'
@@ -81,14 +83,15 @@ function PickingManagePage() {
       fetchShortReasons(from, to),
       fetchShortStocks(),
       fetchPartialAllocations(),
+      fetchFailReasons(from, to),
     ])
       .then((results) => {
         if (!ignore) {
           // 한 영역이 실패해도 나머지는 보여 준다. 읽지 못한 값은 null이다
-          const [productivity, stalled, slow, shortReasons, shortStocks, partials] = results.map(
+          const [productivity, stalled, slow, shortReasons, shortStocks, partials, failReasons] = results.map(
             (result) => (result.status === 'fulfilled' ? result.value : null),
           )
-          setData({ productivity, stalled, slow, shortReasons, shortStocks, partials })
+          setData({ productivity, stalled, slow, shortReasons, shortStocks, partials, failReasons })
           setError('')
         }
       })
@@ -133,6 +136,8 @@ function PickingManagePage() {
           피킹 작업으로
         </Link>
       </div>
+
+      <CutoffSetting canChange={isAdmin} />
 
       <div className="ob-filter">
         <label>
@@ -331,6 +336,33 @@ function PickingManagePage() {
                         <td>{row.reason}</td>
                         <td>{row.lineCount}</td>
                         <td>{row.shortQuantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section>
+            <h2>검수 불합격 통계</h2>
+            <p className="ob-muted">위에서 고른 기간에 검수한 불합격을 사유별로 셉니다.</p>
+            {!data.failReasons?.length ? (
+              <NoRows rows={data.failReasons}>기간 안에 검수 불합격이 없습니다.</NoRows>
+            ) : (
+              <div className="ob-table-wrap">
+                <table className="ob-table">
+                  <thead>
+                    <tr>
+                      <th>사유</th>
+                      <th>건수</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.failReasons.map((row) => (
+                      <tr key={row.reason}>
+                        <td>{row.reason}</td>
+                        <td>{row.count}</td>
                       </tr>
                     ))}
                   </tbody>

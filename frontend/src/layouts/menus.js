@@ -44,6 +44,7 @@ export const MENUS = [
       { to: '/outbound/inspection', label: '출고 검수', roles: OUTBOUND_WORKERS },
       { to: '/outbound/confirmation', label: '출고 확정', roles: OUTBOUND_WORKERS },
       { to: '/outbound/customers', label: '출고처' },
+      { to: '/outbound/recalls', label: 'LOT 리콜·추적' },
     ],
   },
   { label: '반품·품질', icon: 'returns', to: '/returns' },

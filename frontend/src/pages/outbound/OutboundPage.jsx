@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { fetchOrders, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
+import { errorMessage } from '../../api/client.js'
+import { allocateBatch, fetchOrders, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
+import BatchResult from './BatchResult.jsx'
 import OutboundTable from './OutboundTable.jsx'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingTaskBoard from './PickingTaskBoard.jsx'
@@ -64,6 +66,11 @@ function OutboundPage({ stage }) {
   const [error, setError] = useState('')
   // 피킹 작업이 바뀌면 올려서 목록과 건수를 다시 읽는다.
   const [reloadKey, setReloadKey] = useState(0)
+  // 일괄 할당으로 고른 요청과 결과
+  const [selected, setSelected] = useState([])
+  const [batch, setBatch] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const canBatch = stage === 'allocation' && hasRole(user, OUTBOUND_WORKERS)
   // 달력은 min/max로 막히지만 직접 입력하면 뒤집힐 수 있다.
   const invalidRange = Boolean(from && to && from > to)
 
@@ -100,9 +107,30 @@ function OutboundPage({ stage }) {
       .catch((e) => setError(e.message))
   }, [stage])
 
+  // 조건이나 쪽이 바뀌면 보이지 않는 요청이 남지 않게 선택을 비운다
+  const movePage = (next) => {
+    setSelected([])
+    setPage(next)
+  }
   const change = (setter) => (value) => {
     setter(value)
-    setPage(0)
+    movePage(0)
+  }
+  const select = (ids, on) =>
+    setSelected((current) => [...current.filter((id) => !ids.includes(id)), ...(on ? ids : [])])
+
+  async function allocateSelected() {
+    if (!window.confirm(`선택한 ${selected.length}건을 긴급 우선, 출고일 순으로 할당할까요?`)) return
+    setBusy(true)
+    setError('')
+    try {
+      setBatch(await allocateBatch(selected))
+      setSelected([])
+      setReloadKey((key) => key + 1)
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+    setBusy(false)
   }
   const selectStatus = change(setStatus)
   const selectUrgent = change(setUrgent)
@@ -208,17 +236,32 @@ function OutboundPage({ stage }) {
       <ErrorText>{invalidRange && '시작일은 종료일보다 늦을 수 없습니다.'}</ErrorText>
       <ErrorText>{error}</ErrorText>
 
+      {canBatch && (
+        <div className="ob-row ob-batch">
+          <button
+            type="button"
+            className="ob-btn ob-btn-primary"
+            disabled={busy || selected.length === 0 || selected.length > 50}
+            onClick={allocateSelected}
+          >
+            일괄 할당 ({selected.length}건)
+          </button>
+          <span className="ob-muted">한 번에 50건까지 할당합니다.</span>
+        </div>
+      )}
+      {canBatch && batch && <BatchResult batch={batch} onClose={() => setBatch(null)} />}
+
       {!result ? (
         !error && <Loading />
       ) : result.content.length === 0 ? (
         <Empty>조건에 맞는 출고 요청이 없습니다.</Empty>
       ) : (
-        <OutboundTable orders={result.content} />
+        <OutboundTable orders={result.content} selected={canBatch ? selected : undefined} onSelect={select} />
       )}
 
       {result && result.totalPages > 1 && (
         <div className="ob-pager">
-          <button type="button" className="ob-btn" disabled={page === 0} onClick={() => setPage(page - 1)}>
+          <button type="button" className="ob-btn" disabled={page === 0} onClick={() => movePage(page - 1)}>
             이전
           </button>
           <span>
@@ -228,7 +271,7 @@ function OutboundPage({ stage }) {
             type="button"
             className="ob-btn"
             disabled={page + 1 >= result.totalPages}
-            onClick={() => setPage(page + 1)}
+            onClick={() => movePage(page + 1)}
           >
             다음
           </button>

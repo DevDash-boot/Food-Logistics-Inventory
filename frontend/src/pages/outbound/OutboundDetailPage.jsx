@@ -4,6 +4,7 @@ import { errorMessage } from '../../api/client.js'
 import * as api from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
+import AllocationPreview from './AllocationPreview.jsx'
 import OutboundEditForm from './OutboundEditForm.jsx'
 import OutboundHistory from './OutboundHistory.jsx'
 import ShortReasonField from './ShortReasonField.jsx'
@@ -54,6 +55,8 @@ function OutboundDetailPage() {
   // 피킹 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
   const [picks, setPicks] = useState({})
 
+  const [preview, setPreview] = useState(null)
+
   const reload = useCallback(async () => setData(await load(id)), [id])
 
   useEffect(() => {
@@ -78,6 +81,7 @@ function OutboundDetailPage() {
     setBusy(true)
     setError('')
     setEditError('')
+    setPreview(null)
     let done = true
     try {
       await action()
@@ -99,6 +103,18 @@ function OutboundDetailPage() {
     if (await run(action, null, setEditError)) {
       setEditing(false)
     }
+  }
+
+  // 재고를 바꾸지 않는 조회라 화면을 다시 읽지 않는다
+  async function showPreview() {
+    setBusy(true)
+    setError('')
+    try {
+      setPreview(await api.previewAllocation(id))
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+    setBusy(false)
   }
 
   async function copy() {
@@ -261,6 +277,10 @@ function OutboundDetailPage() {
         </div>
       </section>
 
+      {preview && preview.outboundOrderId === order.id && beforeAllocation && (
+        <AllocationPreview preview={preview} lines={order.lines} />
+      )}
+
       {activeAllocations.length > 0 && (
         <section className="ob-section">
           <h2>FEFO 할당 결과</h2>
@@ -389,6 +409,7 @@ function OutboundDetailPage() {
               ),
             'ob-btn-danger',
           )}
+          {!hasAllocated && button('할당 미리보기', showPreview)}
           {hasAllocated
             ? button('할당 해제', () => run(() => api.releaseOrder(id), '잡아 둔 재고를 풀까요?'))
             : button('FEFO 할당', () => run(() => api.allocateOrder(id)), 'ob-btn-primary')}

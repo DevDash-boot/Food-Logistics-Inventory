@@ -4,15 +4,27 @@ import { STATUS_LABELS, STATUS_TONES, formatDateTime } from './status.js'
 const quantityOf = (order) => order.lines.reduce((sum, line) => sum + line.requestedQuantity, 0)
 const to = (order) => `/outbound/orders/${order.id}`
 
-// 출고 목록 표
-function OutboundTable({ orders }) {
+// 출고 목록 표. selected를 주면 고르는 칸이 생긴다
+function OutboundTable({ orders, selected, onSelect }) {
   const navigate = useNavigate()
+
+  const allSelected = selected && orders.every((order) => selected.includes(order.id))
 
   return (
     <div className="ob-table-wrap">
       <table className="ob-table ob-table-cards">
         <thead>
           <tr>
+            {selected && (
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label="이 쪽 전체 선택"
+                  checked={allSelected}
+                  onChange={() => onSelect(orders.map((order) => order.id), !allSelected)}
+                />
+              </th>
+            )}
             <th>번호</th>
             <th>출고처</th>
             <th>출고일</th>
@@ -28,10 +40,20 @@ function OutboundTable({ orders }) {
               className="ob-row-link"
               onClick={(e) => {
                 // 번호 링크는 스스로 이동하고, 글자를 드래그해 선택한 경우는 이동하지 않는다.
-                if (e.target.closest('a') || window.getSelection()?.toString()) return
+                if (e.target.closest('a, input') || window.getSelection()?.toString()) return
                 navigate(to(order))
               }}
             >
+              {selected && (
+                <td data-label="선택">
+                  <input
+                    type="checkbox"
+                    aria-label={`출고 #${order.id} 선택`}
+                    checked={selected.includes(order.id)}
+                    onChange={(e) => onSelect([order.id], e.target.checked)}
+                  />
+                </td>
+              )}
               <td data-label="번호">
                 <Link to={to(order)}>#{order.id}</Link>
                 {order.priority === 'HIGH' && (

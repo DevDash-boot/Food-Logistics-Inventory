@@ -34,6 +34,7 @@ import OutboundDetailPage from './pages/outbound/OutboundDetailPage.jsx'
 import OutboundPage from './pages/outbound/OutboundPage.jsx'
 import OutboundStatementPage from './pages/outbound/OutboundStatementPage.jsx'
 import PickingManagePage from './pages/outbound/PickingManagePage.jsx'
+import RecallPage from './pages/outbound/RecallPage.jsx'
 import ReturnQualityPage from './pages/returnquality/ReturnQualityPage.jsx'
 import SubscriptionPage from './pages/subscription/SubscriptionPage.jsx'
 
@@ -96,6 +97,7 @@ function App() {
             <Route path="inspection" element={<OutboundPage key="inspection" stage="inspection" />} />
             <Route path="confirmation" element={<OutboundPage key="confirmation" stage="confirmation" />} />
             <Route path="customers" element={<CustomerPage />} />
+            <Route path="recalls" element={<RecallPage />} />
             <Route path="orders/:id" element={<OutboundDetailPage />} />
             <Route path="orders/:id/statement" element={<OutboundStatementPage />} />
             <Route element={<RequireRole roles={OUTBOUND_WORKERS} />}>
