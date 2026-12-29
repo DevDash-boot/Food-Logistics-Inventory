@@ -198,7 +198,7 @@ public class DemoDataInitializer {
                 new UserReq.SignupDto(ADMIN_ID, password, "강현우", "FLoW 식품물류센터"));
         Long orgId = admin.organizationId();
         Long userId = admin.id();
-        DemoTeam team = team(orgId);
+        DemoTeam team = team(new JwtPrincipal(userId, orgId, ADMIN_ID, List.of()));
         Long staffId = team.outbound().get(0);
 
         subscribe(orgId, userId);
@@ -292,20 +292,20 @@ public class DemoDataInitializer {
     }
 
     // 부서별 담당자, 관리자까지 9명
-    private DemoTeam team(Long orgId) {
+    private DemoTeam team(JwtPrincipal admin) {
         return new DemoTeam(
-                List.of(staff(orgId, "demo-inbound", "박준호", RoleCode.INBOUND_STAFF),
-                        staff(orgId, "demo-inbound2", "최유진", RoleCode.INBOUND_STAFF)),
-                List.of(staff(orgId, "demo-inventory", "정민수", RoleCode.INVENTORY_STAFF),
-                        staff(orgId, "demo-inventory2", "한지원", RoleCode.INVENTORY_STAFF)),
-                List.of(staff(orgId, STAFF_ID, "이서연", RoleCode.OUTBOUND_STAFF),
-                        staff(orgId, "demo-outbound2", "윤지호", RoleCode.OUTBOUND_STAFF)),
-                List.of(staff(orgId, "demo-quality", "오세영", RoleCode.QUALITY_STAFF),
-                        staff(orgId, "demo-quality2", "임수빈", RoleCode.QUALITY_STAFF)));
+                List.of(staff(admin, "demo-inbound", "박준호", RoleCode.INBOUND_STAFF),
+                        staff(admin, "demo-inbound2", "최유진", RoleCode.INBOUND_STAFF)),
+                List.of(staff(admin, "demo-inventory", "정민수", RoleCode.INVENTORY_STAFF),
+                        staff(admin, "demo-inventory2", "한지원", RoleCode.INVENTORY_STAFF)),
+                List.of(staff(admin, STAFF_ID, "이서연", RoleCode.OUTBOUND_STAFF),
+                        staff(admin, "demo-outbound2", "윤지호", RoleCode.OUTBOUND_STAFF)),
+                List.of(staff(admin, "demo-quality", "오세영", RoleCode.QUALITY_STAFF),
+                        staff(admin, "demo-quality2", "임수빈", RoleCode.QUALITY_STAFF)));
     }
 
-    private Long staff(Long orgId, String loginId, String name, RoleCode role) {
-        return userService.createUser(orgId,
+    private Long staff(JwtPrincipal admin, String loginId, String name, RoleCode role) {
+        return userService.createUser(admin,
                 new UserReq.CreateUserDto(loginId, password, name, Set.of(role))).id();
     }
 
