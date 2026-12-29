@@ -983,6 +983,62 @@ class SubscriptionServiceTest {
                 anyString(), anyString(), any(BigDecimal.class), anyString());
     }
 
+    @Test
+    void amountMismatchOnFirstPaymentFailsItAndAllowsAnotherBillingKey() {
+        RecoveryFixture fixture = createRecoveryFixture("mismatch-first");
+        fixture.payment().markFailed("이전 결제 실패");
+        BigDecimal wrongAmount = fixture.amount().add(BigDecimal.ONE);
+        given(portOnePaymentGateway.getBillingKeyDetails(anyString()))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+        given(portOnePaymentGateway.getPayment(anyString()))
+                .willAnswer(invocation -> new PortOnePaymentGateway.PaymentDetails(
+                        invocation.getArgument(0), "PAID", wrongAmount, java.time.LocalDateTime.now()))
+                .willAnswer(invocation -> new PortOnePaymentGateway.PaymentDetails(
+                        invocation.getArgument(0), "PAID", fixture.amount(), java.time.LocalDateTime.now()));
+
+        assertThatThrownBy(() -> subscribeWith(fixture, fixture.billingKey()))
+                .isInstanceOfSatisfying(ApiException.class, error ->
+                        assertThat(error.getErrorCode()).isEqualTo(ErrorCode.INVALID_STATE));
+        Payment mismatched = paymentRepository
+                .findFirstBySubscription_IdOrderByIdDesc(fixture.subscription().getId()).orElseThrow();
+        assertThat(mismatched.getId()).isNotEqualTo(fixture.payment().getId());
+        assertThat(mismatched.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(mismatched.getFailureReason()).contains("금액 불일치");
+        assertThat(fixture.subscription().getStatus()).isEqualTo(SubscriptionStatus.PENDING);
+
+        assertThat(subscribeWith(fixture, "new-billing-" + UUID.randomUUID()).status())
+                .isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Test
+    void amountMismatchOnRecoveryFailsItWithoutChargingAgain() {
+        RecoveryFixture fixture = createRecoveryFixture("mismatch-recovery");
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(fixture.paymentId(), "PAID",
+                        fixture.amount().add(BigDecimal.ONE), java.time.LocalDateTime.now()));
+
+        assertThatThrownBy(() -> subscribeWith(fixture, "new-billing-" + UUID.randomUUID()))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.FAILED);
+        // 이미 결제된 건이 있으므로 같은 요청에서 새 결제를 만들지 않는다.
+        verifyNoBillingRequest();
+        assertThat(auditLogRepository
+                .searchByOrganization(fixture.organization().getId(), PageRequest.of(0, 20)).getContent())
+                .extracting(AuditLog::getAction).containsExactly("PAYMENT_FAILED");
+    }
+
+    @Test
+    void paidResponseWithoutAmountKeepsPaymentReady() {
+        RecoveryFixture fixture = createRecoveryFixture("missing-amount");
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        fixture.paymentId(), "PAID", null, java.time.LocalDateTime.now()));
+
+        assertThatThrownBy(() -> subscribeWith(fixture, fixture.billingKey())).isInstanceOf(ApiException.class);
+        assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.READY);
+    }
+
     private SubscriptionRes subscribeWith(RecoveryFixture fixture, String billingKey) {
         return subscriptionService.subscribe(fixture.organization().getId(), fixture.user().getId(),
                 new SubscriptionReq(fixture.plan().getId(), billingKey));

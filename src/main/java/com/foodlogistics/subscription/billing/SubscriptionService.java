@@ -15,6 +15,7 @@ import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class SubscriptionService {
 
     private final UserRepository userRepository;
@@ -343,11 +345,7 @@ public class SubscriptionService {
         }
 
         if ("PAID".equals(payment.status())) {
-            if (payment.amount() == null
-                    || existing.amount().compareTo(payment.amount()) != 0
-                    || payment.paidAt() == null) {
-                throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
-            }
+            verifyPaidPayment(existing.paymentId(), existing.amount(), payment);
 
             return transactionTemplate.execute(status -> {
                 Subscription subscription = paymentCompletionService.completePaidPayment(
@@ -426,11 +424,7 @@ public class SubscriptionService {
         if (!"PAID".equals(verifiedPayment.status())) {
             throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제가 완료되지 않았습니다");
         }
-        if (verifiedPayment.amount() == null
-                || prepared.amount().compareTo(verifiedPayment.amount()) != 0
-                || verifiedPayment.paidAt() == null) {
-            throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
-        }
+        verifyPaidPayment(prepared.paymentId(), prepared.amount(), verifiedPayment);
         return transactionTemplate.execute(status -> {
             Subscription subscription = paymentCompletionService.completePaidPayment(
                     prepared.paymentId(),
@@ -562,6 +556,29 @@ public class SubscriptionService {
 
             return new SubscriptionRes(subscription);
         });
+    }
+
+    private void verifyPaidPayment(
+            String paymentId,
+            BigDecimal expectedAmount,
+            PortOnePaymentGateway.PaymentDetails payment
+    ) {
+        // 값이 빠진 응답은 결과를 확정할 수 없어 결제 대기 유지
+        if (payment.amount() == null || payment.paidAt() == null) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
+        }
+        if (expectedAmount.compareTo(payment.amount()) != 0) {
+            // 포트원에서는 이미 결제된 건이라 운영자의 취소 확인 필요
+            log.error("구독 결제 금액 불일치. paymentId={}, expected={}, actual={}",
+                    paymentId, expectedAmount, payment.amount());
+            // 대기로 남기면 다른 결제수단으로도 재신청할 수 없어 실패로 확정
+            markPaymentFailed(paymentId, "결제 금액 불일치, 플랜 " + expectedAmount.toPlainString()
+                    + "원, 포트원 " + payment.amount().toPlainString() + "원");
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "결제 금액이 플랜 가격과 달라 구독을 시작하지 않았습니다. 다시 신청해 주세요"
+            );
+        }
     }
 
     private void markPaymentFailed(String paymentId, String reason) {
