@@ -192,7 +192,7 @@
 | PATCH | `/api/users/{id}/status` | `ORG_ADMIN` | `{"status":"INACTIVE","adminPassword":"<현재 관리자 비밀번호>"}` 또는 `{"status":"ACTIVE"}` | `200`, `null` |
 | PATCH | `/api/users/{id}/roles` | `ORG_ADMIN` | `{"roleCodes":["INBOUND_STAFF","QUALITY_STAFF"],"adminPassword":"<현재 관리자 비밀번호>"}` | `200`, `null`. 전체 역할 교체 |
 
-역할 변경과 계정 비활성화는 요청마다 로그인한 관리자의 비밀번호를 본문에 보낸다. 재활성화는 기존처럼 상태만 전송한다. 관리자 계정은 인증 토큰에서 결정하며 대상 직원의 비밀번호는 사용하지 않는다.
+역할 변경과 계정 비활성화는 요청마다 로그인한 관리자의 비밀번호를 본문에 보낸다. 재활성화는 기존처럼 상태만 전송한다. 직원 생성과 재활성화도 처리 시점에 요청자가 `ACTIVE`인 `ORG_ADMIN`인지 DB에서 다시 확인하므로, 비활성화되거나 역할이 회수된 관리자는 만료 전 토큰이 남아 있어도 `403 FORBIDDEN`이다. 관리자 계정은 인증 토큰에서 결정하며 대상 직원의 비밀번호는 사용하지 않는다.
 
 - 누락·공백은 `400 VALIDATION_FAILED`이며 횟수에 포함하지 않는다. 비밀번호가 틀리면 `403 ADMIN_PASSWORD_MISMATCH`로 거부한다. 관리자 재확인 실패와 잠금 응답의 `message`에는 서버에 기록된 연속 실패 횟수와 제한 기준을 `(1/5)`부터 `(5/5)`까지 표시한다.
 - 로그인·역할 변경·비활성화의 연속 실패를 계정별로 합산한다. 5번째 실패부터 15분간 두 변경 요청은 `429 ADMIN_PASSWORD_LOCKED`, 로그인은 `401 LOGIN_FAILED`로 거부한다. 재시도해도 잠금 시간은 연장되지 않는다.
@@ -249,7 +249,7 @@
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
 | GET | `/api/inbound-orders`, `/api/inbound-orders/{id}`, `/api/inbound-orders/quality-holds`, `/api/inbound-orders/return-to-supplier` | 로그인 사용자, 본인 조직만 조회 | 적용 |
-| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection/start`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection/start`, `/api/inbound-orders/{id}/inspection/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/putaway-tasks`, `/api/putaway-tasks/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
 | POST | `/api/putaway-tasks/{id}/start`, `/api/putaway-tasks/{id}/complete`, `/api/putaway-tasks/{id}/hold` | `INBOUND_STAFF`, `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
@@ -475,6 +475,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | PATCH | `/api/inbound-orders/{id}` | 200 · 검수 전 거래처·예정일 변경 및 품목 추가·수정·삭제 |
 | POST | `/api/inbound-orders/{id}/cancel` | 200 · 검수 전 입고 요청 취소 |
 | POST | `/api/inbound-orders/{id}/inspection/start` | 200 · 상품 도착 확인 후 검수 시작, 본문 없이 호출 |
+| POST | `/api/inbound-orders/{id}/inspection/cancel` | 200 · 검수 결과 저장 전 검수 시작 취소, 본문 없이 호출 |
 | POST | `/api/inbound-orders/{id}/inspection` | 200 · 검수 중인 요청의 LOT별 판정 저장 및 LOT 생성, 불합격 수량 자동 격리 |
 | POST | `/api/inbound-orders/{id}/confirm` | 200 · 합격분만 적치 대기 전환 |
 | GET | `/api/inbound-orders/quality-holds` | 200 · 입고 불합격 격리 잔량 조회 |
@@ -526,6 +527,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 
 - 대기 목록은 `GET /api/inbound-orders?status=REQUESTED`, 진행 목록은 `GET /api/inbound-orders?status=INSPECTING`으로 조회한다. 화면을 닫아도 결과 저장 전까지 검수 중 상태를 유지한다.
 - 결과 저장은 `INSPECTING`에서만 가능하다. 시작 전 저장, 중복 시작·저장은 `409 INVALID_STATE`다. 결과 검증 실패 시 검수 중 상태를 유지한다.
+- 잘못 시작했거나 상품이 도착하지 않았으면 `POST /api/inbound-orders/{id}/inspection/cancel`로 되돌린다. `INSPECTING`에서만 가능하고 `REQUESTED`로 돌아가 수정·취소할 수 있다. 결과를 저장한 뒤에는 `409 INVALID_STATE`다.
 
 아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 현재 상세항목을 중복 없이 한 번씩 모두 보낸다. 상품 교체 전 ID가 포함되거나 추가된 품목이 누락되면 `400 VALIDATION_FAILED`로 거부된다. 상세를 다시 조회해 상품과 검수값을 확인한 후 재요청한다.
 
@@ -556,11 +558,11 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 }
 ```
 
-- `inspectionLines[].lots`에 한 개 이상의 LOT를 보낸다. 같은 상세항목 내 제조일과 소비기한의 날짜 조합은 중복될 수 없다. LOT별 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한은 거부한다. 소비기한이 지난 상품은 전량 불합격으로만 검수할 수 있다.
+- 도착한 품목은 `inspectionLines[].lots`에 한 개 이상의 LOT를 보낸다. 도착하지 않은 품목은 `lots`를 빈 배열로 보내면 실입고 수량 0으로 기록하고 LOT와 검수 행을 만들지 않는다. 모든 품목이 빈 배열이면 `400 VALIDATION_FAILED`이므로 검수 시작을 취소한다. 같은 상세항목 내 제조일과 소비기한의 날짜 조합은 중복될 수 없다. LOT별 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한은 거부한다. 소비기한이 지난 상품은 전량 불합격으로만 검수할 수 있다.
 - 측정 온도(℃)는 정수부 최대 두 자리, 소수부 최대 두 자리다. 냉장(0~10℃ 포함)과 냉동(-18℃ 이하)은 입력이 필수이고, 상온은 선택이다. 범위를 벗어나면 합격 수량이 0이어야 한다.
 - 사유는 최대 1,000자다. 전량 합격이면 `null`로 저장한다. 불합격 수량이 있으면 사유가 필요하다. 온도 이탈 또는 소비기한 만료로 전량 불합격하면 입력한 사유를 우선한다. 공백이거나 누락되면 `온도불량`, `소비기한 만료`, 두 조건 모두 해당하면 `소비기한 만료 , 온도불량`으로 기록한다.
 - 응답의 `data`는 `inboundOrderId`, `status`, `inspections[]`로 구성된다. 각 검수 기록에는 상세항목 ID, 상품명, 검수 ID·검수자·검수 시각(`inspectedAt`), 수량, 판정, 온도, 제조일시, 소비기한, 사유가 포함된다.
-- LOT별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 예시는 부분 합격 주문이다.
+- LOT별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 미도착 품목은 예정보다 적게 도착한 수량과 같이 판정에서 제외한다. 예시는 부분 합격 주문이다.
 
 #### 입고 확정
 
@@ -1242,6 +1244,8 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 
 - 구독이 유효하지 않으면 업무 변경 API는 `403`과 에러 코드 `SUBSCRIPTION_REQUIRED`를 반환한다.
 - 환불 불가·금액 초과·이미 환불된 결제는 `409`를 반환한다.
+- 환불 결과를 받지 못한 결제는 `REFUND_PENDING`으로 남는다. 같은 환불 API를 다시 호출하면 포트원 상태를 확인해 이어서 처리한다. 포트원이 취소 실패로 응답하면 `PAID`로 되돌리고 `409`를 반환하므로 다시 신청할 수 있다.
+- 첫 결제 결과를 받지 못한 구독은 새 빌링키로 다시 신청할 수 있다. 서버가 이전 결제를 먼저 조회해 결제됐으면 그대로 활성화하고 새로 청구하지 않는다.
 - 결제 금액 불일치와 서명 검증 실패는 `400`을 반환한다.
 
 ### 게시판 (#124)
@@ -1385,12 +1389,14 @@ API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목�
 
 | 영역 | 행위 |
 |---|---|
-| 입고 | `INBOUND_CREATED`, `INBOUND_UPDATED`, `INBOUND_CANCELLED`, `INBOUND_INSPECTED`, `INBOUND_CONFIRMED` |
+| 계정 | `USER_CREATED`, `USER_STATUS_CHANGED`, `USER_ROLES_CHANGED` |
+| 입고 | `INBOUND_CREATED`, `INBOUND_UPDATED`, `INBOUND_CANCELLED`, `INBOUND_INSPECTION_STARTED`, `INBOUND_INSPECTION_CANCELLED`, `INBOUND_INSPECTED`, `INBOUND_CONFIRMED`, `RETURNED_TO_SUPPLIER` |
 | 출고처 | `CUSTOMER_CREATED`, `CUSTOMER_UPDATED`, `CUSTOMER_DEACTIVATED`, `CUSTOMER_ACTIVATED` |
 | 적치 | `PUTAWAY_STARTED`, `PUTAWAY_PROCESSED`, `PUTAWAY_HELD` |
 | 재고 | `INVENTORY_PUTAWAY`, `INVENTORY_RETURN_RESTOCKED`, `INVENTORY_RETURN_QUARANTINED`, `INVENTORY_EXPIRED_QUARANTINED`, `INVENTORY_EXPIRED_DISPOSED` |
 | 반품 | `RETURN_REGISTERED`, `RETURN_INSPECTION_RECORDED`, `RETURN_RESTOCKED`, `RETURN_DISPOSED`, `RETURN_QUARANTINED` |
 | 폐기 신청 | `INVENTORY_DISPOSAL_REQUESTED`, `INVENTORY_DISPOSAL_APPROVED`, `INVENTORY_DISPOSAL_REJECTED`, `INVENTORY_DISPOSAL_PROCESSED` |
+| 구독·결제 | `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_RENEWED`, `SUBSCRIPTION_RENEWAL_FAILED`, `SUBSCRIPTION_CANCEL_SCHEDULED`, `SUBSCRIPTION_CANCEL_RESUMED`, `SUBSCRIPTION_CANCELLED`, `SUBSCRIPTION_BILLING_KEY_CHANGED`, `PAYMENT_PAID`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REFUND_FAILED` |
 
 ## 동시성 기준
 

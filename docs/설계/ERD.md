@@ -610,7 +610,7 @@ erDiagram
 | 테이블 | 관계와 수량 규칙 |
 |---|---|
 | `inbound_order_tb` | 조직·거래처별 입고 요청이다. 예정일은 `DATE`, 등록 시각은 `DATETIME(6)`이다. |
-| `inbound_line_tb` | 상품별 예정 수량을 저장한다. 검수 시작 후에도 실입고 수량은 `NULL`이며 검수 결과를 저장할 때 기록한다. |
+| `inbound_line_tb` | 상품별 예정 수량을 저장한다. 검수 시작 후에도 실입고 수량은 `NULL`이며 검수 결과를 저장할 때 기록한다. 미도착 품목은 0이다. |
 | `receiving_inspection_tb` | `inbound_line_id`로 상세항목을, `inspector`로 검수자를 참조한다. 주문별 검수는 한 번만 허용하며 상세항목 하나에 LOT별로 여러 검수 행을 저장한다. |
 | `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 검수 저장 후 검수 ID로 LOT 번호를 만들고 같은 트랜잭션에서 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 날짜만 사용한다. |
 | `quality_hold_tb` | 입고 불합격 LOT당 한 행을 생성한다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `processor`는 입고 검수자이며 공용 테이블에서는 NULL을 허용한다. |
@@ -1327,7 +1327,7 @@ erDiagram
 - `User`: `ACTIVE`, `INACTIVE`
 - `Role.roleCode`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
 
-- `InboundOrder`는 상품 도착을 확인하고 검수를 시작하면 `REQUESTED`에서 `INSPECTING`으로 바뀐다. 시작은 주문 상태와 감사 이력에 기록한다. 검수 결과를 저장할 때 LOT별 검수 행을 생성하고 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 요청 취소는 `CANCELLED`다.
+- `InboundOrder`는 상품 도착을 확인하고 검수를 시작하면 `REQUESTED`에서 `INSPECTING`으로 바뀐다. 시작은 주문 상태와 감사 이력에 기록한다. 결과 저장 전에 검수 시작을 취소하면 `REQUESTED`로 돌아간다. 검수 결과를 저장할 때 LOT별 검수 행을 생성하고 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 요청 취소는 `CANCELLED`다.
 - `ReceivingInspection.result`는 LOT별로 `PASSED`, `PARTIAL_PASS`, `FAILED`를 사용한다.
 - `PutawayTask`는 `PENDING → IN_PROGRESS → COMPLETED`로 진행한다. 부분 적치 후 잔량이 있으면 `IN_PROGRESS`를 유지한다. 보류와 재개는 `IN_PROGRESS → ON_HOLD → IN_PROGRESS`다. `CANCELLED`는 예약 상태이며 취소 API는 없다.
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
@@ -1358,7 +1358,7 @@ erDiagram
 - `SubscriptionPlan`: `ACTIVE`, `INACTIVE`
 - `BillingKey`: `ACTIVE`, `DELETED`
 - `Subscription`: `PENDING`, `ACTIVE`, `PAST_DUE`, `CANCEL_SCHEDULED`, `CANCELLED`
-- `Payment`: `READY`, `PAID`, `FAILED`, `PARTIAL_REFUNDED`, `REFUNDED`
+- `Payment`: `READY`, `PAID`, `FAILED`, `REFUND_PENDING`, `PARTIAL_REFUNDED`, `REFUNDED`
 - `InventoryTransaction.type`: `RECEIPT`, `PUTAWAY`, `ALLOCATION`, `RELEASE`, `SHIPMENT`, `RETURN`, `QUARANTINE`, `SUPPLIER_RETURN`, `ADJUSTMENT`, `DISPOSAL`, `MOVE_OUT`, `MOVE_IN`
   - 위치 이동은 출발 위치 `MOVE_OUT`과 도착 위치 `MOVE_IN` 두 건으로 기록한다.
   - 가용·할당·격리 증감량을 `available_delta`·`allocated_delta`·`quarantined_delta`에 각각 기록한다. 증가량은 양수, 감소량은 음수, 변동이 없으면 0이다. 예를 들어 10개 할당은 한 행에 `-10`, `+10`, `0`으로 기록한다. 원인 문서는 `reference_type`·`reference_id`로 연결한다.
