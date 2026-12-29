@@ -85,10 +85,6 @@
   text-decoration: none;
 }
 
-.cd-panel-head a:hover {
-  text-decoration: underline;
-}
-
 .cd-stages {
   display: grid;
   flex: 1;

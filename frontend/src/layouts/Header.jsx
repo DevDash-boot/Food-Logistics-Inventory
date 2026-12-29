@@ -45,7 +45,10 @@ function Header({ isHub, menuOpen, onOpenMenu, toggleRef }) {
             )}
           </nav>
           <div className="header-user">
-            <Link to="/me" className="account-link">{honorific(user)} · 내 정보</Link>
+            <span className="account-name">{honorific(user)}</span>
+            <Link to="/me" className="account-icon" aria-label="내 정보" title="내 정보">
+              <Icon name="user" />
+            </Link>
             <button type="button" className="logout-btn" onClick={logout}>
               로그아웃
             </button>

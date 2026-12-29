@@ -62,6 +62,7 @@ h3 {
 
 a {
   color: var(--color-info);
+  text-decoration: none;
 }
 
 :focus-visible {
