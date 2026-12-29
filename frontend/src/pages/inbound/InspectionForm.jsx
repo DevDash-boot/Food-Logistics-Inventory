@@ -18,18 +18,22 @@ async function loadTypes(order) {
 
 export default function InspectionForm({ order, onClose, onSaved }) {
   const { data: types, error, reload } = useResource(loadTypes, order)
-  const [lines, setLines] = useState(() => order.lineDetailRes.map((line) => ({ ...line, lots: [emptyLot()] })))
+  const [lines, setLines] = useState(() => order.lineDetailRes.map((line) => ({
+    ...line, lots: [emptyLot()], missing: false, missingReason: '',
+  })))
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
 
-  function changeLots(index, lots) {
-    setLines(lines.map((line, i) => i === index ? { ...line, lots } : line))
+  const missingCount = lines.filter((line) => line.missing).length
+  const allMissing = missingCount === lines.length
+
+  function changeLine(index, changes) {
+    setLines((current) => current.map((line, i) => i === index ? { ...line, ...changes } : line))
     setFailure('')
   }
 
-  function toggleMissing(index) {
-    setLines(lines.map((line, i) => i === index ? { ...line, missing: !line.missing } : line))
-    setFailure('')
+  function changeLots(index, lots) {
+    changeLine(index, { lots })
   }
 
   async function submit(event) {
@@ -37,7 +41,8 @@ export default function InspectionForm({ order, onClose, onSaved }) {
     if (busy) return
     try {
       const body = inspectionBody(lines, types)
-      if (!window.confirm('검수를 저장하면 수량을 수정할 수 없습니다. 불합격분은 자동 격리됩니다. 저장할까요?')) return
+      const summary = missingCount ? `미도착 ${missingCount}개 품목은 실입고 0개로 기록됩니다.\n` : ''
+      if (!window.confirm(summary + '검수를 저장하면 수량을 수정할 수 없습니다. 불합격분은 자동 격리됩니다. 저장할까요?')) return
       setBusy(true)
       await inspectOrder(order.inboundOrderId, body)
       onSaved('검수를 저장했습니다. 품목별 판정을 확인하세요.')
@@ -54,31 +59,36 @@ export default function InspectionForm({ order, onClose, onSaved }) {
         <button disabled={busy} onClick={onClose}>상세로 돌아가기</button>
       </div>
       <p>{order.supplierName} · 제조일이나 소비기한이 다르면 LOT를 추가하세요.</p>
+      <p>한 개도 오지 않은 품목만 미도착으로 선택하세요. 일부만 왔다면 실입고 수량을 입력하세요.</p>
       <p>검수 결과를 저장하기 전에 나가면 입력한 값은 사라집니다.{' '}
         <Link to="/inbound/inspection?status=INSPECTING">검수 중 목록</Link>
       </p>
       {error ? <ErrorText onRetry={reload}>{error}</ErrorText>
         : !types ? <Loading />
         : <form className="receiving-form" onSubmit={submit}>
-          {lines.map(({ inboundLineId, productName, productId, expectedQuantity, lots, missing }, i) => {
+          {lines.map(({ inboundLineId, productName, productId, expectedQuantity, lots, missing, missingReason }, i) => {
             const received = missing ? 0 : lots.reduce((sum, lot) => sum + Number(lot.receivedQuantity), 0)
             const diff = received - expectedQuantity
             return (
-              <fieldset key={inboundLineId} disabled={busy}>
+              <fieldset key={inboundLineId} disabled={busy} aria-label={productName}>
                 <div className="inbound-toolbar">
                   <h2>{productName} · {storage[types[productId]]}</h2>
                   <div className="receiving-actions">
-                    <button type="button" onClick={() => toggleMissing(i)}>
-                      {missing ? '도착으로 되돌리기' : '미도착'}
-                    </button>
+                    <label className="receiving-missing">
+                      <input type="checkbox" checked={missing}
+                        onChange={(event) => changeLine(i, { missing: event.target.checked })} />
+                      미도착
+                    </label>
                     {!missing && <button type="button" onClick={() => changeLots(i, [...lots, emptyLot()])}>+ LOT 추가</button>}
                   </div>
                 </div>
                 <p>예정 {expectedQuantity}개 · 실입고 {received}개
-                  {diff !== 0 && <strong className="receiving-diff"> · {Math.abs(diff)}개 {diff > 0 ? '초과' : '부족'}</strong>}
+                  {!missing && diff !== 0 && <strong className="receiving-diff"> · {Math.abs(diff)}개 {diff > 0 ? '초과' : '부족'}</strong>}
                 </p>
-                {missing && <p>도착하지 않은 품목입니다. LOT를 만들지 않고 실입고 0개로 저장합니다.</p>}
-                {!missing && lots.map((lot, j) => (
+                {missing ? <label className="receiving-lot">미도착 사유 (필수)
+                  <input required maxLength={1000} value={missingReason} placeholder="예시) 거래처 배송 누락"
+                    onChange={(event) => changeLine(i, { missingReason: event.target.value })} />
+                </label> : lots.map((lot, j) => (
                   <LotFields key={j} lot={lot} number={j + 1} type={types[productId]}
                     remove={lots.length > 1 ? () => changeLots(i, lots.filter((_, k) => k !== j)) : null}
                     change={(field, value) => changeLots(i, lots.map((item, k) => k === j ? { ...item, [field]: value } : item))} />
@@ -86,10 +96,10 @@ export default function InspectionForm({ order, onClose, onSaved }) {
               </fieldset>
             )
           })}
-          <ErrorText>{failure}</ErrorText>
+          <ErrorText>{allMissing ? '도착한 품목이 없습니다. 상세 화면에서 검수 시작을 취소하세요.' : failure}</ErrorText>
           <div className="inbound-toolbar">
-            <span>불합격 수량은 자동으로 격리됩니다.</span>
-            <button type="submit" disabled={busy}>{busy ? '저장 중…' : '검수 저장'}</button>
+            <span role="status">전체 {lines.length}품목 중 미도착 {missingCount}건 · 불합격 수량은 자동 격리됩니다.</span>
+            <button type="submit" disabled={busy || allMissing}>{busy ? '저장 중…' : '검수 저장'}</button>
           </div>
         </form>}
     </div>

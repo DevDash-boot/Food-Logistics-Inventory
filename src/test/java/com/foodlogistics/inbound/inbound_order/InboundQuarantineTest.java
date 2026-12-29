@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -94,10 +95,14 @@ class InboundQuarantineTest {
         return authentication(new UsernamePasswordAuthenticationToken(user, null, user.authorities()));
     }
 
+    private InboundOrderRes.InboundRes requestOrder() {
+        return inbound.createOrder(inspector, new InboundOrderReq.OrderReq(supplierId, LocalDate.now(),
+                List.of(new InboundOrderReq.LineReq(100, productId))));
+    }
+
     private Long inspect(int pass, int temperature) {
         var today = LocalDate.now();
-        var order = inbound.createOrder(inspector, new InboundOrderReq.OrderReq(supplierId, today,
-                List.of(new InboundOrderReq.LineReq(100, productId))));
+        var order = requestOrder();
         var lot = new InboundOrderReq.LotInspectionReq(100, today.minusDays(1).atStartOfDay(),
                 today.plusDays(10).atStartOfDay(), pass > 0 && pass < 100 ? "파손" : null,
                 BigDecimal.valueOf(temperature), pass, 100 - pass);
@@ -116,6 +121,80 @@ class InboundQuarantineTest {
         return post(RETURN, orderId).contentType(MediaType.APPLICATION_JSON).content("""
                 {"qualityHoldId":%d,"returnQuantity":%d,"reason":"납품처 회수","remainingQuantity":%d}
                 """.formatted(holdId, quantity, remaining));
+    }
+
+    private void expectDeleteConflict(String reason) throws Exception {
+        mvc.perform(delete("/api/products/{id}", productId).with(as(processor)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"))
+                .andExpect(jsonPath("$.message").value(reason));
+        var currentStatus = tx.execute(t -> em.find(Product.class, productId).getStatus());
+        assertThat(currentStatus).isEqualTo(InventoryStatus.ACTIVE);
+    }
+
+    @Test
+    void 입고_등록과_상품_삭제가_경합하면_한쪽만_성공한다() throws Exception {
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var createOrder = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(BASE).with(as(inspector)).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"supplierId":%d,"expectedDate":"%s","inboundLines":[{"productId":%d,"expectedQuantity":10}]}
+                        """.formatted(supplierId, LocalDate.now(), productId))).andReturn().getResponse().getStatus();
+            });
+            var deleteProduct = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(delete("/api/products/{id}", productId).with(as(processor)))
+                        .andReturn().getResponse().getStatus();
+            });
+            int created = createOrder.get(10, TimeUnit.SECONDS);
+            int deleted = deleteProduct.get(10, TimeUnit.SECONDS);
+            assertThat(List.of(created, deleted)).isIn(List.of(201, 409), List.of(409, 204));
+            tx.executeWithoutResult(t -> {
+                var status = em.find(Product.class, productId).getStatus();
+                var count = em.createQuery("select count(l) from InboundLine l where l.product.id = :product", Long.class)
+                        .setParameter("product", productId).getSingleResult();
+                assertThat(status).isEqualTo(created == 201 ? InventoryStatus.ACTIVE : InventoryStatus.DELETED);
+                assertThat(count).isEqualTo(created == 201 ? 1L : 0L);
+            });
+        }
+    }
+
+    @Test
+    void 입고_요청을_취소하면_상품을_삭제할_수_있다() throws Exception {
+        var orderId = requestOrder().inboundOrderId();
+        expectDeleteConflict("입고가 진행 중인 상품은 삭제할 수 없습니다.");
+        inbound.cancel(inspector, orderId);
+        mvc.perform(delete("/api/products/{id}", productId).with(as(processor)))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void 검수_도중에는_상품을_삭제할_수_없다() throws Exception {
+        var order = requestOrder();
+        inbound.startInspection(inspector, order.inboundOrderId());
+        expectDeleteConflict("입고가 진행 중인 상품은 삭제할 수 없습니다.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {100, 70})
+    void 합격과_부분합격_후_확정과_적치_대기까지_삭제를_막는다(int pass) throws Exception {
+        var order = inspect(pass, 4);
+        expectDeleteConflict("입고가 진행 중인 상품은 삭제할 수 없습니다.");
+        inbound.confirm(inspector, order);
+        expectDeleteConflict("입고가 진행 중인 상품은 삭제할 수 없습니다.");
+    }
+
+    @Test
+    void 전량_불합격이면_마지막_격리_잔량을_반송한_뒤에만_상품을_삭제할_수_있다() throws Exception {
+        var order = inspect(0, 15);
+        var hold = holdId(order);
+        expectDeleteConflict("격리 재고가 남아 있는 상품은 삭제할 수 없습니다.");
+        mvc.perform(send(order, hold, 99, 100).with(as(processor))).andExpect(status().isOk());
+        expectDeleteConflict("격리 재고가 남아 있는 상품은 삭제할 수 없습니다.");
+        mvc.perform(send(order, hold, 1, 1).with(as(processor))).andExpect(status().isOk());
+        mvc.perform(delete("/api/products/{id}", productId).with(as(processor)))
+                .andExpect(status().isNoContent());
     }
 
     @Test

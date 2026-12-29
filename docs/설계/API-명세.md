@@ -438,7 +438,15 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 - 보관 위치는 등록·조회·수정 응답에 `active`를 제공하고, PATCH에서 `{"active":false}` 또는 `{"active":true}`로 사용 여부를 바꾼다. 신규 보관 위치의 `active`는 `true`다.
 - 상품·거래처·창고·보관 위치의 DELETE는 요청 본문 없이 호출한다. 성공하면 저장된 행의 상태를 `DELETED`로 바꾸고 `204 No Content`를 반환한다. 보관 위치 삭제의 `warehouseId` 쿼리 파라미터는 필수다.
 - 일반 목록은 `DELETED`를 제외하고 `INACTIVE`는 포함한다. 삭제된 대상의 재삭제·수정, 삭제된 상품의 상세 조회, 삭제된 창고의 보관 위치 목록·등록은 `404`다.
-- 상품 삭제 시 해당 상품의 모든 LOT·보관 위치를, 보관 위치 삭제 시 해당 위치의 모든 LOT를 검사한다. 가용·할당·격리 수량 중 하나라도 양수이면 `409 CONFLICT`를 반환하고 상태를 유지한다. 재고 행이 없거나 모든 수량이 0이면 삭제할 수 있다. (#161)
+- 상품 삭제 시 해당 상품의 모든 LOT·보관 위치를, 보관 위치 삭제 시 해당 위치의 모든 LOT를 검사한다. 가용·할당·격리 수량 중 하나라도 양수이면 `409 CONFLICT`를 반환하고 상태를 유지한다. (#161)
+- `DELETE /api/products/{id}`는 위치 재고가 0이어도 아래 두 조건을 추가로 확인한다. 상품의 진행 중 입고, 미처리 격리, 위치 재고를 순서대로 검사해 처음 걸린 사유를 반환한다. (2026-12-29 확인)
+
+  | 삭제 차단 조건 | 응답 |
+  |---|---|
+  | 같은 조직의 입고 상세에 해당 상품이 있고 주문 상태가 `REQUESTED`, `INSPECTING`, `PASSED`, `PARTIAL_PASSED`, `PUTAWAY_PENDING` 중 하나 | `409 CONFLICT` · 입고가 진행 중인 상품은 삭제할 수 없습니다. |
+  | 해당 상품의 LOT에 `HELD` 상태이고 `remainingQuantity > 0`인 격리 건이 있음 | `409 CONFLICT` · 격리 재고가 남아 있는 상품은 삭제할 수 없습니다. |
+
+  입고 요청 취소나 품목 교체 후에는 남은 입고 건을 다시 확인한다. 전량 불합격 후에도 격리 잔량이 있으면 삭제를 거부한다. 진행 중 입고, 격리 잔량, 위치별 잔여 재고가 모두 없으면 `204`이며 이후 상품 상세 조회는 `404`다.
 - 삭제되지 않은 보관 위치가 하나라도 있으면 창고 삭제는 `409`다. 논리 삭제한 행도 SKU·코드의 기존 중복 검사에 포함된다.
 
 #### 상품 카테고리 (#4)
@@ -523,11 +531,14 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 
 #### 검수
 
+입고 화면 개발자와 검수 담당자가 참고할 일부 품목 미도착 처리 규칙(#174)은 2026-12-29에 로컬 MySQL에서 확인했다.
+
 입고 담당자 또는 조직 관리자가 실제 상품 도착을 확인한 후 `POST /api/inbound-orders/{id}/inspection/start`를 먼저 호출한다. 요청 본문은 없으며 성공하면 `200`과 `data: null`을 반환한다. `REQUESTED`에서만 시작할 수 있고, 시작 시점부터 수정·취소가 차단된다. 시작한 사용자와 처리 시각을 감사 이력에 기록한다.
 
 - 대기 목록은 `GET /api/inbound-orders?status=REQUESTED`, 진행 목록은 `GET /api/inbound-orders?status=INSPECTING`으로 조회한다. 화면을 닫아도 결과 저장 전까지 검수 중 상태를 유지한다.
 - 결과 저장은 `INSPECTING`에서만 가능하다. 시작 전 저장, 중복 시작·저장은 `409 INVALID_STATE`다. 결과 검증 실패 시 검수 중 상태를 유지한다.
 - 잘못 시작했거나 상품이 도착하지 않았으면 `POST /api/inbound-orders/{id}/inspection/cancel`로 되돌린다. `INSPECTING`에서만 가능하고 `REQUESTED`로 돌아가 수정·취소할 수 있다. 결과를 저장한 뒤에는 `409 INVALID_STATE`다.
+- 기존 입고에 이미 삭제된 상품이 있으면 검수 시작과 결과 저장 모두 `409 INVALID_STATE`로 거부하며 `message`에 해당 상품 코드(SKU)를 표시한다. 시작 실패 시 `REQUESTED`, 저장 실패 시 `INSPECTING`을 유지한다. 검수·LOT는 생성되지 않는다. 이미 검수 중이면 `POST /api/inbound-orders/{id}/inspection/cancel`로 검수 시작을 취소한다. `REQUESTED` 상태에서 해당 품목을 교체하거나 입고 요청을 취소할 수 있다.
 
 아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 현재 상세항목을 중복 없이 한 번씩 모두 보낸다. 상품 교체 전 ID가 포함되거나 추가된 품목이 누락되면 `400 VALIDATION_FAILED`로 거부된다. 상세를 다시 조회해 상품과 검수값을 확인한 후 재요청한다.
 
@@ -558,15 +569,44 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 }
 ```
 
-- 도착한 품목은 `inspectionLines[].lots`에 한 개 이상의 LOT를 보낸다. 도착하지 않은 품목은 `lots`를 빈 배열로 보내면 실입고 수량 0으로 기록하고 LOT와 검수 행을 만들지 않는다. 모든 품목이 빈 배열이면 `400 VALIDATION_FAILED`이므로 검수 시작을 취소한다. 같은 상세항목 내 제조일과 소비기한의 날짜 조합은 중복될 수 없다. LOT별 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한은 거부한다. 소비기한이 지난 상품은 전량 불합격으로만 검수할 수 있다.
+- 도착한 품목은 `inspectionLines[].lots`에 한 개 이상의 LOT를 보내고 `missingReason`은 비워 둔다. 같은 상세항목 내 제조일과 소비기한의 날짜 조합은 중복될 수 없다. LOT별 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한은 거부한다. 소비기한이 지난 상품은 전량 불합격으로만 검수할 수 있다.
+- 일부 품목이 전혀 도착하지 않았으면 해당 항목도 `{"inboundLineId": 4, "lots": [], "missingReason": "배송 누락"}`처럼 보낸다. 사유는 공백만 입력할 수 없고 최대 1,000자다. 모든 품목이 미도착이면 `400 VALIDATION_FAILED`로 거부한다. 이때 결과 저장 전까지 검수 시작을 취소할 수 있다.
+- 검수 판정과 응답의 `inspections[]`에는 도착한 LOT만 포함한다. 한 품목이 미도착이어도 도착한 LOT가 모두 합격이면 주문은 `PASSED`다. 예정 수량보다 적게 도착한 품목은 실제 수량으로 LOT를 입력한다.
+- `GET /api/inbound-orders/{id}`의 `lineDetailRes[]`에서 미도착 품목은 한 행으로 반환한다. `receivedQuantity`는 0이고 `missingReason`에는 앞뒤 공백을 제거한 사유가 들어간다. `inspectionId`, `lotId`, `lotReceivedQuantity`, `result`는 `null`이다. 격리와 적치 작업은 생성하지 않는다.
+- 미도착 품목 자체를 요청에서 빼거나, 사유를 누락하거나, 도착 LOT에 미도착 사유를 함께 보내면 `400 VALIDATION_FAILED`로 거부한다. 주문은 `INSPECTING`을 유지하며 입력을 고쳐 재시도할 수 있다.
 - 측정 온도(℃)는 정수부 최대 두 자리, 소수부 최대 두 자리다. 냉장(0~10℃ 포함)과 냉동(-18℃ 이하)은 입력이 필수이고, 상온은 선택이다. 범위를 벗어나면 합격 수량이 0이어야 한다.
 - 사유는 최대 1,000자다. 전량 합격이면 `null`로 저장한다. 불합격 수량이 있으면 사유가 필요하다. 온도 이탈 또는 소비기한 만료로 전량 불합격하면 입력한 사유를 우선한다. 공백이거나 누락되면 `온도불량`, `소비기한 만료`, 두 조건 모두 해당하면 `소비기한 만료 , 온도불량`으로 기록한다.
 - 응답의 `data`는 `inboundOrderId`, `status`, `inspections[]`로 구성된다. 각 검수 기록에는 상세항목 ID, 상품명, 검수 ID·검수자·검수 시각(`inspectedAt`), 수량, 판정, 온도, 제조일시, 소비기한, 사유가 포함된다.
-- LOT별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 미도착 품목은 예정보다 적게 도착한 수량과 같이 판정에서 제외한다. 예시는 부분 합격 주문이다.
+- LOT별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 도착한 LOT가 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 예시는 부분 합격 주문이다.
+
+**일부 미도착 예시 (#174)** — 우유 7개가 도착하고 쌀 4개가 전부 누락된 경우다. `POST /api/inbound-orders/907/inspection` 호출 시 907번과 908번은 각각 우유와 쌀의 상세항목 ID다. 검수 저장 응답에는 우유의 검수 기록 한 건만 들어간다. [화면·API 검증 기록](../테스트/수동/A-입고-사용자.md#일부-품목-미도착-시연-순서-174)
+
+```json
+{
+  "inspectionLines": [
+    {"inboundLineId": 907, "lots": [{
+      "receivedQuantity": 7, "passQuantity": 7, "failQuantity": 0,
+      "temperature": 5, "manufactureDate": "2026-12-28T12:00:00",
+      "expirationDate": "2027-01-08T12:00:00"
+    }]},
+    {"inboundLineId": 908, "lots": [], "missingReason": "배송 누락"}
+  ]
+}
+```
+
+저장 후 `GET /api/inbound-orders/907` 응답에서 미도착 행의 주요 필드는 다음과 같다.
+
+```json
+{
+  "inboundLineId": 908, "expectedQuantity": 4, "receivedQuantity": 0,
+  "missingReason": "배송 누락", "inspectionId": null, "lotId": null,
+  "lotReceivedQuantity": null, "result": null
+}
+```
 
 #### 입고 확정
 
-`POST /api/inbound-orders/2/confirm`은 본문이 없다. 전체·부분 합격 주문에서 이미 생성된 LOT별 합격 수량만 확정한다. 아래는 위 예시를 확정한 응답의 `data` 부분이다.
+`POST /api/inbound-orders/2/confirm`은 본문이 없다. 전체·부분 합격 주문에서 이미 생성된 LOT별 합격 수량만 확정한다. 아래는 2번 입고의 부분 합격 예시를 확정한 응답의 `data` 부분이다.
 
 ```json
 {
