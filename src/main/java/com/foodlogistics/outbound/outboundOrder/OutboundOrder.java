@@ -49,6 +49,13 @@ public class OutboundOrder {
 
     private LocalDateTime shippedAt;
 
+    // 출고 확정 때의 출고처 이름과 주소
+    @Column(length = 100)
+    private String shippedCustomerName;
+
+    @Column(length = 255)
+    private String shippedCustomerAddress;
+
     // 취소 사유와 메모, 사유 없이 취소한 요청은 비어 있다.
     @Enumerated(EnumType.STRING)
     @Column(length = 30)
@@ -146,6 +153,8 @@ public class OutboundOrder {
         }
         this.status = OutboundStatus.SHIPPED;
         this.shippedAt = shippedAt;
+        this.shippedCustomerName = customer.getName();
+        this.shippedCustomerAddress = customer.getAddress();
     }
 
     // 출고 요청 취소, 사유 없이도 취소할 수 있다.

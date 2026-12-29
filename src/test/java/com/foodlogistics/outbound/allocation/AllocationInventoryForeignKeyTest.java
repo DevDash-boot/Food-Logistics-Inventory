@@ -22,7 +22,7 @@ import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// 할당이 없는 재고 행을 가리키면 DB가 막는지 확인한다. 테스트 H2는 보통 외래키 검사를 꺼 두므로 이 테스트에서만 켠다.
+// 할당이 없는 재고 행을 가리키면 DB가 막는지 확인한다.
 @SpringBootTest
 @Transactional
 class AllocationInventoryForeignKeyTest {
@@ -50,16 +50,9 @@ class AllocationInventoryForeignKeyTest {
         order.addLine(product, 10);
         outboundOrderRepository.saveAndFlush(order);
 
-        em.createNativeQuery("SET REFERENTIAL_INTEGRITY TRUE").executeUpdate();
-        try {
-            Allocation allocation = AllocationFixture.create(em, order, order.getLines().get(0), 999_999L, 999_999L, 10);
+        Allocation allocation = AllocationFixture.create(em, order, order.getLines().get(0), 999_999L, 999_999L, 10);
 
-            assertThatThrownBy(() -> allocationRepository.saveAndFlush(allocation))
-                    .isInstanceOf(DataIntegrityViolationException.class);
-        } finally {
-            // 실패한 엔티티가 남아 있으면 다음 쿼리의 자동 flush가 다시 실패한다.
-            em.clear();
-            em.createNativeQuery("SET REFERENTIAL_INTEGRITY FALSE").executeUpdate();
-        }
+        assertThatThrownBy(() -> allocationRepository.saveAndFlush(allocation))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

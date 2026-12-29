@@ -135,6 +135,9 @@ class InboundQuarantineTest {
         mvc.perform(send(order, hold, 20, 20).with(as(processor))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.remainingQuantity").value(0));
         assertThat(holds.findById(hold).orElseThrow().getStatus()).isEqualTo(QualityHoldStatus.RETURNED_TO_SUPPLIER);
+        assertThat(em.createQuery("select a.changeSummary from AuditLog a where a.targetId = :id"
+                + " and a.targetType = 'QualityHold' and a.action = 'RETURNED_TO_SUPPLIER' order by a.id", String.class)
+                .setParameter("id", hold).getResultList()).hasSize(2).first().asString().startsWith("거래처 반송 수량 ");
         mvc.perform(get(HOLDS).with(as(inspector))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(1))
                 .andExpect(jsonPath("$.data.content[0].reason").value("온도불량"));

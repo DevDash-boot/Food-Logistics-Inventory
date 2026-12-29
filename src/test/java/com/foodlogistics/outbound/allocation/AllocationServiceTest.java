@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.allocation;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -38,7 +37,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @Import(AllocationTestConfig.class)
 @Transactional
-@DisableForeignKeys
 class AllocationServiceTest {
 
     // 판정 기준일 = 출고 요청일. 요청일 검증은 Service(등록)에만 있어서 엔터티를 직접 만들면 고정 날짜를 써도 된다.

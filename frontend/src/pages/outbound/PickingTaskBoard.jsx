@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import {
@@ -16,7 +16,8 @@ import { useAuth } from '../../auth/useAuth.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingWaveCard from './PickingWaveCard.jsx'
-import { PRIORITY_LABELS } from './status.js'
+import ShortReasonField from './ShortReasonField.jsx'
+import { PRIORITY_LABELS, stockPlace } from './status.js'
 import './picking.css'
 
 const PICKING_STATUS_LABELS = { PENDING: '대기', IN_PROGRESS: '진행 중', COMPLETED: '완료', ON_HOLD: '보류' }
@@ -86,6 +87,12 @@ function PickingTaskBoard({ onChanged }) {
     }
   }, [load, show])
 
+  // 처리 중에 바뀐 필터를 알기 위한 최신 조회 함수
+  const latestLoad = useRef(load)
+  useEffect(() => {
+    latestLoad.current = load
+  }, [load])
+
   const pickOf = (line) => picks[line.id] ?? { quantity: String(line.allocatedQuantity), shortReason: '' }
   const setPick = (line, patch) =>
     setPicks((current) => ({ ...current, [line.id]: { ...pickOf(line), ...current[line.id], ...patch } }))
@@ -106,7 +113,12 @@ function PickingTaskBoard({ onChanged }) {
       setFailure({ key, text: errorMessage(e) })
     }
     try {
-      show(await load())
+      const current = latestLoad.current
+      const result = await current()
+      // 읽는 동안 필터가 바뀌었으면 옛 조건의 목록은 버린다
+      if (latestLoad.current === current) {
+        show(result)
+      }
     } catch (e) {
       setError(e.message)
     }
@@ -238,6 +250,7 @@ function PickingTaskBoard({ onChanged }) {
                   <tr>
                     <th>순서</th>
                     <th>위치</th>
+                    <th>상품</th>
                     <th>LOT</th>
                     <th>유통기한</th>
                     <th>할당</th>
@@ -249,7 +262,8 @@ function PickingTaskBoard({ onChanged }) {
                   {task.lines.map((line) => (
                     <tr key={line.id}>
                       <td>{line.pickSequence}</td>
-                      <td>{line.locationCode ?? '-'}</td>
+                      <td>{stockPlace(line) ?? '-'}</td>
+                      <td>{line.productName}</td>
                       <td>{line.lotNumber ?? '-'}</td>
                       <td>{line.expirationDate ?? '-'}</td>
                       <td>{line.allocatedQuantity}</td>
@@ -261,19 +275,17 @@ function PickingTaskBoard({ onChanged }) {
                               type="number"
                               min="0"
                               max={line.allocatedQuantity}
-                              aria-label={`${line.locationCode ?? line.id} 피킹 수량`}
+                              aria-label={`${stockPlace(line) ?? line.id} 피킹 수량`}
                               value={pickOf(line).quantity}
                               onChange={(e) => setPick(line, { quantity: e.target.value })}
                             />
                           </td>
-                          <td>
+                          <td className="ob-reason">
                             {Number(pickOf(line).quantity) < line.allocatedQuantity && (
-                              <input
-                                className="ob-input"
-                                aria-label={`${line.locationCode ?? line.id} 부족 사유`}
-                                placeholder="부족 사유 (필수)"
+                              <ShortReasonField
+                                label={stockPlace(line) ?? line.id}
                                 value={pickOf(line).shortReason}
-                                onChange={(e) => setPick(line, { shortReason: e.target.value })}
+                                onChange={(shortReason) => setPick(line, { shortReason })}
                               />
                             )}
                           </td>

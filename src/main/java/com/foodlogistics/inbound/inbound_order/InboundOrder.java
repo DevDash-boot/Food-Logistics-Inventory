@@ -64,6 +64,12 @@ public class InboundOrder {
         this.status = InboundStatus.INSPECTING;
     }
 
+    // 검수 결과 저장 전 도착 확인 취소. 수정과 취소가 다시 가능한 상태
+    public void cancelInspection() {
+        requireInspecting();
+        this.status = InboundStatus.REQUESTED;
+    }
+
     public void setPassed() {finishInspection(InboundStatus.PASSED);}
 
     public void setPartialPassed() {finishInspection(InboundStatus.PARTIAL_PASSED);}

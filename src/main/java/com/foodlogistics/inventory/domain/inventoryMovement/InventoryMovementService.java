@@ -28,9 +28,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -47,6 +47,7 @@ public class InventoryMovementService {
     private final ApplicationEventPublisher eventPublisher;
     private final EntityManager entityManager;
     private final InventoryTransactionRepository inventoryTransactionRepository;
+    private final Clock clock;
 
     //    재고 이동요청 등록
     @Transactional
@@ -106,7 +107,8 @@ public class InventoryMovementService {
                         inventoryLot,
                         fromLocation,
                         toLocation,
-                        requestedBy
+                        requestedBy,
+                        LocalDateTime.now(clock)
                 )
         );
 
@@ -171,7 +173,7 @@ public class InventoryMovementService {
         );
 
         // 7. 이동 시작 상태 변경
-        movement.start(startedBy);
+        movement.start(startedBy, LocalDateTime.now(clock));
 
         // 8. 감사 로그 발행
         eventPublisher.publishEvent(
@@ -206,7 +208,7 @@ public class InventoryMovementService {
         User cancelledBy = findUser(userId, organizationId);
 
 //        이동 취소 및 상태 검증
-        movement.cancel(cancelledBy);
+        movement.cancel(cancelledBy, LocalDateTime.now(clock));
 
         // 4. 감사 로그 발행
         eventPublisher.publishEvent(
@@ -313,7 +315,7 @@ public class InventoryMovementService {
         );
 
         // 11. 이동 완료 상태 변경
-        movement.complete(completedBy);
+        movement.complete(completedBy, LocalDateTime.now(clock));
 
         // 12. 감사 로그 발행
         eventPublisher.publishEvent(
@@ -431,7 +433,7 @@ public class InventoryMovementService {
         }
 
         // 유통기한 만료 재고 이동 차단
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        LocalDate today = LocalDate.now(clock);
 
         if (inventoryLot.getExpirationDate().isBefore(today)) {
             throw new ApiException(
@@ -521,7 +523,7 @@ public class InventoryMovementService {
     ) {
 
         // 1. 이동 취소 상태 및 취소 사유 기록
-        movement.autoCancel(cancelReason);
+        movement.autoCancel(cancelReason, LocalDateTime.now(clock));
 
         // 2. 자동 취소 감사 로그 발행
         eventPublisher.publishEvent(

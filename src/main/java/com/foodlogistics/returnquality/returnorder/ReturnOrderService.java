@@ -27,6 +27,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
@@ -46,6 +47,7 @@ public class ReturnOrderService {
     private final QualityHoldRepository qualityHoldRepository;
     private final ReturnProcessingRequestRepository returnProcessingRequestRepository;
     private final SubscriptionAccessService subscriptionAccessService;
+    private final Clock clock;
 
     private void ensureRequestKeyAvailable(Long returnOrderId, String requestKey) {
         if (requestKey == null || requestKey.isBlank() || requestKey.length() > 100) {
@@ -234,7 +236,7 @@ public class ReturnOrderService {
                 returnOrder,
                 request.result(),
                 inspector,
-                LocalDateTime.now(),
+                LocalDateTime.now(clock),
                 request.note()
         );
 
@@ -356,7 +358,8 @@ public class ReturnOrderService {
                 returnOrder,
                 request.quantity(),
                 request.reason(),
-                approver
+                approver,
+                LocalDateTime.now(clock)
         );
         disposalRecordRepository.save(record);
         long disposedQuantity = alreadyDisposedQuantity + request.quantity();

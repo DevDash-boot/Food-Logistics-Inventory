@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.outbound.allocation.AllocationStockPort.StockLocation;
 import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.outbound.outboundOrder.OutboundStatus;
 
@@ -16,20 +17,20 @@ public class PickingRes {
                                  PickingStatus pickingStatus, Long assigneeId, List<PickingLineDto> lines,
                                  OutboundPriority priority, Long waveId) {
         public PickingTaskDto(PickingTask pickingTask, List<PickingLine> sortedLines,
-                              Map<Long, String> locationCodes, Map<Long, String> lotNumbers,
+                              Map<Long, StockLocation> locations, Map<Long, String> lotNumbers,
                               Map<Long, LocalDate> expirations) {
             this(pickingTask.getId(), pickingTask.getOutboundOrder().getId(),
                     pickingTask.getOutboundOrder().getStatus(), pickingTask.getStatus(),
                     pickingTask.getAssignee() == null ? null : pickingTask.getAssignee().getId(),
-                    toLineDtos(sortedLines, locationCodes, lotNumbers, expirations), pickingTask.getOutboundOrder().getPriority(),
+                    toLineDtos(sortedLines, locations, lotNumbers, expirations), pickingTask.getOutboundOrder().getPriority(),
                     pickingTask.getWave() == null ? null : pickingTask.getWave().getId());
         }
-        private static List<PickingLineDto> toLineDtos(List<PickingLine> lines, Map<Long, String> locationCodes,
+        private static List<PickingLineDto> toLineDtos(List<PickingLine> lines, Map<Long, StockLocation> locations,
                                                        Map<Long, String> lotNumbers,
                                                        Map<Long, LocalDate> expirations) {
             return IntStream.range(0, lines.size())
                     .mapToObj(i -> new PickingLineDto(lines.get(i),
-                            locationCodes.get(lines.get(i).getAllocation().getInventoryBalanceId()),
+                            locations.get(lines.get(i).getAllocation().getInventoryBalanceId()),
                             lotNumbers.get(lines.get(i).getAllocation().getInventoryLotId()),
                             expirations.get(lines.get(i).getAllocation().getInventoryLotId()), i + 1))
                     .toList();
@@ -64,14 +65,18 @@ public class PickingRes {
 
     // 피킹 라인 응답
     public record PickingLineDto(Long id, Long allocationId, Long inventoryBalanceId, Long inventoryLotId,
-                                 int allocatedQuantity, Integer quantity, String shortReason, String locationCode,
-                                 String lotNumber, LocalDate expirationDate, int pickSequence) {
-        public PickingLineDto(PickingLine pickingLine, String locationCode, String lotNumber,
+                                 int allocatedQuantity, Integer quantity, String shortReason, String warehouseName,
+                                 String locationCode, String productName, String lotNumber,
+                                 LocalDate expirationDate, int pickSequence) {
+        public PickingLineDto(PickingLine pickingLine, StockLocation location, String lotNumber,
                               LocalDate expirationDate, int pickSequence) {
             this(pickingLine.getId(), pickingLine.getAllocation().getId(),
                     pickingLine.getAllocation().getInventoryBalanceId(), pickingLine.getAllocation().getInventoryLotId(),
                     pickingLine.getAllocation().getQuantity(), pickingLine.getQuantity(), pickingLine.getShortReason(),
-                    locationCode, lotNumber, expirationDate, pickSequence);
+                    location == null ? null : location.warehouseName(),
+                    location == null ? null : location.locationCode(),
+                    pickingLine.getAllocation().getOutboundLine().getProductName(),
+                    lotNumber, expirationDate, pickSequence);
         }
     }
 }

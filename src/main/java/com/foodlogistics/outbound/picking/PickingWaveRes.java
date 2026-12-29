@@ -17,9 +17,10 @@ public class PickingWaveRes {
         }
     }
 
-    // 위치·LOT별로 합친 걷기 순서
+    // 재고(창고·위치·LOT)별로 합친 걷기 순서
     @Schema(name = "PickingWaveWalkLineDto")
-    public record WalkLineDto(String locationCode, String lotNumber, LocalDate expirationDate,
+    public record WalkLineDto(Long inventoryBalanceId, String warehouseName, String locationCode, String productName,
+                              String lotNumber, LocalDate expirationDate,
                               int totalQuantity, int pickSequence, List<WalkItemDto> items) {}
 
     // 합친 줄에 포함된 작업별 라인

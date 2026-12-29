@@ -36,7 +36,7 @@ public class UserController {
     @PostMapping("/api/users")
     public ResponseEntity<ApiResponse<UserRes.CreateUserDto>> create(@Valid @RequestBody UserReq.CreateUserDto reqDto ,
                                                                      @AuthenticationPrincipal JwtPrincipal jwtPrincipal){
-        return ApiResponse.created(userService.createUser(jwtPrincipal.organizationId() , reqDto));
+        return ApiResponse.created(userService.createUser(jwtPrincipal , reqDto));
     }
 
     /// 사용자 계정 활성화 및 비활성화(관리자 전용)

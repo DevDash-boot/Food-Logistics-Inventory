@@ -43,15 +43,15 @@ public class Stocktake {
     private LocalDateTime completedAt; // 실사 완료 일시
 
     @Builder
-    private Stocktake(Warehouse warehouse) {
+    private Stocktake(Warehouse warehouse, LocalDateTime startedAt) {
         this.organization = warehouse.getOrganization();
         this.warehouse = warehouse;
         this.status = StocktakeStatus.IN_PROGRESS;
-        this.startedAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS); // 시간 정밀도 문제 해결
+        this.startedAt = startedAt.truncatedTo(ChronoUnit.MICROS); // 시간 정밀도 문제 해결
     }
 
     // 실사 완료 처리 및 완료 일시 기록
-    public void complete() {
+    public void complete(LocalDateTime now) {
 
         // 이미 완료되거나 조정된 실사의 중복 완료를 방지한다.
         if (this.status != StocktakeStatus.IN_PROGRESS) {
@@ -59,8 +59,7 @@ public class Stocktake {
         }
 
         this.status = StocktakeStatus.COMPLETED;
-        this.completedAt = LocalDateTime.now()
-                .truncatedTo(ChronoUnit.MICROS);
+        this.completedAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 
     // 모든 실사 상세의 재고 조정이 끝난 경우 호출한다.

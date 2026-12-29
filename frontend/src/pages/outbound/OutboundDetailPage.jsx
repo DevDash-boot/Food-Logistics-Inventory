@@ -6,8 +6,9 @@ import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import OutboundEditForm from './OutboundEditForm.jsx'
 import OutboundHistory from './OutboundHistory.jsx'
+import ShortReasonField from './ShortReasonField.jsx'
 import { ErrorText, Loading } from '../../components/PageState.jsx'
-import { CANCEL_REASON_LABELS, PRIORITY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './status.js'
+import { CANCEL_REASON_LABELS, PRIORITY_LABELS, STATUS_LABELS, STATUS_TONES, autoReleasedAt, formatDateTime, stockPlace } from './status.js'
 import './outbound.css'
 
 const STEPS = ['요청', '할당', '피킹', '검수', '출고']
@@ -124,6 +125,7 @@ function OutboundDetailPage() {
   const activeAllocations = allocations.filter((a) => a.status !== 'RELEASED')
   const hasAllocated = allocations.some((a) => a.status === 'ALLOCATED')
   const beforeAllocation = status === 'REQUESTED' || status === 'WAITING_STOCK'
+  const releasedAt = status === 'REQUESTED' ? autoReleasedAt(history) : null
   const editable = canWork && status !== 'SHIPPED' && status !== 'CANCELLED'
   const allocatedTotal = task ? task.lines.reduce((sum, line) => sum + line.allocatedQuantity, 0) : 0
   // 시작과 완료를 묶음 단위로만 받는 작업
@@ -134,7 +136,7 @@ function OutboundDetailPage() {
   // 같은 LOT의 줄 구분용 입력란 이름
   const lotName = (line) => {
     const duplicated = task.lines.filter((l) => l.inventoryLotId === line.inventoryLotId).length > 1
-    return `${line.lotNumber ?? `LOT ${line.inventoryLotId}`}${duplicated ? ` ${line.locationCode ?? line.pickSequence}` : ''}`
+    return `${line.lotNumber ?? `LOT ${line.inventoryLotId}`}${duplicated ? ` ${stockPlace(line) ?? line.pickSequence}` : ''}`
   }
   const pickOf = (line) => picks[line.id] ?? { quantity: String(line.allocatedQuantity), shortReason: '' }
   const setPick = (line, patch) => setPicks({ ...picks, [line.id]: { ...pickOf(line), ...patch } })
@@ -182,6 +184,9 @@ function OutboundDetailPage() {
           <p className="ob-muted">
             출고일 {formatDateTime(order.requestedDate)} · 우선순위 {PRIORITY_LABELS[order.priority] ?? order.priority}
           </p>
+          {releasedAt && (
+            <p className="ob-muted">재고 부족으로 {formatDateTime(releasedAt)}에 할당이 해제됐습니다. 재고를 확인하고 다시 할당해 주세요.</p>
+          )}
           {status === 'CANCELLED' && order.cancelReason && (
             <p className="ob-muted">
               취소 사유 {CANCEL_REASON_LABELS[order.cancelReason] ?? order.cancelReason}
@@ -291,6 +296,7 @@ function OutboundDetailPage() {
                 <tr>
                   <th className="ob-num">순서</th>
                   <th>위치</th>
+                  <th>상품</th>
                   <th>LOT</th>
                   <th>유통기한</th>
                   <th className="ob-num">할당 수량</th>
@@ -302,7 +308,8 @@ function OutboundDetailPage() {
                 {task.lines.map((line) => (
                   <tr key={line.id}>
                     <td className="ob-num" data-label="순서">{line.pickSequence}</td>
-                    <td data-label="위치">{line.locationCode ?? '-'}</td>
+                    <td data-label="위치">{stockPlace(line) ?? '-'}</td>
+                    <td data-label="상품">{line.productName}</td>
                     <td data-label="LOT">{line.lotNumber ?? `LOT ${line.inventoryLotId}`}</td>
                     <td data-label="유통기한">{line.expirationDate ?? '-'}</td>
                     <td className="ob-num" data-label="할당 수량">{line.allocatedQuantity}</td>
@@ -319,14 +326,14 @@ function OutboundDetailPage() {
                             onChange={(e) => setPick(line, { quantity: e.target.value })}
                           />
                         </td>
-                        <td data-label="부족 사유">
-                          <input
-                            className="ob-input"
-                            placeholder="덜 담았을 때만"
-                            aria-label={`${lotName(line)} 부족 사유`}
-                            value={pickOf(line).shortReason}
-                            onChange={(e) => setPick(line, { shortReason: e.target.value })}
-                          />
+                        <td data-label="부족 사유" className="ob-reason">
+                          {Number(pickOf(line).quantity) < line.allocatedQuantity && (
+                            <ShortReasonField
+                              label={lotName(line)}
+                              value={pickOf(line).shortReason}
+                              onChange={(shortReason) => setPick(line, { shortReason })}
+                            />
+                          )}
                         </td>
                       </>
                     ) : (

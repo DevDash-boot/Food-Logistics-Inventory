@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.shipment;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -58,7 +57,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
-@DisableForeignKeys
 class ShipmentServiceTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";

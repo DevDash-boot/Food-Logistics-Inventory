@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 @Service
@@ -18,6 +19,7 @@ public class SubscriptionAccessService {
 
     private final SubscriptionRepository subscriptionRepository;
     private final PaymentRepository paymentRepository;
+    private final Clock clock;
 
     // 업무 변경 요청에 유효한 구독이 있는지 확인한다.
     public void assertBusinessAccess(Long organizationId) {
@@ -32,7 +34,7 @@ public class SubscriptionAccessService {
 
     // 구독 상태, 이용 기간, 환불 대기 여부를 확인한다.
     private void validateBusinessAccess(Subscription subscription) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime periodEnd = subscription.getCurrentPeriodEnd();
         SubscriptionStatus status = subscription.getStatus();
 
@@ -71,7 +73,7 @@ public class SubscriptionAccessService {
 
         validateBusinessAccess(subscription);
 
-        subscription.recordBusinessMutation(LocalDateTime.now());
+        subscription.recordBusinessMutation(LocalDateTime.now(clock));
     }
 
     // 기존 인터셉터에서 호출하는 업무 변경 기록 메서드다.
@@ -91,7 +93,7 @@ public class SubscriptionAccessService {
 
         if (lockedSubscription != null) {
             lockedSubscription.recordBusinessMutation(
-                    LocalDateTime.now()
+                    LocalDateTime.now(clock)
             );
         }
     }

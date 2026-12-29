@@ -1,7 +1,10 @@
 package com.foodlogistics.account.user;
 
+import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.auth.RefreshToken;
 import com.foodlogistics.account.auth.RefreshTokenRepository;
+import com.foodlogistics.common.audit.AuditLog;
+import com.foodlogistics.common.audit.AuditLogRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -9,6 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -25,6 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
@@ -43,6 +48,7 @@ class AccountLifecycleTest {
     @Autowired UserService users;
     @Autowired UserRepository accounts;
     @Autowired RefreshTokenRepository tokens;
+    @Autowired AuditLogRepository auditLogs;
 
     private UserRes.SignupDto admin;
     private UserRes.CreateUserDto staff;
@@ -52,7 +58,7 @@ class AccountLifecycleTest {
     void setUp() throws Exception {
         String key = UUID.randomUUID().toString();
         admin = users.signup(new UserReq.SignupDto(key, PASSWORD, "관리자", "계정 테스트"));
-        staff = users.createUser(admin.organizationId(), new UserReq.CreateUserDto(
+        staff = users.createUser(principal(), new UserReq.CreateUserDto(
                 "staff-" + key, PASSWORD, "입고 직원", Set.of(RoleCode.INBOUND_STAFF, RoleCode.QUALITY_STAFF)));
         authorization = login(admin.loginId()).andExpect(status().isOk())
                 .andReturn().getResponse().getHeader(AUTHORIZATION);
@@ -84,6 +90,56 @@ class AccountLifecycleTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(0));
         change(authorization, other.id(), "status", "INACTIVE").andExpect(status().isNotFound());
         change(authorization, other.id(), "roles", List.of("QUALITY_STAFF")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 비활성화된_관리자는_남은_토큰으로_자신을_되살리거나_직원을_만들_수_없다() throws Exception {
+        change(authorization, staff.id(), "roles", List.of("ORG_ADMIN")).andExpect(status().isOk());
+        String token = signInStaff().getHeader(AUTHORIZATION);
+        change(authorization, staff.id(), "status", "INACTIVE").andExpect(status().isOk());
+
+        send(patch("/api/users/{id}/status", staff.id()).header(AUTHORIZATION, token), Map.of("status", "ACTIVE"))
+                .andExpect(status().isForbidden());
+        create(token, "blocked-" + UUID.randomUUID()).andExpect(status().isForbidden());
+
+        assertThat(accounts.findById(staff.id()).orElseThrow().getStatus()).isEqualTo(UserStatus.INACTIVE);
+        mvc.perform(get("/api/users").header(AUTHORIZATION, authorization))
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+    }
+
+    @Test
+    void 역할이_회수된_관리자는_남은_토큰으로_직원을_만들_수_없다() throws Exception {
+        change(authorization, staff.id(), "roles", List.of("ORG_ADMIN")).andExpect(status().isOk());
+        String token = signInStaff().getHeader(AUTHORIZATION);
+        change(authorization, staff.id(), "roles", List.of("QUALITY_STAFF")).andExpect(status().isOk());
+
+        create(token, "blocked-" + UUID.randomUUID()).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 계정_생성과_상태_역할_변경은_바뀐_때에만_감사로그를_남긴다() throws Exception {
+        change(authorization, staff.id(), "roles", List.of("OUTBOUND_STAFF")).andExpect(status().isOk());
+        change(authorization, staff.id(), "roles", List.of("OUTBOUND_STAFF")).andExpect(status().isOk());
+        change(authorization, staff.id(), "status", "INACTIVE").andExpect(status().isOk());
+        change(authorization, staff.id(), "status", "INACTIVE").andExpect(status().isOk());
+
+        var logs = auditLogs.searchByOrganization(admin.organizationId(), PageRequest.of(0, 20)).getContent();
+        assertThat(logs).filteredOn(log -> log.getAction().startsWith("USER_"))
+                .allSatisfy(log -> assertThat(log.getTargetId()).isEqualTo(staff.id()))
+                .extracting(AuditLog::getAction, AuditLog::getChangeSummary)
+                .containsExactlyInAnyOrder(
+                        tuple("USER_CREATED", "직원 생성, 역할 INBOUND_STAFF, QUALITY_STAFF"),
+                        tuple("USER_ROLES_CHANGED", "역할 INBOUND_STAFF, QUALITY_STAFF -> OUTBOUND_STAFF"),
+                        tuple("USER_STATUS_CHANGED", "계정 상태 ACTIVE -> INACTIVE"));
+    }
+
+    private JwtPrincipal principal() {
+        return new JwtPrincipal(admin.id(), admin.organizationId(), admin.loginId(), List.of());
+    }
+
+    private ResultActions create(String access, String loginId) throws Exception {
+        return send(post("/api/users").header(AUTHORIZATION, access),
+                Map.of("loginId", loginId, "password", PASSWORD, "name", "신규", "roleCodes", List.of("QUALITY_STAFF")));
     }
 
     @Test
@@ -223,7 +279,7 @@ class AccountLifecycleTest {
     @Test
     void 직원의_비밀번호로는_관리자_확인을_통과할_수_없고_관리자_로그인_성공시_초기화된다() throws Exception {
         String employeePassword = UUID.randomUUID().toString();
-        var other = users.createUser(admin.organizationId(), new UserReq.CreateUserDto(
+        var other = users.createUser(principal(), new UserReq.CreateUserDto(
                 "other-" + UUID.randomUUID(), employeePassword, "다른 직원", Set.of(RoleCode.QUALITY_STAFF)));
         send(patch("/api/users/{id}/status", other.id()).header(AUTHORIZATION, authorization),
                 Map.of("status", "INACTIVE", "adminPassword", employeePassword))

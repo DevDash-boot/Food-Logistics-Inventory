@@ -98,12 +98,14 @@ public class InventoryAllocationStockAdapter implements AllocationStockPort {
     // 다른 조직 재고는 결과에서 뺀다.
     @Override
     @Transactional(propagation = Propagation.SUPPORTS)
-    public Map<Long, String> getLocationCodes(Long organizationId, Collection<Long> inventoryBalanceIds) {
+    public Map<Long, StockLocation> getLocations(Long organizationId, Collection<Long> inventoryBalanceIds) {
         return inventoryBalanceRepository.findAllById(inventoryBalanceIds).stream()
                 .filter(balance -> isOwnedBy(balance, organizationId))
                 .collect(Collectors.toMap(
                         InventoryBalance::getId,
-                        balance -> balance.getStorageLocation().getCode()));
+                        balance -> new StockLocation(
+                                balance.getStorageLocation().getWarehouse().getName(),
+                                balance.getStorageLocation().getCode())));
     }
 
     // 재고를 잠그며 읽고 조직 소속을 확인

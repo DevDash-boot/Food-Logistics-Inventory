@@ -48,7 +48,12 @@ export function rejection(lot, type, now) {
 
 // 필수 입력과 숫자 범위는 폼에서 검사하고, 품목별 LOT 조합과 판정은 전송 직전에 확인한다.
 export function inspectionBody(lines, types, now = localNow()) {
-  const inspectionLines = lines.map(({ inboundLineId, productId, productName, lots }) => {
+  if (lines.every((line) => line.missing)) {
+    throw new Error('도착한 품목이 없습니다. 상세 화면에서 검수 시작을 취소하세요.')
+  }
+  const inspectionLines = lines.map(({ inboundLineId, productId, productName, lots, missing }) => {
+    // 미도착 품목은 LOT 없이 보내 실입고 0개로 기록
+    if (missing) return { inboundLineId, lots: [] }
     const dates = new Set()
     const records = lots.map((lot, index) => {
       const { manufactureDate, expirationDate, temperature } = lot

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -35,9 +36,11 @@ public class SubscriptionRenewalService {
     private final ApplicationEventPublisher eventPublisher;
     private final PortOnePaymentGateway portOnePaymentGateway;
     private final PaymentCompletionService paymentCompletionService;
+    private final PaymentRefundService paymentRefundService;
+    private final Clock clock;
 
     public void expireScheduledCancellations() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         Pageable pageable = PageRequest.of(0, BATCH_SIZE);
 
         List<Long> subscriptionIds = subscriptionRepository
@@ -57,7 +60,7 @@ public class SubscriptionRenewalService {
     }
 
     public void processDueRenewals() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         Pageable pageable = PageRequest.of(0, BATCH_SIZE);
 
         List<Long> subscriptionIds = subscriptionRepository
@@ -88,22 +91,26 @@ public class SubscriptionRenewalService {
 
         // 삭제되거나 존재하지 않는 빌링키로 갱신 요청이 거절된 경우다.
         if (verifiedPayment == null) {
-            transactionTemplate.executeWithoutResult(status ->
-                    applyRenewalFailure(attempt.paymentId(), LocalDateTime.now()));
+            failRenewal(attempt, "포트원 갱신 결제 실패");
             return;
         }
 
         if (!attempt.paymentId().equals(verifiedPayment.paymentId())) {
             throw new PaymentVerificationMismatchException("포트원 결제 ID가 일치하지 않습니다");
         }
-        if (verifiedPayment.amount() == null
-                || attempt.amount().compareTo(verifiedPayment.amount()) != 0) {
-            throw new PaymentVerificationMismatchException("갱신 결제 금액 검증에 실패했습니다");
-        }
 
         if ("PAID".equals(verifiedPayment.status())) {
-            if (verifiedPayment.paidAt() == null) {
-                throw new PaymentVerificationMismatchException("결제 시각 검증에 실패했습니다");
+            if (verifiedPayment.amount() == null || verifiedPayment.paidAt() == null) {
+                throw new PaymentVerificationMismatchException("갱신 결제 금액 또는 시각 검증에 실패했습니다");
+            }
+            if (attempt.amount().compareTo(verifiedPayment.amount()) != 0) {
+                // 취소 전에 실패로 바꾸면 자동 재시도로 다시 청구되므로 취소 확인까지 READY 유지
+                if (paymentRefundService.cancelMismatchedPayment(
+                        attempt.paymentId(), attempt.amount(), verifiedPayment.amount())) {
+                    failRenewal(attempt, "갱신 결제 금액 불일치, 플랜 " + attempt.amount().toPlainString()
+                            + "원, 포트원 " + verifiedPayment.amount().toPlainString() + "원, 포트원 취소 완료");
+                }
+                return;
             }
             transactionTemplate.executeWithoutResult(status ->
                     paymentCompletionService.completePaidPayment(attempt.paymentId(), verifiedPayment));
@@ -111,10 +118,18 @@ public class SubscriptionRenewalService {
         }
 
         if ("FAILED".equals(verifiedPayment.status())) {
-            transactionTemplate.executeWithoutResult(status ->
-                    applyRenewalFailure(attempt.paymentId(), LocalDateTime.now()));
+            failRenewal(attempt, "포트원 갱신 결제 실패");
+        }
+        // 금액 불일치 취소의 응답을 받지 못했거나 포트원 콘솔에서 직접 취소한 결제
+        if ("CANCELLED".equals(verifiedPayment.status())) {
+            failRenewal(attempt, "포트원에서 취소된 갱신 결제");
         }
         // 아직 처리 중인 상태는 그대로 둔다. 다음 스케줄 실행에서 같은 결제 ID를 조회한다.
+    }
+
+    private void failRenewal(RenewalAttempt attempt, String reason) {
+        transactionTemplate.executeWithoutResult(status ->
+                applyRenewalFailure(attempt.paymentId(), LocalDateTime.now(clock), reason));
     }
 
     private RenewalAttempt prepareRenewalAttempt(Long subscriptionId, LocalDateTime now) {
@@ -175,7 +190,7 @@ public class SubscriptionRenewalService {
             }
 
             if (payment != null && payment.getStatus() == PaymentStatus.FAILED) {
-                applyRenewalFailure(subscription, payment, now);
+                applyRenewalFailure(subscription, payment, now, payment.getFailureReason());
                 return null;
             }
 
@@ -254,7 +269,7 @@ public class SubscriptionRenewalService {
     private record PortOneErrorResponse(String type) {
     }
 
-    private void applyRenewalFailure(String paymentId, LocalDateTime now) {
+    private void applyRenewalFailure(String paymentId, LocalDateTime now, String reason) {
         Payment payment = paymentRepository.findByPaymentIdForUpdate(paymentId)
                 .orElse(null);
         if (payment == null) {
@@ -268,23 +283,24 @@ public class SubscriptionRenewalService {
             return;
         }
 
-        applyRenewalFailure(subscription, payment, now);
+        applyRenewalFailure(subscription, payment, now, reason);
     }
 
     private void applyRenewalFailure(
             Subscription subscription,
             Payment payment,
-            LocalDateTime now
+            LocalDateTime now,
+            String reason
     ) {
         if (payment.getStatus() == PaymentStatus.READY) {
-            payment.markFailed("포트원 갱신 결제 실패");
+            payment.markFailed(reason);
             eventPublisher.publishEvent(new AuditLogEvent(
                     subscription.getOrganization().getId(),
                     payment.getCreatedBy().getId(),
                     "PAYMENT_FAILED",
                     "Payment",
                     payment.getId(),
-                    "포트원 갱신 결제 실패"
+                    reason
             ));
         } else if (payment.getStatus() != PaymentStatus.FAILED) {
             return;

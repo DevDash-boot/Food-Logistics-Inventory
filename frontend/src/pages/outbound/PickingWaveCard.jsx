@@ -1,7 +1,9 @@
 import { Fragment } from 'react'
 import { Link } from 'react-router'
+import ShortReasonField from './ShortReasonField.jsx'
+import { stockPlace } from './status.js'
 
-// 묶음 한 장. 위치·LOT별로 합친 순서대로 보여 주고 입력은 출고 요청별로 받는다.
+// 묶음 한 장. 창고·위치·LOT별로 합친 순서대로 보여 주고 입력은 출고 요청별로 받는다.
 function PickingWaveCard({ wave, canWork, busy, failure, pickOf, setPick, onStart, onComplete, onRemove }) {
   const editing = wave.status === 'IN_PROGRESS' && canWork
 
@@ -31,6 +33,7 @@ function PickingWaveCard({ wave, canWork, busy, failure, pickOf, setPick, onStar
             <tr>
               <th>순서</th>
               <th>위치</th>
+              <th>상품</th>
               <th>LOT</th>
               <th>유통기한</th>
               <th>합계</th>
@@ -45,13 +48,14 @@ function PickingWaveCard({ wave, canWork, busy, failure, pickOf, setPick, onStar
               <Fragment key={walk.pickSequence}>
                 {walk.items.map((item, index) => {
                   const line = { id: item.pickingLineId, allocatedQuantity: item.allocatedQuantity }
-                  const label = `출고 ${item.outboundOrderId} ${walk.locationCode ?? line.id}`
+                  const label = `출고 ${item.outboundOrderId} ${stockPlace(walk) ?? line.id}`
                   return (
                     <tr key={line.id}>
                       {index === 0 && (
                         <>
                           <td rowSpan={walk.items.length}>{walk.pickSequence}</td>
-                          <td rowSpan={walk.items.length}>{walk.locationCode ?? '-'}</td>
+                          <td rowSpan={walk.items.length}>{stockPlace(walk) ?? '-'}</td>
+                          <td rowSpan={walk.items.length}>{walk.productName}</td>
                           <td rowSpan={walk.items.length}>{walk.lotNumber ?? '-'}</td>
                           <td rowSpan={walk.items.length}>{walk.expirationDate ?? '-'}</td>
                           <td rowSpan={walk.items.length}>{walk.totalQuantity}</td>
@@ -72,14 +76,12 @@ function PickingWaveCard({ wave, canWork, busy, failure, pickOf, setPick, onStar
                               onChange={(e) => setPick(line, { quantity: e.target.value })}
                             />
                           </td>
-                          <td>
+                          <td className="ob-reason">
                             {Number(pickOf(line).quantity) < item.allocatedQuantity && (
-                              <input
-                                className="ob-input"
-                                aria-label={`${label} 부족 사유`}
-                                placeholder="부족 사유 (필수)"
+                              <ShortReasonField
+                                label={label}
                                 value={pickOf(line).shortReason}
-                                onChange={(e) => setPick(line, { shortReason: e.target.value })}
+                                onChange={(shortReason) => setPick(line, { shortReason })}
                               />
                             )}
                           </td>

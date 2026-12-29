@@ -23,7 +23,7 @@ public class AllocationBatchService {
     private final AllocationRepository allocationRepository;
     private final AllocationService allocationService;
 
-    // 여러 요청을 순거대로 처리 조율
+    // 여러 요청을 순서대로 처리 조율
     public AllocationRes.BatchDto allocateBatch(Long organizationId, Long userId, AllocationReq.BatchDto req) {
         Set<Long> requestedIds = new LinkedHashSet<>(req.outboundOrderIds());
         List<Long> orderedIds = outboundOrderRepository.findAllocatableIdsOrdered(organizationId, ALLOCATABLE, requestedIds);

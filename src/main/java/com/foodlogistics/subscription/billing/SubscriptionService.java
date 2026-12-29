@@ -23,6 +23,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -41,6 +42,8 @@ public class SubscriptionService {
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentCompletionService paymentCompletionService;
+    private final PaymentRefundService paymentRefundService;
+    private final Clock clock;
 
     private String createPaymentId() {
         return "wms-sub-" + UUID.randomUUID();
@@ -201,8 +204,7 @@ public class SubscriptionService {
 
     private ExistingReadyPayment findReadyPaymentForRecovery(
             Long organizationId,
-            Long userId,
-            SubscriptionReq request
+            Long userId
     ) {
         return transactionTemplate.execute(status -> {
             findActiveOrganization(organizationId);
@@ -235,16 +237,8 @@ public class SubscriptionService {
                 return null;
             }
 
-            if (!pending.getPlan().getId().equals(request.planId())
-                    || !pending.getBillingKey().getPortoneBillingKey()
-                    .equals(request.billingKey())) {
-                throw new ApiException(
-                        ErrorCode.INVALID_STATE,
-                        "대기 구독은 같은 플랜과 결제수단으로 재시도해야 합니다"
-                );
-            }
-
             return new ExistingReadyPayment(
+                    pending.getPlan().getId(),
                     latestPayment.getPaymentId(),
                     pending.getBillingKey().getPortoneBillingKey(),
                     "WMS 구독 - " + pending.getPlan().getName(),
@@ -256,14 +250,57 @@ public class SubscriptionService {
         });
     }
 
-    private PortOnePaymentGateway.PaymentDetails getOrRetryReadyPayment(ExistingReadyPayment existing) {
+    // 포트원에 결제가 없을 때 다시 청구할 빌링키. 새로 발급한 키가 오면 대기 구독의 결제수단도 교체
+    private String billingKeyForRetry(
+            Long organizationId,
+            ExistingReadyPayment existing,
+            SubscriptionReq request
+    ) {
+        if (!existing.planId().equals(request.planId())) {
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "대기 구독은 같은 플랜으로 재시도해야 합니다"
+            );
+        }
+        if (existing.billingKey().equals(request.billingKey())) {
+            return existing.billingKey();
+        }
+
+        PortOnePaymentGateway.BillingKeyDetails details =
+                portOnePaymentGateway.getBillingKeyDetails(request.billingKey());
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Organization organization = findActiveOrganization(organizationId);
+            Payment payment = paymentRepository.findByPaymentIdForUpdate(existing.paymentId())
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+            if (payment.getStatus() != PaymentStatus.READY) {
+                throw new ApiException(
+                        ErrorCode.DUPLICATE_REQUEST,
+                        "결제 상태가 바뀌었습니다. 구독 상태를 확인해 주세요"
+                );
+            }
+            payment.getSubscription().changePendingBillingKey(getOrCreateBillingKey(
+                    organization,
+                    request.billingKey(),
+                    details.methodLabel()
+            ));
+        });
+        return request.billingKey();
+    }
+
+    private PortOnePaymentGateway.PaymentDetails getOrRetryReadyPayment(
+            Long organizationId,
+            ExistingReadyPayment existing,
+            SubscriptionReq request
+    ) {
         try {
             return portOnePaymentGateway.getPayment(existing.paymentId());
         } catch (HttpClientErrorException.NotFound notFound) {
             // 포트원에 결제가 아직 없다면 새 ID를 만들지 않고 기존 ID로 요청을 재시도한다.
+            String billingKey = billingKeyForRetry(organizationId, existing, request);
             try {
                 portOnePaymentGateway.requestBillingPayment(
-                        existing.billingKey(),
+                        billingKey,
                         existing.paymentId(),
                         existing.orderName(),
                         existing.customerId(),
@@ -291,26 +328,23 @@ public class SubscriptionService {
     ) {
         ExistingReadyPayment existing = findReadyPaymentForRecovery(
                 organizationId,
-                userId,
-                request
+                userId
         );
 
         if (existing == null) {
             return null;
         }
 
-        PortOnePaymentGateway.PaymentDetails payment = getOrRetryReadyPayment(existing);
+        // 새 결제수단과 비교하기 전에 저장된 결제의 결과부터 확정한다.
+        PortOnePaymentGateway.PaymentDetails payment =
+                getOrRetryReadyPayment(organizationId, existing, request);
 
         if (!existing.paymentId().equals(payment.paymentId())) {
             throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 ID가 일치하지 않습니다");
         }
 
         if ("PAID".equals(payment.status())) {
-            if (payment.amount() == null
-                    || existing.amount().compareTo(payment.amount()) != 0
-                    || payment.paidAt() == null) {
-                throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
-            }
+            verifyPaidPayment(existing.paymentId(), existing.amount(), payment);
 
             return transactionTemplate.execute(status -> {
                 Subscription subscription = paymentCompletionService.completePaidPayment(
@@ -323,6 +357,11 @@ public class SubscriptionService {
 
         if ("FAILED".equals(payment.status())) {
             markPaymentFailed(existing.paymentId(), "포트원 결제 실패");
+            return null;
+        }
+        // 금액 불일치로 취소한 뒤 기록하지 못했거나 포트원 콘솔에서 직접 취소한 결제
+        if ("CANCELLED".equals(payment.status())) {
+            markPaymentFailed(existing.paymentId(), "포트원에서 취소된 결제");
             return null;
         }
 
@@ -389,11 +428,7 @@ public class SubscriptionService {
         if (!"PAID".equals(verifiedPayment.status())) {
             throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제가 완료되지 않았습니다");
         }
-        if (verifiedPayment.amount() == null
-                || prepared.amount().compareTo(verifiedPayment.amount()) != 0
-                || verifiedPayment.paidAt() == null) {
-            throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
-        }
+        verifyPaidPayment(prepared.paymentId(), prepared.amount(), verifiedPayment);
         return transactionTemplate.execute(status -> {
             Subscription subscription = paymentCompletionService.completePaidPayment(
                     prepared.paymentId(),
@@ -419,7 +454,7 @@ public class SubscriptionService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         SubscriptionStatus previousStatus = subscription.getStatus();
         try {
-            subscription.requestCancellation(LocalDateTime.now());
+            subscription.requestCancellation(LocalDateTime.now(clock));
         } catch (IllegalStateException e) {
             throw new ApiException(ErrorCode.INVALID_STATE, e.getMessage());
         }
@@ -442,7 +477,7 @@ public class SubscriptionService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         SubscriptionStatus previousStatus = subscription.getStatus();
         try {
-            subscription.resumeCancellation(LocalDateTime.now());
+            subscription.resumeCancellation(LocalDateTime.now(clock));
         } catch (IllegalStateException e) {
             throw new ApiException(ErrorCode.INVALID_STATE, e.getMessage());
         }
@@ -527,6 +562,33 @@ public class SubscriptionService {
         });
     }
 
+    private void verifyPaidPayment(
+            String paymentId,
+            BigDecimal expectedAmount,
+            PortOnePaymentGateway.PaymentDetails payment
+    ) {
+        // 값이 빠진 응답은 결과를 확정할 수 없어 결제 대기 유지
+        if (payment.amount() == null || payment.paidAt() == null) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
+        }
+        if (expectedAmount.compareTo(payment.amount()) != 0) {
+            boolean cancelled = paymentRefundService.cancelMismatchedPayment(
+                    paymentId, expectedAmount, payment.amount()
+            );
+            // 대기로 남기면 다른 결제수단으로도 재신청할 수 없어 실패로 확정
+            markPaymentFailed(paymentId, "결제 금액 불일치, 플랜 " + expectedAmount.toPlainString()
+                    + "원, 포트원 " + payment.amount().toPlainString()
+                    + (cancelled ? "원, 포트원 취소 완료" : "원, 포트원 취소 확인 필요"));
+            throw new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    cancelled
+                            ? "결제 금액이 플랜 가격과 달라 결제를 취소했습니다. 다시 신청해 주세요"
+                            : "결제 금액이 플랜 가격과 달라 구독을 시작하지 않았습니다. "
+                            + "결제 취소를 확인하지 못했으니 운영자에게 문의해 주세요"
+            );
+        }
+    }
+
     private void markPaymentFailed(String paymentId, String reason) {
         transactionTemplate.execute(status -> {
             Payment payment = paymentRepository.findByPaymentIdForUpdate(paymentId)
@@ -570,6 +632,7 @@ public class SubscriptionService {
     }
 
     private record ExistingReadyPayment(
+            Long planId,
             String paymentId,
             String billingKey,
             String orderName,

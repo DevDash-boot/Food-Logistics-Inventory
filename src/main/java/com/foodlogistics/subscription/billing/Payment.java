@@ -122,6 +122,17 @@ public class Payment {
         this.refundRequestedAt = requestedAt;
     }
 
+    // 취소 실패가 확정된 환불 요청의 철회
+    public void revertRefundRequest() {
+        if (status != PaymentStatus.REFUND_PENDING) {
+            throw new IllegalStateException("환불 대기 상태인 건만 되돌릴 수 있습니다");
+        }
+        this.status = PaymentStatus.PAID;
+        this.refundReason = null;
+        this.refundRequestedBy = null;
+        this.refundRequestedAt = null;
+    }
+
     public void markRefunded(LocalDateTime refundedAt) {
         if (status != PaymentStatus.PAID && status != PaymentStatus.REFUND_PENDING) {
             throw new IllegalStateException("결제 완료 또는 환불 대기 상태인 건만 환불 완료할 수 있습니다");

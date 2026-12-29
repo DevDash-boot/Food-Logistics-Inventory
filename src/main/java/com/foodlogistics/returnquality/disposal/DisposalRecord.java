@@ -38,19 +38,21 @@ public class DisposalRecord {
     @Column(name = "approved_at", nullable = false)
     private LocalDateTime approvedAt;
 
-    private DisposalRecord(ReturnOrder returnOrder, int quantity, String reason, User approverId) {
+    private DisposalRecord(ReturnOrder returnOrder, int quantity, String reason, User approverId,
+                           LocalDateTime approvedAt) {
         this.returnOrder = returnOrder;
         this.quantity = quantity;
         this.reason = reason;
         this.approverId = approverId;
-        this.approvedAt = LocalDateTime.now();
+        this.approvedAt = approvedAt;
     }
 
     public static DisposalRecord create(
             ReturnOrder returnOrder,
             int quantity,
             String reason,
-            User approverId
+            User approverId,
+            LocalDateTime approvedAt
     ) {
         if (returnOrder == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "반품 정보는 필수입니다");
@@ -64,6 +66,6 @@ public class DisposalRecord {
         if (approverId == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "승인자는 필수입니다");
         }
-        return new DisposalRecord(returnOrder, quantity, reason, approverId);
+        return new DisposalRecord(returnOrder, quantity, reason, approverId, approvedAt);
     }
 }

@@ -38,9 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 대화 기록 삭제가 외래키 연쇄 삭제를 쓰므로 검사 유지
-@SpringBootTest(properties = {"wms.assistant.enabled=true",
-        "spring.datasource.hikari.connection-init-sql=SET REFERENTIAL_INTEGRITY TRUE"})
+@SpringBootTest(properties = {"wms.assistant.enabled=true"})
 @AutoConfigureMockMvc
 class AssistantRetryTest {
 
