@@ -283,6 +283,8 @@ public class DemoDataInitializer {
         partialAllocation(principal, supplierId, categoryIds, warehouseId, mart);
         // 최신 등록순 목록 맨 위에 보이는 시연용 요청
         order(orgId, userId, mart, OutboundPriority.NORMAL, 1, line(milk, 15));
+        openCases(principal, supplierId, location(orgId, warehouseId, "R-09-02", StorageType.CHILLED),
+                products);
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
         history.apply();
     }
@@ -391,6 +393,40 @@ public class DemoDataInitializer {
                     LocalDate.now(clock).plusDays(60), temperature(product.type()), LocalDateTime.now(clock));
             if (i >= REQUESTED_INBOUND_COUNT + INSPECTED_INBOUND_COUNT) {
                 inboundOrderService.confirm(principal, inspected.inboundOrderId());
+            }
+        }
+    }
+
+    // 화면의 상태 필터가 비지 않도록 남기는 임박 재고와 진행 중인 건
+    private void openCases(JwtPrincipal principal, Long supplierId, Long expiringLocationId,
+                           List<DemoProduct> products) {
+        // 할당이 끝난 뒤 넣어 FEFO 시연에 영향이 없는 유통기한 임박 재고
+        List<DemoProduct> chilled = products.stream()
+                .filter(product -> product.type() == StorageType.CHILLED && !product.name().equals("우유 1L"))
+                .limit(4)
+                .toList();
+        for (int i = 0; i < chilled.size(); i++) {
+            stock(principal, supplierId, chilled.get(i).id(), 12, 2 + i, "4", expiringLocationId,
+                    LocalDateTime.now(clock));
+        }
+        // 검수 중 입고
+        for (int i = 0; i < 4; i++) {
+            InboundOrderRes.InboundRes inbound = inbound(principal, supplierId, products.get(i).id(),
+                    LOT_QUANTITY, LocalDate.now(clock));
+            inboundOrderService.startInspection(principal, inbound.inboundOrderId());
+        }
+        // 적치 진행 중 3건과 보류 3건
+        for (int i = 0; i < 6; i++) {
+            DemoProduct product = products.get(i);
+            InboundOrderRes.InboundRes inbound = receive(principal, supplierId, product.id(), LOT_QUANTITY,
+                    LocalDate.now(clock).plusDays(60), temperature(product.type()), LocalDateTime.now(clock));
+            for (PutawayRes.PutawayListRes task : putawayService.putawayList(principal, inbound.inboundOrderId(),
+                    null, null, PageRequest.of(0, 10)).content()) {
+                putawayService.startPutaway(task.taskId(), principal);
+                if (i >= 3) {
+                    putawayService.holdPutaway(task.taskId(), principal,
+                            new PutawayReq.HoldPutawayReq("적치 위치 확인 필요"));
+                }
             }
         }
     }
@@ -737,6 +773,18 @@ public class DemoDataInitializer {
     // 검수 전 8, 검수 중 6, 재입고 12, 폐기 5, 격리 5. 최근 출고일수록 처리 전이고 뒤 번호
     private void bulkReturns(Long orgId, Long userId, List<Shipped> shipped) {
         List<String> reasons = List.of("포장 파손", "오배송", "수량 초과 납품", "온도 이탈 의심", "주문 취소");
+        // 반품 거부, 다른 반품이 쓰지 않는 출고 건을 먼저 등록해 목록 뒤쪽에 배치
+        for (int offset : new int[]{563, 533, 503}) {
+            Shipped target = shipped.get(shipped.size() - offset);
+            history.at(untilNow(target.shippedAt().plusHours(26)), () -> {
+                Long returnId = returnOrderService.register(orgId, userId,
+                        new ReturnOrderReq(target.orderId(), "단순 변심",
+                                List.of(new ReturnOrderReq.ReturnLineReq(target.product().id(), 1)))).getId();
+                returnOrderService.inspection(orgId, userId, returnId,
+                        new ReturnInspectionReq(InspectionResult.REJECT, "반품 사유 미해당"));
+                return returnId;
+            });
+        }
         // 오래된 것부터 등록해야 처리 전 반품이 목록 첫 쪽에 온다
         for (int i = RETURN_COUNT - 1; i >= 0; i--) {
             Shipped target = shipped.get(shipped.size() - 1 - i * shipped.size() / RETURN_COUNT);

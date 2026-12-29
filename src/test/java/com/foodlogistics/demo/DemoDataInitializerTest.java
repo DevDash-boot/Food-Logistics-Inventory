@@ -54,9 +54,9 @@ class DemoDataInitializerTest {
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(906);
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(920);
         assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(909);
-        assertThat(count("select count(*) from return_order_tb")).isEqualTo(36);
+        assertThat(count("select count(*) from return_order_tb")).isEqualTo(39);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
     }
 
@@ -109,6 +109,13 @@ class DemoDataInitializerTest {
     @Test
     void 반품_상태가_단계별로_나뉜다() {
         assertThat(returns("REQUESTED")).isEqualTo(8);
+        assertThat(returns("REJECTED")).isEqualTo(3);
+        assertThat(count("select count(*) from inbound_order_tb where status = 'INSPECTING'")).isEqualTo(4);
+        assertThat(count("select count(*) from putaway_task_tb where status = 'IN_PROGRESS'")).isEqualTo(3);
+        assertThat(count("select count(*) from putaway_task_tb where status = 'ON_HOLD'")).isEqualTo(3);
+        assertThat(count("select count(distinct b.id) from inventory_balance_tb b join inventory_lot_tb l on l.id = b.inventory_lot_id "
+                + "where b.available_quantity > 0 and l.expiration_date between current_date and dateadd('DAY', 7, current_date)"))
+                .isEqualTo(4);
         assertThat(returns("INSPECTING")).isEqualTo(6);
         assertThat(returns("RESTOCKED")).isEqualTo(12);
         assertThat(returns("DISPOSED")).isEqualTo(5);
@@ -129,15 +136,15 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(872);
-        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(16);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(882);
+        assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(22);
     }
 
     @Test
     void 진행_중인_입고가_단계마다_두_자리다() {
         assertThat(count("select count(*) from inbound_order_tb where status = 'REQUESTED'")).isEqualTo(18);
         assertThat(count("select count(*) from inbound_order_tb where status in ('PASSED', 'PARTIAL_PASSED')")).isEqualTo(12);
-        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(16);
+        assertThat(count("select count(*) from inbound_order_tb where status = 'PUTAWAY_PENDING'")).isEqualTo(22);
     }
 
     @Test
