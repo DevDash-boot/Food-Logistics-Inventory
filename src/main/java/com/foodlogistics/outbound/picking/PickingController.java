@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
@@ -26,9 +27,10 @@ public class PickingController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @RequestParam(required = false) PickingStatus status,
             @RequestParam(required = false) Long outboundOrderId,
+            @RequestParam(required = false) OutboundPriority priority,
             @ParameterObject @AllowedSort({"id"}) Pageable pageable) {
         PageResponse<PickingRes.PickingTaskDto> res = pickingService
-                .search(principal.organizationId(), status, outboundOrderId, pageable);
+                .search(principal.organizationId(), status, outboundOrderId, priority, pageable);
         return ApiResponse.ok(res);
     }
 

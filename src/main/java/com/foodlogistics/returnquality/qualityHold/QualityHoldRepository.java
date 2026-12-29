@@ -60,4 +60,9 @@ public interface QualityHoldRepository extends JpaRepository<QualityHold , Long>
     Page<QualityHoldRes.HoldListRes> findHoldList(@Param("orgId") Long orgId ,
                                                   @Param("type") QualityHoldSourceType type ,
                                                   @Param("status") QualityHoldStatus status , Pageable pageable);
+
+    // 메서드명 기반 쿼리.
+    boolean existsByInventoryLot_Product_IdAndInventoryLot_Product_Organization_IdAndStatusAndRemainingQuantityGreaterThan(
+            Long productId , Long organizationId , QualityHoldStatus status , int remainingQuantity
+    );
 }

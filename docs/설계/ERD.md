@@ -2,6 +2,8 @@
 
 전체 ERD와 파트별 ERD(계정·입고·재고·출고·반품품질·구독)를 함께 둔다. 한 파트만 볼 때는 [파트별 ERD](#파트별-erd)를 먼저 본다.
 
+입고 담당자와 리뷰어는 일부 품목 미도착 시 수량·사유 저장 규칙을 [검수 API](API-명세.md#검수)와 함께 확인한다. 2026-12-29에 해당 컬럼을 MySQL에서 검증했다.
+
 ## 설계 원칙
 
 - 상품의 기본 정보와 LOT별 재고를 분리한다.
@@ -263,6 +265,7 @@ erDiagram
     bigint product_id FK
     int expected_quantity
     int received_quantity
+    varchar(1000) missing_reason "미도착 사유, NULL 허용"
   }
   ReceivingInspection {
     bigint id PK
@@ -383,6 +386,8 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string shipped_customer_name "nullable, 확정 때 출고처 이름"
+    string shipped_customer_address "nullable, 확정 때 출고처 주소"
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
     boolean same_day_target "당일 대상 여부 (#9)"
@@ -594,19 +599,21 @@ erDiagram
 
 - `organization_tb`와 `user_tb`의 신규 행은 `ACTIVE`로 생성한다. 조직 가입 시 조직, 최초 관리자 계정, 관리자 계정과 `ORG_ADMIN`을 연결하는 `user_role_tb` 행을 한 트랜잭션에서 생성한다.
 - `user_tb.organization_id`는 필수 외래 키다. `login_id`는 최대 255자이고 전체 조직에서 유일하다. #66 1단계에서 조직 관리자가 직원을 생성하면 관리자 JWT의 조직 ID를 `organization_id`에 적용한다.
-- [로그인 제한 마이그레이션](../../src/main/resources/db/migration/V20261224_2__add_user_login_limits.sql)은 `user_tb`에 연속 실패 횟수 `failed_login_count`(필수, 기본 0)와 잠금 만료 시각 `login_locked_until`(`timestamp(6)`, 기본 NULL)을 추가한다. 로그인 시 사용자 행을 잠가 실패 횟수를 갱신한다. 5회 연속 실패하면 15분간 로그인을 제한하며 계정의 활성 상태는 변경하지 않는다.
+- [로그인 제한 마이그레이션](../../src/main/resources/db/migration/V20261224_2__add_user_login_limits.sql)은 `user_tb`에 연속 실패 횟수 `failed_login_count`(필수, 기본 0)와 잠금 만료 시각 `login_locked_until`(`timestamp(6)`, 기본 NULL)을 추가한다.
+- 로그인과 역할 변경·계정 비활성화 시의 관리자 비밀번호 확인은 같은 두 열을 사용한다. 서버는 비밀번호를 입력한 계정의 행을 잠그고 실패 횟수를 갱신한다. 직원의 권한을 변경할 때는 로그인한 관리자에게 실패를 기록한다.
+- 연속 5회 실패하면 5번째 실패 시각부터 15분간 로그인과 관리자 비밀번호 확인을 제한한다. 잠금 중 재시도는 만료 시각을 연장하지 않으며 계정의 활성 상태도 유지한다. 로그인 또는 관리자 재확인을 거친 변경에 성공하면 횟수는 0, 잠금 만료 시각은 `NULL`로 초기화한다. 만료 후 첫 실패는 1회로 기록한다.
 - `role_tb.role_code`는 유일한 문자열 코드이며 애플리케이션 시작 시 정의된 역할 코드를 초기화한다. `user_role_tb`는 `user_id`와 `role_id`를 필수 외래 키로 두고 두 컬럼의 조합을 유일하게 유지한다.
 - access 토큰은 JWT로 발급하고 DB에 저장하지 않는다. [계정 마이그레이션](../../src/main/resources/db/migration/V20261224_1__add_refresh_token.sql)은 `refresh_token_tb`에 자동 증가 PK `id`, 필수 FK `user_id` → `user_tb.id`, 유일한 UUID `token`(`varchar(36)`, 대소문자 구분), 만료 시각 `expired_at`(`timestamp(6)`)을 둔다. 모든 컬럼은 필수이며 사용자별 폐기를 위해 `user_id`에 인덱스를 둔다.
 - 로그인·재발급·비활성화는 같은 사용자 행을 먼저 잠근다. 재발급은 토큰 행을 잠가 유효성을 다시 확인하고 기존 만료 시각을 유지한 채 토큰을 교체한다. 로그아웃은 해당 토큰만, 계정 비활성화는 해당 사용자의 모든 토큰을 삭제한다. 상태·역할 변경은 조직 행을 잠근 후 마지막 활성 관리자를 보호한다. [API 명세](API-명세.md#사용자권한)
 
 ### 입고 ERD
 
-입고 개발자와 리뷰어를 위한 #2·#3·#27 구현 기준이다(2026-12-22 확인). 검수 시 LOT와 불합격 격리를 생성하고 별도 요청으로 합격분만 확정한다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)와 [적치 API](API-명세.md#적치)를 참고한다.
+입고 개발자와 리뷰어를 위한 #2·#3·#27 구현 기준이다(2026-12-29 확인). 검수 시 LOT와 불합격 격리를 생성하고 별도 요청으로 합격분만 확정한다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)와 [적치 API](API-명세.md#적치)를 참고한다.
 
 | 테이블 | 관계와 수량 규칙 |
 |---|---|
 | `inbound_order_tb` | 조직·거래처별 입고 요청이다. 예정일은 `DATE`, 등록 시각은 `DATETIME(6)`이다. |
-| `inbound_line_tb` | 상품별 예정 수량을 저장한다. 실입고 수량은 검수 전까지 `NULL`이고 검수 시 기록한다. |
+| `inbound_line_tb` | 품목별 예정 수량과 실입고 수량을 저장한다. 검수 저장 전에는 `received_quantity`와 `missing_reason`이 모두 `NULL`이다. 도착 품목은 LOT 실수량 합계와 사유 `NULL`, 미도착 품목은 실수량 `0`과 필수 사유를 기록한다. |
 | `receiving_inspection_tb` | `inbound_line_id`로 상세항목을, `inspector`로 검수자를 참조한다. 주문별 검수는 한 번만 허용하며 상세항목 하나에 LOT별로 여러 검수 행을 저장한다. |
 | `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 검수 저장 후 검수 ID로 LOT 번호를 만들고 같은 트랜잭션에서 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 날짜만 사용한다. |
 | `quality_hold_tb` | 입고 불합격 LOT당 한 행을 생성한다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `processor`는 입고 검수자이며 공용 테이블에서는 NULL을 허용한다. |
@@ -614,9 +621,32 @@ erDiagram
 | `putaway_task_tb` | 입고 확정 시 `pass_quantity > 0`인 검수마다 작업 하나를 만든다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `planned_quantity`는 최초 합격 수량이며 `remaining_quantity`는 0부터 예정 수량까지다. 잔량이 0인 경우에만 완료 상태가 된다. |
 | `putaway_line_tb` | 적치에 성공할 때마다 한 행을 남긴다. `task_id`로 LOT와 주문을 찾고 `location_id`는 `storage_location.id`를 참조한다. `quantity`는 이번 수량, `remaining_quantity`는 처리 직후 잔량, `processor_id`는 실제 처리자다. |
 
-검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 각 위치에 적치한 수량만 즉시 가용 재고가 된다.
+한 주문에 도착한 품목이 하나 이상 있어야 검수를 저장할 수 있다. 미도착 품목은 `inbound_line_tb`에만 수량 0과 사유를 남긴다. 해당 품목에는 검수 행, LOT, 격리, 적치 작업이 생기지 않는다. 주문 판정은 도착한 LOT만 집계한다.
+
+도착한 LOT의 검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. LOT별 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 각 위치에 적치한 수량만 즉시 가용 재고가 된다.
 
 작업별 누적 완료 수량은 `planned_quantity - remaining_quantity`로 계산하며 해당 작업의 상세 `quantity` 합과 같다. 작업 시작 전에는 담당자가 없고 첫 적치 전에는 상세가 없다. `assignee_id`는 최근 시작·재개한 사용자다. `held_by`, `hold_reason`, `held_at`은 최근 보류 기록이며 재개 후에도 유지한다.
+
+**상품 논리 삭제 판정 경로**
+
+상품 삭제와 입고 등록·품목 추가는 같은 조직의 상품 행을 잠근다. 입고에서 한 번에 여러 상품을 조회할 때는 상품 ID 오름차순으로 조회한다. 아래는 기존 관계를 따라 삭제 가능 여부를 판정하는 경로다. 이번 변경은 기존 테이블과 외래 키를 그대로 사용한다.
+
+```mermaid
+erDiagram
+  Product ||--o{ InboundLine : product_id
+  InboundOrder ||--|{ InboundLine : inbound_order_id
+  Product ||--o{ InventoryLot : product_id
+  InventoryLot ||--o{ QualityHold : inventory_lot_id
+  InventoryLot ||--o{ InventoryBalance : inventory_lot_id
+```
+
+| 검사 경로 | 상품 삭제를 막는 조건 |
+|---|---|
+| 상품 → 입고 상세 → 입고 요청 | 주문이 `REQUESTED`, `INSPECTING`, `PASSED`, `PARTIAL_PASSED`, `PUTAWAY_PENDING` 중 하나다. 품목별 수량과 무관하게 주문 상태로 확인한다. |
+| 상품 → LOT → 격리 | `HELD`이고 `remaining_quantity > 0`인 행이 있다. 전량 불합격 시에도 반송이 끝날 때까지 남는다. |
+| 상품 → LOT → 위치 재고 | 가용·할당·격리 중 하나라도 양수인 행이 있다. 적치가 끝나도 재고가 남으면 삭제를 거부한다. |
+
+검수 시작과 결과 저장 시에는 입고 상세에서 참조한 상품의 `status`를 다시 확인한다. 기존 `DELETED` 상품이 있으면 상태 변경과 검수·LOT 생성을 중단한다. [MySQL 검증 결과](../테스트/수동/A-입고-사용자.md#입고-진행-중-상품-삭제)
 
 `V20261222_2__add_putaway_task_and_line.sql`은 기존 `PUTAWAY_PENDING` 주문 중 합격 수량이 있는 LOT만 대기 작업으로 이관한다. 이관 시점에 작업 생성 시각을 기록하며 위치 재고와 거래는 생성하지 않는다.
 
@@ -666,6 +696,7 @@ erDiagram
     bigint product_id FK
     int expected_quantity
     int received_quantity
+    varchar(1000) missing_reason "미도착 사유, NULL 허용"
   }
   ReceivingInspection {
     bigint id PK
@@ -761,7 +792,7 @@ erDiagram
 **상품·보관 위치 삭제 기준 (#161)**
 
 - 상품은 `inventory_lot_tb.product_id`를 통해 연결된 모든 재고를, 보관 위치는 `inventory_balance_tb.storage_location_id`로 연결된 모든 재고를 확인한다.
-- 삭제 대상 행을 잠근 뒤 가용·할당·격리 수량 중 하나라도 양수인 재고 행이 있는지 잠금 조회한다. 해당 행이 없을 때만 `DELETED`로 변경한다. 수량이 모두 0인 재고 행은 유지한다.
+- 삭제 대상 행을 잠근 뒤 가용·할당·격리 수량 중 하나라도 양수인 재고 행이 있는지 잠금 조회한다. 상품은 [입고 ERD](#입고-erd)의 진행 중 입고와 미처리 격리 잔량도 확인한다. 모든 차단 조건이 해소되면 `DELETED`로 변경한다. 수량이 모두 0인 재고 행은 유지한다.
 
 **실사·조정 저장 기준 (#7, #161)**
 
@@ -976,6 +1007,8 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string shipped_customer_name "nullable, 확정 때 출고처 이름"
+    string shipped_customer_address "nullable, 확정 때 출고처 주소"
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
     boolean same_day_target "당일 대상 여부 (#9)"
@@ -1309,6 +1342,7 @@ erDiagram
 | BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함). 12/21 추가: `board_comment_tb.updated_at`, `board_post_tb.outbound_order_id`(출고 요청 번호, 외래키 없이 번호만 보관), `display_start_date`·`display_end_date`(공지 노출 기간) | #124 |
 | RefreshToken | 구현됨 | #66 2단계 저장·재발급·폐기 |
 | 입고 검수 추가 컬럼 | 입고·검수 구현 현황 참조 | #2 |
+| `InboundLine.missingReason` | `V20261229_2__add_inbound_line_missing_reason.sql`에서 `inbound_line_tb.missing_reason VARCHAR(1000) NULL` 추가. 기존 행은 `NULL`을 유지한다. | #174 |
 | Product 유통기한 정책, InventoryLot | 구현됨(상품별 정책값 및 LOT 조회) | #5 |
 | PutawayTask, PutawayLine | 구현됨(확정 시 자동 생성, 시작·보류·재개, 부분·전량 적치, 목록·상세 조회) | #27 |
 | InventoryBalance, InventoryTransaction | 구현됨(위치별 잔량·이력 조회 및 적치 완료 API 연동) | #5 #27 |
@@ -1321,7 +1355,7 @@ erDiagram
 - `User`: `ACTIVE`, `INACTIVE`
 - `Role.roleCode`: `ORG_ADMIN`, `INBOUND_STAFF`, `INVENTORY_STAFF`, `OUTBOUND_STAFF`, `QUALITY_STAFF`
 
-- `InboundOrder`는 `REQUESTED`에서 `INSPECTING`을 거쳐 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 취소는 `CANCELLED`다.
+- `InboundOrder`는 상품 도착을 확인하고 검수를 시작하면 `REQUESTED`에서 `INSPECTING`으로 바뀐다. 시작은 주문 상태와 감사 이력에 기록한다. 결과 저장 전에 검수 시작을 취소하면 `REQUESTED`로 돌아간다. 검수 결과를 저장할 때 LOT별 검수 행을 생성하고 전체 합격 `PASSED`, 부분 합격 `PARTIAL_PASSED`, 전량 불합격 `FAILED`로 판정한다. 전체·부분 합격만 확정할 수 있으며 확정 시 `PUTAWAY_PENDING`이 된다. 적치 완료는 `COMPLETED`, 요청 취소는 `CANCELLED`다.
 - `ReceivingInspection.result`는 LOT별로 `PASSED`, `PARTIAL_PASS`, `FAILED`를 사용한다.
 - `PutawayTask`는 `PENDING → IN_PROGRESS → COMPLETED`로 진행한다. 부분 적치 후 잔량이 있으면 `IN_PROGRESS`를 유지한다. 보류와 재개는 `IN_PROGRESS → ON_HOLD → IN_PROGRESS`다. `CANCELLED`는 예약 상태이며 취소 API는 없다.
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
@@ -1352,7 +1386,7 @@ erDiagram
 - `SubscriptionPlan`: `ACTIVE`, `INACTIVE`
 - `BillingKey`: `ACTIVE`, `DELETED`
 - `Subscription`: `PENDING`, `ACTIVE`, `PAST_DUE`, `CANCEL_SCHEDULED`, `CANCELLED`
-- `Payment`: `READY`, `PAID`, `FAILED`, `PARTIAL_REFUNDED`, `REFUNDED`
+- `Payment`: `READY`, `PAID`, `FAILED`, `REFUND_PENDING`, `PARTIAL_REFUNDED`, `REFUNDED`
 - `InventoryTransaction.type`: `RECEIPT`, `PUTAWAY`, `ALLOCATION`, `RELEASE`, `SHIPMENT`, `RETURN`, `QUARANTINE`, `SUPPLIER_RETURN`, `ADJUSTMENT`, `DISPOSAL`, `MOVE_OUT`, `MOVE_IN`
   - 위치 이동은 출발 위치 `MOVE_OUT`과 도착 위치 `MOVE_IN` 두 건으로 기록한다.
   - 가용·할당·격리 증감량을 `available_delta`·`allocated_delta`·`quarantined_delta`에 각각 기록한다. 증가량은 양수, 감소량은 음수, 변동이 없으면 0이다. 예를 들어 10개 할당은 한 행에 `-10`, `+10`, `0`으로 기록한다. 원인 문서는 `reference_type`·`reference_id`로 연결한다.

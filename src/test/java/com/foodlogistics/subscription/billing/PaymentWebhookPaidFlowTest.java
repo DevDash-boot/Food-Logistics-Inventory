@@ -481,6 +481,107 @@ class PaymentWebhookPaidFlowTest {
     }
 
     @Test
+    void cancelledWebhookRefundsPaidPaymentFromPortOne() {
+        String suffix = UUID.randomUUID().toString();
+        BigDecimal amount = new BigDecimal("200000");
+        LocalDateTime paidAt = LocalDateTime.now()
+                .truncatedTo(ChronoUnit.SECONDS);
+
+        Organization organization = organizationRepository.save(
+                new Organization("external-refund-" + suffix)
+        );
+        User createdBy = createTestUser(organization, suffix);
+
+        SubscriptionPlan plan = subscriptionPlanRepository.save(
+                SubscriptionPlan.create(
+                        "EXT-" + suffix,
+                        "외부 취소 테스트 플랜",
+                        amount,
+                        "KRW"
+                )
+        );
+
+        BillingKey billingKey = billingKeyRepository.save(
+                BillingKey.create(
+                        organization,
+                        "billing-external-" + suffix,
+                        "카드"
+                )
+        );
+
+        Subscription subscription = subscriptionRepository.save(
+                Subscription.create(organization, plan, billingKey)
+        );
+
+        String paymentId = "external-payment-" + suffix;
+        Payment payment = Payment.create(
+                subscription, createdBy, paymentId, amount
+        );
+
+        // 앱의 환불 요청 없이 결제 완료 상태로 시작한다.
+        payment.markPaid(amount, paidAt);
+        subscription.activate(paidAt);
+
+        paymentRepository.saveAndFlush(payment);
+        subscriptionRepository.saveAndFlush(subscription);
+
+        given(portOnePaymentGateway.getPayment(paymentId))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        paymentId, "CANCELLED", amount, paidAt
+                ));
+
+        String eventId = "external-cancel-" + suffix;
+
+        PortOneWebhookPayload payload = new PortOneWebhookPayload(
+                "Transaction.Cancelled",
+                OffsetDateTime.now(),
+                new PortOneWebhookPayload.Data(
+                        "store-test",
+                        paymentId,
+                        "transaction-external-" + suffix,
+                        null
+                )
+        );
+
+        // 같은 웹훅을 두 번 받아도 한 번만 처리한다.
+        paymentWebhookService.process(eventId, payload);
+        paymentWebhookService.process(eventId, payload);
+
+        Payment savedPayment = paymentRepository
+                .findByPaymentId(paymentId)
+                .orElseThrow();
+
+        Subscription savedSubscription = subscriptionRepository
+                .findById(subscription.getId())
+                .orElseThrow();
+
+        assertThat(savedPayment.getStatus())
+                .isEqualTo(PaymentStatus.REFUNDED);
+
+        assertThat(savedPayment.getRefundedAmount())
+                .isEqualByComparingTo(amount);
+
+        assertThat(savedSubscription.getStatus())
+                .isEqualTo(SubscriptionStatus.CANCELLED);
+
+        assertThat(webhookEventRepository.existsByEventId(eventId))
+                .isTrue();
+
+        var logs = auditLogRepository
+                .searchByOrganization(
+                        organization.getId(), PageRequest.of(0, 20)
+                )
+                .getContent();
+
+        assertThat(logs)
+                .extracting(AuditLog::getAction)
+                .containsExactlyInAnyOrder(
+                        "PAYMENT_REFUNDED",
+                        "SUBSCRIPTION_CANCELLED"
+                );
+    }
+
+    @Test
     void failedWebhookMarksPaymentFailedAndRecordsAuditLog() {
         String suffix = UUID.randomUUID().toString();
         BigDecimal amount = new BigDecimal("200000");

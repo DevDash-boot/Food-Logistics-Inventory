@@ -85,6 +85,7 @@ class DemoFeatureData {
     private Long inspect(JwtPrincipal principal, Long supplierId, Long productId, int pass, int fail) {
         InboundOrderRes.InboundRes inbound = inbound(principal, supplierId, productId);
         LocalDateTime manufactured = LocalDateTime.now(clock).minusDays(1);
+        inboundOrderService.startInspection(principal, inbound.inboundOrderId());
         inboundOrderService.inspection(principal, new InboundOrderReq.OrderInspectionReq(
                 inbound.lines().stream()
                         .map(l -> new InboundOrderReq.InspectionReq(l.inboundLineId(), List.of(
@@ -107,7 +108,7 @@ class DemoFeatureData {
     // 대기, 진행, 완료 묶음
     void pickingWaves(Long orgId, Long userId, Long staffId, List<Long> orderIds) {
         List<Long> taskIds = orderIds.stream()
-                .map(orderId -> pickingService.search(orgId, null, orderId, PageRequest.of(0, 1))
+                .map(orderId -> pickingService.search(orgId, null, orderId, null, PageRequest.of(0, 1))
                         .content().get(0).id())
                 .toList();
         pickingWaveService.create(orgId, userId, new PickingWaveReq.CreateDto(taskIds.subList(0, 2)));

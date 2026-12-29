@@ -2,6 +2,8 @@
 
 // 입력란 -> { original: 적용 전 값, badge: "이전: 10" 표시 }
 const applied = new Map()
+// 적용 한 번마다 바꾼 칸과 그 직전 값
+const history = []
 
 // 입력란에 값을 넣고 React가 알아차리게 이벤트를 발생시킨다
 function setValue(element, value) {
@@ -43,6 +45,7 @@ function unmark(element) {
 // 넣지 못한 변경안의 개수를 돌려준다
 export async function applyChanges(changes, elements) {
   let failed = 0
+  const step = []
   for (const change of changes) {
     await nextTick()
     const element = elements.get(change.fieldId)
@@ -59,11 +62,13 @@ export async function applyChanges(changes, elements) {
       failed += 1
       continue
     }
+    step.push({ element, previous })
     // 같은 칸을 두 번 바꿔도 되돌리면 맨 처음 값으로 간다
     if (!applied.has(element)) {
       mark(element, previous, change.before)
     }
   }
+  if (step.length > 0) history.push(step)
   return failed
 }
 
@@ -72,7 +77,19 @@ export function hasApplied() {
   return applied.size > 0
 }
 
+// 마지막 적용 한 번만 되돌린다
+export async function undoLastChange() {
+  const step = history.pop() ?? []
+  for (const { element, previous } of [...step].reverse()) {
+    await nextTick()
+    if (element.isConnected) setValue(element, previous)
+    // 앞선 적용에서 바꾼 적 없는 칸만 강조를 지운다
+    if (!history.some((s) => s.some((c) => c.element === element))) unmark(element)
+  }
+}
+
 export async function undoChanges() {
+  history.length = 0
   for (const [element, { original }] of [...applied]) {
     await nextTick()
     if (element.isConnected) setValue(element, original)
@@ -82,5 +99,6 @@ export async function undoChanges() {
 
 // 값은 그대로 두고 강조만 지운다 (저장했거나 화면을 떠날 때)
 export function clearMarks() {
+  history.length = 0
   for (const element of [...applied.keys()]) unmark(element)
 }

@@ -85,7 +85,8 @@ public class InventoryMovement {
             StorageLocation toLocation,
             int quantity,
             String reason,
-            User requestedBy
+            User requestedBy,
+            LocalDateTime requestedAt
     ) {
         this.inventoryLot = inventoryLot;
         this.fromLocation = fromLocation;
@@ -94,12 +95,11 @@ public class InventoryMovement {
         this.reason = reason.strip();
         this.requestedBy = requestedBy;
         this.status = InventoryMovementStatus.REQUESTED;
-        this.requestedAt = LocalDateTime.now()
-                .truncatedTo(ChronoUnit.MICROS);
+        this.requestedAt = requestedAt.truncatedTo(ChronoUnit.MICROS);
     }
 
 //    이동시작
-    public void start(User startedBy) {
+    public void start(User startedBy, LocalDateTime now) {
 
 //        이동 요청 상태에서만 시작 가능
         if (this.status != InventoryMovementStatus.REQUESTED) {
@@ -108,12 +108,11 @@ public class InventoryMovement {
 
         this.status = InventoryMovementStatus.IN_PROGRESS;
         this.startedBy = startedBy;
-        this.startedAt = LocalDateTime.now()
-                .truncatedTo(ChronoUnit.MICROS);
+        this.startedAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 
     // 이동 완료
-    public void complete(User completedBy) {
+    public void complete(User completedBy, LocalDateTime now) {
 
         // 이동 진행 중인 경우에만 완료 가능
         if (this.status != InventoryMovementStatus.IN_PROGRESS) {
@@ -122,12 +121,11 @@ public class InventoryMovement {
 
         this.status = InventoryMovementStatus.COMPLETED;
         this.completedBy = completedBy;
-        this.completedAt = LocalDateTime.now()
-                .truncatedTo(ChronoUnit.MICROS);
+        this.completedAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 
     // 사용자에 의한 이동 취소
-    public void cancel(User cancelledBy) {
+    public void cancel(User cancelledBy, LocalDateTime now) {
 
         // 이동 요청 또는 진행 중인 경우에만 취소 가능
         if (this.status != InventoryMovementStatus.REQUESTED
@@ -138,12 +136,11 @@ public class InventoryMovement {
         this.status = InventoryMovementStatus.CANCELLED;
         this.cancelReason = MovementCancelReason.MANUAL_CANCEL;
         this.cancelledBy = cancelledBy;
-        this.cancelledAt = LocalDateTime.now()
-                .truncatedTo(ChronoUnit.MICROS);
+        this.cancelledAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 
     // 재고 또는 보관 용량 부족에 따른 자동 취소
-    public void autoCancel(MovementCancelReason cancelReason) {
+    public void autoCancel(MovementCancelReason cancelReason, LocalDateTime now) {
 
         if (this.status != InventoryMovementStatus.IN_PROGRESS) {
             throw new ApiException(ErrorCode.INVALID_STATE);
@@ -157,7 +154,6 @@ public class InventoryMovement {
 
         this.status = InventoryMovementStatus.CANCELLED;
         this.cancelReason = cancelReason;
-        this.cancelledAt = LocalDateTime.now()
-                .truncatedTo(ChronoUnit.MICROS);
+        this.cancelledAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 }

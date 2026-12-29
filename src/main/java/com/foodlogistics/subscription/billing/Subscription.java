@@ -148,14 +148,18 @@ public class Subscription {
     }
 
     public void completeRenewal(LocalDateTime paidAt) {
-        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.PAST_DUE) {
+        boolean cancelScheduled = status == SubscriptionStatus.CANCEL_SCHEDULED;
+        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.PAST_DUE && !cancelScheduled) {
             throw new IllegalStateException("갱신 가능한 구독 상태가 아닙니다");
         }
         if (paidAt == null) {
             throw new IllegalArgumentException("결제 시각은 필수입니다");
         }
 
-        this.status = SubscriptionStatus.ACTIVE;
+        // 해지 예약은 유지하고 결제한 이용 기간만 연장
+        if (!cancelScheduled) {
+            this.status = SubscriptionStatus.ACTIVE;
+        }
         this.currentPeriodStart = paidAt;
         this.currentPeriodEnd = paidAt.plusMonths(1);
         this.nextBillingAt = this.currentPeriodEnd;
@@ -175,6 +179,43 @@ public class Subscription {
 
         this.status = SubscriptionStatus.CANCELLED;
         this.nextBillingAt = null;
+    }
+
+    // 첫 결제 대기 중인 구독의 결제수단을 변경한다.
+    // 호출하는 서비스에서 기존 결제가 FAILED인지 확인해야 한다.
+    public void changePendingBillingKey(BillingKey billingKey) {
+        if (status != SubscriptionStatus.PENDING) {
+            throw new IllegalStateException(
+                    "결제 대기 중인 구독만 결제수단을 변경할 수 있습니다"
+            );
+        }
+
+        if (billingKey == null
+                || !billingKey.getOrganization().getId()
+                .equals(organization.getId())
+                || billingKey.getStatus() != BillingKeyStatus.ACTIVE) {
+            throw new IllegalArgumentException("사용할 수 없는 결제수단입니다");
+        }
+
+        this.billingKey = billingKey;
+    }
+
+    // 갱신 실패 상태인 구독의 결제수단을 변경한다.
+    public void changePastDueBillingKey(BillingKey billingKey) {
+        if (status != SubscriptionStatus.PAST_DUE) {
+            throw new IllegalStateException(
+                    "갱신 실패 상태인 구독만 결제수단을 변경할 수 있습니다"
+            );
+        }
+
+        if (billingKey == null
+                || !billingKey.getOrganization().getId()
+                .equals(organization.getId())
+                || billingKey.getStatus() != BillingKeyStatus.ACTIVE) {
+            throw new IllegalArgumentException("사용할 수 없는 결제수단입니다");
+        }
+
+        this.billingKey = billingKey;
     }
 
     public void cancelByRefund() {

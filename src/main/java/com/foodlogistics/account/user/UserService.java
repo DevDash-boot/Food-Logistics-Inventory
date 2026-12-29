@@ -4,15 +4,18 @@ import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.auth.RefreshTokenRepository;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
+import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -27,6 +30,7 @@ public class UserService {
     private final UserRoleRepository userRoleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ApplicationEventPublisher eventPublisher;
 
     /// 조직 , 유저 가입.
     @Transactional
@@ -75,14 +79,16 @@ public class UserService {
 
     /// 조직관리자의 직원 생성.
     @Transactional
-    public UserRes.CreateUserDto createUser(Long orgId, UserReq.CreateUserDto reqDto) {
+    public UserRes.CreateUserDto createUser(JwtPrincipal jwtPrincipal, UserReq.CreateUserDto reqDto) {
+        // 조직, 관리자 순서의 잠금. 상태·역할 변경과 같은 순서
+        Organization org = organizationRepository.findWithLockById(jwtPrincipal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "존재하지 않는 조직입니다"));
+        requireActiveAdmin(jwtPrincipal);
+
         // 유저의 Id중복체크.
         userRepository.findByLoginId(reqDto.loginId()).ifPresent(u -> {
             throw new ApiException(ErrorCode.CONFLICT, "이미 존재하는 ID입니다");
         });
-
-        // 조직 찾기.
-        Organization org = organizationRepository.findById(orgId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "존재하지 않는 조직입니다"));
 
         // 유저 생성.
         User user = User.builder()
@@ -100,15 +106,65 @@ public class UserService {
             userRoleRepository.save(new UserRole(user, role));
         }
 
+        publishAudit(jwtPrincipal, "USER_CREATED", user.getId(), "직원 생성, 역할 " + roleNames(reqDto.roleCodes()));
+
         return new UserRes.CreateUserDto(user.getId(), user.getName(), user.getLoginId(), org.getId(), org.getName(), reqDto.roleCodes());
     }
 
 
+    // 변경 전에만 발생하는 인증 오류다. 실패 횟수는 저장하고 업무 오류는 기존대로 롤백한다.
+    private static final class AdminPasswordFailure extends ApiException {
+        AdminPasswordFailure(User admin, Instant now) {
+            this(admin.isLoginLocked(now) ? ErrorCode.ADMIN_PASSWORD_LOCKED : ErrorCode.ADMIN_PASSWORD_MISMATCH,
+                    admin.getFailedLoginCount());
+        }
+
+        private AdminPasswordFailure(ErrorCode code, int failures) {
+            super(code, "비밀번호 확인 실패 (%d/%d) · %s".formatted(
+                    failures, User.LOGIN_FAILURE_LIMIT, code.getMessage()));
+        }
+    }
+
+    // 토큰 발급 뒤 비활성화되거나 역할이 바뀐 관리자의 계정 변경 차단
+    private User requireActiveAdmin(JwtPrincipal principal) {
+        // 로그인과 동일한 계정 행을 잠가 서로 다른 탭·작업에서 발생한 실패도 순서대로 센다.
+        User admin = userRepository.findWithLockByIdAndOrganizationId(principal.userId(), principal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.FORBIDDEN));
+        if (admin.getStatus() != UserStatus.ACTIVE ||
+                !userRoleRepository.findRoleCodesByUserId(admin.getId()).contains(RoleCode.ORG_ADMIN)) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        return admin;
+    }
+
+    private void verifyAdmin(JwtPrincipal principal, String password) {
+        if (password == null || password.isBlank()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "현재 관리자의 비밀번호를 입력하세요.");
+        }
+        User admin = requireActiveAdmin(principal);
+        Instant checkedAt = Instant.now();
+        if (admin.isLoginLocked(checkedAt)) {
+            throw new AdminPasswordFailure(admin, checkedAt);
+        }
+        if (!passwordEncoder.matches(password, admin.getPassword())) {
+            Instant now = Instant.now();
+            admin.recordLoginFailure(now);
+            throw new AdminPasswordFailure(admin, now);
+        }
+        admin.resetLoginFailures();
+    }
+
     /// 사용자 계정 활성화 및 비활성화 (관리자 전용)
-    @Transactional
+    @Transactional(noRollbackFor = AdminPasswordFailure.class)
     public void changeStatus(JwtPrincipal jwtPrincipal, Long userId, UserReq.ChangeStatus statusDto) {
         Organization org = organizationRepository.findWithLockById(jwtPrincipal.organizationId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        if (statusDto.status() == UserStatus.INACTIVE) {
+            verifyAdmin(jwtPrincipal, statusDto.adminPassword());
+        } else {
+            requireActiveAdmin(jwtPrincipal);
+        }
 
         // 진행 중인 로그인·재발급이 끝난 뒤 해당 계정의 모든 토큰을 폐기한다.
         User user = userRepository.findWithLockByIdAndOrganizationId(userId, org.getId())
@@ -128,12 +184,15 @@ public class UserService {
             }
             refreshTokenRepository.deleteByUserId(user.getId()); // 마지막 관리자가 아니라면 토큰삭제 가능.
         }
+        UserStatus previous = user.getStatus();
         user.changeStatus(statusDto.status());
+        publishAudit(jwtPrincipal, "USER_STATUS_CHANGED", user.getId(),
+                "계정 상태 " + previous + " -> " + statusDto.status());
     }
 
 
     /// 사용자 역할 변경(관리자 전용)
-    @Transactional
+    @Transactional(noRollbackFor = AdminPasswordFailure.class)
     public void changeRoles(JwtPrincipal jwtPrincipal, Long userId, UserReq.ChangeRolesDto roleCodesDto) {
         Set<RoleCode> roleCodeSet = new HashSet<>(roleCodesDto.roleCodes());
 
@@ -143,6 +202,9 @@ public class UserService {
 
         Organization org = organizationRepository.findWithLockById(jwtPrincipal.organizationId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        // 직원 역할 변경시 입력할 관리자 비밀번호 검증.
+        verifyAdmin(jwtPrincipal, roleCodesDto.adminPassword());
 
         User user = userRepository.findWithLockByIdAndOrganizationId(userId, org.getId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
@@ -163,6 +225,17 @@ public class UserService {
             if (role == null) throw new ApiException(ErrorCode.NOT_FOUND, "존재하지 않는 역할입니다");
             userRoleRepository.save(new UserRole(user, role));
         }
+        publishAudit(jwtPrincipal, "USER_ROLES_CHANGED", user.getId(),
+                "역할 " + roleNames(currentRoleCode) + " -> " + roleNames(roleCodeSet));
+    }
+
+    private static String roleNames(Set<RoleCode> roleCodes) {
+        return roleCodes.stream().map(Enum::name).sorted().collect(Collectors.joining(", "));
+    }
+
+    private void publishAudit(JwtPrincipal principal, String action, Long targetId, String summary) {
+        eventPublisher.publishEvent(new AuditLogEvent(
+                principal.organizationId(), principal.userId(), action, "User", targetId, summary));
     }
 
 

@@ -60,7 +60,7 @@ frontend/
 
 | 파트 | 화면 (`pages/`) | API 호출 (`api/`) | 라우트 (`App.jsx`) |
 |---|---|---|---|
-| A 입고·사용자 | `pages/inbound/`, `pages/account/` | `api/inbound.js`, `api/users.js` | 입고·사용자 관리 주소 추가 |
+| A 입고·사용자 | `pages/inbound/`, `pages/account/` | `api/inbound.js`, `api/putaway.js`, `api/users.js`, `api/auth.js` | 입고관리, 사용자 관리, 내 정보, 가입·로그인 |
 | B 재고·창고 | `pages/inventory/` | `api/inventory.js` | 재고·창고 주소 추가 |
 | C 출고·게시판 | `pages/outbound/`, `pages/board/` | `api/outbound.js`, `api/board.js` | 출고·게시판 주소 추가 |
 | D 반품·품질·구독 | `pages/returnquality/`, `pages/subscription/` | `api/returns.js`, `api/subscription.js` | 반품·구독 주소 추가 |
@@ -68,6 +68,22 @@ frontend/
 - 여러 파트가 쓸 부품(버튼, 표, 페이지 이동 등)은 `components/`에 두되, 만들기 전에 팀에 알린다. 한 파트에서만 쓰는 부품은 자기 `pages/<영역>/` 안에 둔다.
 - API 호출 함수는 `api/client.js`의 `get`·`post`를 써서 파트별 파일에 모은다. 예: `api/board.js`에 `fetchNotices()`.
 - `App.jsx`는 모두가 고치는 파일이라 PR마다 충돌하기 쉽다. 라우트는 자기 영역끼리 모아서 한 덩어리로 추가한다.
+
+### 입고·계정 화면 확인 (#140 파트 A)
+
+| 화면 | React 주소 | 동작과 권한 |
+|---|---|---|
+| 가입·로그인 | `/signup`, `/login` | 새 조직과 첫 관리자 계정을 함께 생성한다. 가입 후 아이디만 로그인 화면에 전달한다. |
+| 내 정보 | `/me` | 로그인한 사용자가 상단이나 사이드바의 이름을 눌러 조직과 역할을 확인한다. |
+| 사용자 관리 | `/users`, `/users/new` | 조직 관리자만 직원을 검색·생성하고 역할과 활성 상태를 변경한다. 마지막 활성 관리자 보호는 서버가 검사한다. |
+| 입고 요청 | `/inbound`, `/inbound/new`, `/inbound/:id` | 입고 번호로 상세를 연다. 입고 담당자와 관리자가 요청 등록·수정·취소 및 합격분 확정을 진행한다. |
+| 입고 검수 | `/inbound/inspection`, `/inbound/inspection/:id` | 실제 도착을 확인한 입고 담당자 또는 관리자가 검수 대기 목록에서 검수 시작을 누른다. 검수 중 목록에서 검수 입력을 눌러 LOT별 판정을 저장한다. 도착하지 않은 품목은 `미도착`으로 표시하고, 잘못 시작한 검수는 입고 상세의 `검수 시작 취소`로 되돌린다. |
+| 격리·반송 | `/inbound/quality-holds`, `/inbound/return-to-supplier` | 불합격 수량은 자동 격리된다. 입고 담당자와 관리자가 거래처 반송을 확정한다. 전량 반송한 건은 이력에서 확인한다. |
+| 적치 | `/inbound/putaway`, `/inbound/putaway/:taskId` | 입고·재고 담당자와 관리자가 위치별 적치와 보류·재개를 처리한다. 입고 상세에서 이동하면 해당 입고 번호로 검색한다. |
+
+입고·격리·적치 목록과 상세는 로그인한 조직 안에서 조회한다. 반송과 적치 요청에는 화면에서 확인한 처리 전 잔량을 보낸다. 다른 사용자가 먼저 처리했거나 결과를 받지 못했다면 최신 잔량과 이력을 확인한 뒤 다시 진행한다.
+
+[A파트 수동 테스트](../테스트/수동/A-입고-사용자.md)에서 업무 순서와 검증 기준을 확인한다.
 
 ### 로그인 버튼을 누르면 일어나는 일
 
@@ -113,6 +129,7 @@ npm run dev
 |---|---|
 | `npm run dev` | 개발 서버. 저장하면 화면이 바로 바뀐다 |
 | `npm run lint` | 코드 검사 |
+| `npm test` | `test/`의 단위 테스트. CI에서도 실행한다 |
 | `npm run build` | 배포용 파일을 `dist/`에 만든다 |
 | `npm run preview` | 빌드 결과를 내 PC에서 확인한다 |
 | `npm ci` | `package-lock.json` 그대로 다시 설치한다 |
@@ -147,7 +164,7 @@ npm run dev
 
 | 화면 부분 | 로그인 후 쓰는 값 |
 |---|---|
-| 요약 카드 | 전체 재고(`/api/inventory`의 `totalQuantity` 합), 오늘 출고(`/api/outbound-orders/performance`의 확정 건수와 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량, `/api/putaway-tasks`로 센 입고 건수), 처리 중 입출고(아래 단계별 건수의 합). 전체 재고는 모든 쪽을 읽어야 해서 5분마다, 나머지는 30초마다 다시 읽는다 |
+| 요약 카드 | 전체 재고(`/api/dashboard/stock-summary`), 오늘 출고(`/api/outbound-orders/performance`의 확정 건수와 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량, `/api/putaway-tasks`로 센 입고 건수), 처리 중 입출고(아래 단계별 건수의 합). 모두 30초마다 다시 읽는다 |
 | 창고 현황 링 | 전체·냉동·냉장 사용률(`usedCapacity / capacity`, `storageType`별) |
 | 입출고 차량, 트럭 | 진행 중인 입고·출고 주문 각 2건까지. 상태가 도착 중·작업 중 단계로 바뀐다 |
 | 작업 현황 | 출고일(입고는 등록 시각)이 늦은 순으로 입고·출고 주문 4건. 출고 요청 목록과 같은 순서다 |
@@ -226,7 +243,7 @@ npm install three
 |---|---|
 | 입고, 출고 | 처리 중 단계는 지금 남은 건수, 마지막 칸은 요약 카드와 같은 오늘 건수다. 머리글의 처리 중은 앞 세 단계의 합이다 |
 | 입고, 반품 | `/api/inbound-orders`, `/api/returns`를 상태마다 `size=1`로 읽은 전체 건수. 실패·취소·반려는 넣지 않는다 |
-| 재고 | `/api/inventory` 모든 쪽의 합. 만료 LOT는 가용에 넣지 않고 따로 센다 |
+| 재고 | `/api/dashboard/stock-summary`. 만료 LOT는 가용에 넣지 않고 따로 센다 |
 | 확인할 일 | 납기 지난 출고, 방치된 피킹·하루 넘은 부분 할당(`/api/outbound-orders/partial-allocations`)·덜 담아 실사할 재고(`/api/picking-tasks/short-stocks`, 셋 다 출고 담당자와 조직 관리자에게만 보인다), 입고 격리(`/api/inbound-orders/quality-holds`), 만료 재고, 폐기 승인 대기(`/api/inventory/disposal-requests`), 인수인계 |
 | 구독·결제 | `/api/subscriptions/current`, `/api/subscription-plans` |
 
@@ -290,7 +307,7 @@ Get-NetTCPConnection -State Listen -LocalPort 5173,5174 -ErrorAction SilentlyCon
 
 ## 6. 커밋·PR 전에
 
-- [ ] `npm run lint`와 `npm run build`가 통과한다
+- [ ] `npm run lint`, `npm test`, `npm run build`가 통과한다
 - [ ] `package.json`을 바꿨다면 `package-lock.json`도 함께 커밋한다
 - [ ] `node_modules/`, `dist/`, `.env.local`은 커밋하지 않는다
 - [ ] 화면을 브라우저에서 직접 확인했다(좁은 화면 포함)

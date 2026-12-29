@@ -16,7 +16,10 @@ import java.util.Optional;
 public interface InventoryDisposalRequestRepository
         extends JpaRepository<InventoryDisposalRequest, Long> {
 
-    boolean existsByRequestKey(String requestKey);
+    boolean existsByOrganization_IdAndRequestKey(
+            Long organizationId,
+            String requestKey
+    );
 
     boolean existsByInventoryBalance_IdAndStatusIn(
             Long inventoryBalanceId,

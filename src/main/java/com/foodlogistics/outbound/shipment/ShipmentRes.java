@@ -13,7 +13,8 @@ public class ShipmentRes {
     // 출고 확정 결과 재조회 응답
     @Schema(name = "ShipmentDetailDto")
     public record ShipmentDto(Long id, OutboundStatus status, LocalDateTime shippedAt,
-                              Long confirmedById, String confirmedByName, List<ShipmentLineDto> lines) {
+                              Long confirmedById, String confirmedByName,
+                              String customerName, String customerAddress, List<ShipmentLineDto> lines) {
     }
 
     // 재조회 LOT별 출고 수량

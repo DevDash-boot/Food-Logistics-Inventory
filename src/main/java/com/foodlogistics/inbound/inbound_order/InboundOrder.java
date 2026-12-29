@@ -64,6 +64,12 @@ public class InboundOrder {
         this.status = InboundStatus.INSPECTING;
     }
 
+    // 검수 결과 저장 전 도착 확인 취소. 수정과 취소가 다시 가능한 상태
+    public void cancelInspection() {
+        requireInspecting();
+        this.status = InboundStatus.REQUESTED;
+    }
+
     public void setPassed() {finishInspection(InboundStatus.PASSED);}
 
     public void setPartialPassed() {finishInspection(InboundStatus.PARTIAL_PASSED);}
@@ -71,11 +77,19 @@ public class InboundOrder {
     public void setFailed() {finishInspection(InboundStatus.FAILED);}
 
     private void finishInspection(InboundStatus result) {
-        if (status != InboundStatus.INSPECTING) {
-            throw new ApiException(ErrorCode.INVALID_STATE ,
-                    "검수 중인 입고 건에만 검수 결과를 등록할 수 있습니다. 현재 상태는 '%s'입니다.".formatted(status.getMsg()));
-        }
+        requireInspecting();
         status = result;
+    }
+
+    public void requireInspecting() {
+        if (status == InboundStatus.REQUESTED) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "상품 도착을 확인하고 검수를 시작해 주세요.");
+        }
+        if (status != InboundStatus.INSPECTING) {
+            throw new ApiException(ErrorCode.INVALID_STATE, status == InboundStatus.CANCELLED
+                    ? "취소된 입고 건은 검수할 수 없습니다."
+                    : "이미 검수가 완료된 입고 건입니다. 입고 상세에서 검수 결과를 확인해 주세요.");
+        }
     }
 
     public void setConfirm() {

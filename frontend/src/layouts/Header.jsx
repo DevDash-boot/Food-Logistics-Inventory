@@ -45,7 +45,7 @@ function Header({ isHub, menuOpen, onOpenMenu, toggleRef }) {
             )}
           </nav>
           <div className="header-user">
-            <span>{honorific(user)}</span>
+            <Link to="/me" className="account-link">{honorific(user)} · 내 정보</Link>
             <button type="button" className="logout-btn" onClick={logout}>
               로그아웃
             </button>
@@ -55,6 +55,7 @@ function Header({ isHub, menuOpen, onOpenMenu, toggleRef }) {
         <p className="app-crumb">
           <span>{user.organizationName}</span>
           {current && <b>{current.label}</b>}
+          {pathname === '/me' && <b>내 정보</b>}
         </p>
       )}
     </header>

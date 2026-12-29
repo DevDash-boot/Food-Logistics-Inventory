@@ -3,12 +3,16 @@ package com.foodlogistics.subscription.billing;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
 import com.foodlogistics.subscription.portone.PortOneWebhookPayload;
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClientException;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 @Slf4j
 @Service
@@ -22,6 +26,7 @@ public class PaymentWebhookService {
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentCompletionService paymentCompletionService;
     private final PaymentRefundService paymentRefundService;
+    private final Clock clock;
 
     public void process(String eventId, PortOneWebhookPayload payload) {
         if (eventId == null || eventId.isBlank() || payload == null || payload.type() == null) {
@@ -40,13 +45,21 @@ public class PaymentWebhookService {
                         eventId,
                         payload.type(),
                         paymentId,
-                        LocalDateTime.now()
+                        LocalDateTime.now(clock)
                 ));
             });
             return;
         }
-        PortOnePaymentGateway.PaymentDetails verifiedPayment =
-                portOnePaymentGateway.getPayment(paymentId);
+        PortOnePaymentGateway.PaymentDetails verifiedPayment;
+        try {
+            verifiedPayment = portOnePaymentGateway.getPayment(paymentId);
+        } catch (RestClientException e) {
+            // 조회 실패 시 이벤트를 저장하지 않아 웹훅 재시도를 허용한다.
+            log.warn("포트원 웹훅 결제 조회 실패. eventId={}, errorType={}",
+                    eventId, e.getClass().getSimpleName());
+
+            throw new ApiException(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE);
+        }
         transactionTemplate.executeWithoutResult(status -> {
             if (webhookEventRepository.existsByEventId(eventId)) {
                 return;
@@ -68,7 +81,7 @@ public class PaymentWebhookService {
                     eventId,
                     payload.type(),
                     paymentId,
-                    LocalDateTime.now()
+                    LocalDateTime.now(clock)
             ));
         });
     }

@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.picking;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -58,7 +57,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(AllocationTestConfig.class)
 @Transactional
-@DisableForeignKeys
 class PickingFlowApiTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";
@@ -132,6 +130,18 @@ class PickingFlowApiTest {
     }
 
     // ---------- 작업 생성·해제 ----------
+
+    @Test
+    void 우선순위로_작업_목록을_거른다() throws Exception {
+        allocateTwoLots();
+
+        mockMvc.perform(get("/api/picking-tasks").param("priority", "NORMAL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mockMvc.perform(get("/api/picking-tasks").param("priority", "HIGH"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
 
     @Test
     void 전부_할당되면_LOT별_라인을_가진_대기_작업이_생긴다() throws Exception {
@@ -904,14 +914,14 @@ class PickingFlowApiTest {
     void 목록은_작업_수와_상관없이_재고_정보를_한_번만_조회한다() throws Exception {
         allocatedOrder(OutboundPriority.NORMAL, 2, 10);
         allocatedOrder(OutboundPriority.NORMAL, 3, 20);
-        int before = stock.locationCodeCalls();
+        int before = stock.locationCalls();
 
         mockMvc.perform(get("/api/picking-tasks"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].lines[0].lotNumber").value("LOT-10"))
                 .andExpect(jsonPath("$.data.content[1].lines[0].lotNumber").value("LOT-20"));
 
-        assertThat(stock.locationCodeCalls() - before).isEqualTo(1);
+        assertThat(stock.locationCalls() - before).isEqualTo(1);
     }
 
     // ---------- 준비 ----------

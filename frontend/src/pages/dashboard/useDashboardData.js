@@ -20,7 +20,7 @@ const SOURCES = [
   ['shipped', '오늘 출고', () => fetchShippedOn(toDateInput(new Date()))],
   ['inbound', '입고 현황', fetchInboundCounts],
   ['received', '오늘 입고', () => fetchReceivedOn(toDateInput(new Date()))],
-  ['stock', '재고', () => fetchStock(toDateInput(new Date()))],
+  ['stock', '재고', fetchStock],
   ['returns', '반품', fetchReturnCounts],
   ['holds', '입고 격리', fetchHoldCount],
   ['disposals', '폐기 신청', fetchDisposalCount],

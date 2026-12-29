@@ -224,13 +224,15 @@ class InventoryAllocationStockAdapterIntegrationTest {
     }
 
     @Test
-    void 위치_코드는_같은_조직_재고만_돌려준다() {
+    void 창고와_위치는_같은_조직_재고만_돌려준다() {
         Fixture f = fixture();
 
-        Map<Long, String> codes = tx.execute(status ->
-                adapter.getLocationCodes(f.org(), List.of(f.balance(), f.otherBalance())));
+        Map<Long, AllocationStockPort.StockLocation> locations = tx.execute(status ->
+                adapter.getLocations(f.org(), List.of(f.balance(), f.otherBalance())));
 
-        assertThat(codes).containsOnlyKeys(f.balance()).containsEntry(f.balance(), "LOC-A");
+        assertThat(locations).containsOnlyKeys(f.balance());
+        assertThat(locations.get(f.balance()).locationCode()).isEqualTo("LOC-A");
+        assertThat(locations.get(f.balance()).warehouseName()).isNotBlank();
     }
 
     @Test

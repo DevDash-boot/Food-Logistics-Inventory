@@ -102,6 +102,7 @@
 | 401 | `LOGIN_FAILED` | 미등록 ID, 잘못된 비밀번호, 로그인 일시 제한에 동일한 응답을 반환한다 |
 | 401 | `REFRESH_TOKEN_INVALID` | refresh 토큰이 없거나 만료됐거나 이미 사용·폐기됨. 다시 로그인해야 한다 |
 | 403 | `FORBIDDEN` | 로그인했지만 역할 권한이 없음 |
+| 403 | `ADMIN_PASSWORD_MISMATCH` | 역할 변경·계정 비활성화 시 현재 관리자의 비밀번호가 일치하지 않음. 메시지에 연속 실패 횟수와 제한 기준을 표시한다 |
 | 403 | `CORS_REJECTED` | 허용되지 않은 출처·메서드·헤더로 `/api`를 호출함 |
 | 403 | `SUBSCRIPTION_REQUIRED` | 구독이 유효하지 않아 업무 변경 API를 차단함 |
 | 404 | `NOT_FOUND` | 대상 자원이 없음. 다른 조직의 자원도 존재 여부를 숨기려고 `404`로 응답한다 |
@@ -113,8 +114,10 @@
 | 409 | `DUPLICATE_REQUEST` | 같은 요청·같은 결제·같은 웹훅 이벤트의 중복 처리 |
 | 409 | `INSUFFICIENT_STOCK` | 가용 재고 부족(만료 LOT·다른 요청에 할당된 수량 제외 후) |
 | 415 | `MEDIA_TYPE_NOT_SUPPORTED` | 지원하지 않는 요청 본문 형식(`Content-Type`). JSON 본문 API는 `application/json`만 받는다 |
+| 429 | `ADMIN_PASSWORD_LOCKED` | 로그인과 관리자 비밀번호 확인을 합산해 연속 5회 실패하면 5번째 실패부터 15분간 관리자 비밀번호 확인이 제한된다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 예상하지 못한 서버 오류 |
 | 503 | `AI_UNAVAILABLE` | AI 도우미(모델 서버)를 사용할 수 없음 |
+| 503 | `PAYMENT_SERVICE_UNAVAILABLE` | 포트원 결제 서비스에 연결할 수 없거나 일시적으로 응답하지 않음 |
 
 - 도메인 전용 코드(예: `EXPIRED_LOT`)는 담당 파트가 필요할 때 이 표에 행을 추가하고, HTTP 상태는 위 상태 규칙(`400/403/404/409`)을 따른다.
 - 하나의 `code`는 하나의 HTTP 상태에만 대응한다.
@@ -186,8 +189,14 @@
 | POST | `/api/auth/refresh` | access 토큰 불필요 | `{"refreshToken":"<UUID>"}` | `200`, `null`. 로그인과 같은 두 헤더로 새 토큰 전달 |
 | POST | `/api/auth/logout` | access 토큰 불필요 | `{"refreshToken":"<UUID>"}` | `200`, `null`. 이미 폐기된 토큰도 성공 |
 | GET | `/api/users` | `ORG_ADMIN` | 아래 검색·페이징 조건 | `200`, 사용자 페이지 |
-| PATCH | `/api/users/{id}/status` | `ORG_ADMIN` | `{"status":"INACTIVE"}` 또는 `{"status":"ACTIVE"}` | `200`, `null` |
-| PATCH | `/api/users/{id}/roles` | `ORG_ADMIN` | `{"roleCodes":["INBOUND_STAFF","QUALITY_STAFF"]}` | `200`, `null`. 전체 역할 교체 |
+| PATCH | `/api/users/{id}/status` | `ORG_ADMIN` | `{"status":"INACTIVE","adminPassword":"<현재 관리자 비밀번호>"}` 또는 `{"status":"ACTIVE"}` | `200`, `null` |
+| PATCH | `/api/users/{id}/roles` | `ORG_ADMIN` | `{"roleCodes":["INBOUND_STAFF","QUALITY_STAFF"],"adminPassword":"<현재 관리자 비밀번호>"}` | `200`, `null`. 전체 역할 교체 |
+
+역할 변경과 계정 비활성화는 요청마다 로그인한 관리자의 비밀번호를 본문에 보낸다. 재활성화는 기존처럼 상태만 전송한다. 직원 생성과 재활성화도 처리 시점에 요청자가 `ACTIVE`인 `ORG_ADMIN`인지 DB에서 다시 확인하므로, 비활성화되거나 역할이 회수된 관리자는 만료 전 토큰이 남아 있어도 `403 FORBIDDEN`이다. 관리자 계정은 인증 토큰에서 결정하며 대상 직원의 비밀번호는 사용하지 않는다.
+
+- 누락·공백은 `400 VALIDATION_FAILED`이며 횟수에 포함하지 않는다. 비밀번호가 틀리면 `403 ADMIN_PASSWORD_MISMATCH`로 거부한다. 관리자 재확인 실패와 잠금 응답의 `message`에는 서버에 기록된 연속 실패 횟수와 제한 기준을 `(1/5)`부터 `(5/5)`까지 표시한다.
+- 로그인·역할 변경·비활성화의 연속 실패를 계정별로 합산한다. 5번째 실패부터 15분간 두 변경 요청은 `429 ADMIN_PASSWORD_LOCKED`, 로그인은 `401 LOGIN_FAILED`로 거부한다. 재시도해도 잠금 시간은 연장되지 않는다.
+- 로그인이나 관리자 확인을 거친 변경이 성공하면 실패 횟수를 초기화한다. 잠금 종료 후에는 다시 1회부터 센다. 기존 세션으로 조회할 수 있고 변경 대상의 실패 횟수에 영향을 주지 않는다.
 
 - 로그인 시 발급한 refresh 토큰의 유효기간은 14일이다. 재발급하면 기존 토큰을 폐기하고 최초 만료 시각을 유지한다. 새 access 토큰에는 현재 역할을 반영한다. 같은 refresh 토큰으로 동시에 재발급하면 한 건만 성공한다.
 - 재발급·로그아웃 본문의 `refreshToken` 누락이나 공백은 `400 VALIDATION_FAILED`다. 재발급 시 미등록·만료·폐기된 토큰은 `401 REFRESH_TOKEN_INVALID`다. 로그아웃은 전달한 토큰만 폐기하고 비활성화는 해당 사용자의 모든 refresh 토큰을 폐기한다.
@@ -240,7 +249,7 @@
 | POST | `/api/returns/**` | `QUALITY_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/audit-logs` | `ORG_ADMIN` | 적용 |
 | GET | `/api/inbound-orders`, `/api/inbound-orders/{id}`, `/api/inbound-orders/quality-holds`, `/api/inbound-orders/return-to-supplier` | 로그인 사용자, 본인 조직만 조회 | 적용 |
-| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
+| POST | `/api/inbound-orders`, `/api/inbound-orders/{id}/cancel`, `/api/inbound-orders/{id}/inspection/start`, `/api/inbound-orders/{id}/inspection/cancel`, `/api/inbound-orders/{id}/inspection`, `/api/inbound-orders/{id}/confirm`, `/api/inbound-orders/{id}/return-to-supplier` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | PATCH | `/api/inbound-orders/{id}` | `INBOUND_STAFF`, `ORG_ADMIN` | 적용 |
 | GET | `/api/putaway-tasks`, `/api/putaway-tasks/{id}` | 로그인 사용자, 본인 조직만 조회 | 적용 |
 | POST | `/api/putaway-tasks/{id}/start`, `/api/putaway-tasks/{id}/complete`, `/api/putaway-tasks/{id}/hold` | `INBOUND_STAFF`, `INVENTORY_STAFF`, `ORG_ADMIN` | 적용 |
@@ -289,6 +298,7 @@
 
 - `code`(최대 50자)와 `name`(최대 100자)은 필수, `address`(최대 255자)는 선택이다.
 - 응답은 `201 Created`이며 `data`에 `id`, `code`, `name`, `address`, `active`(등록 시 `true`)를 담는다.
+- 등록과 수정은 코드·이름·주소의 앞뒤 공백을 지우고 저장한다.
 - 출고처 검색(`GET /api/customers?keyword=&active=&page=&size=`)은 `keyword`로 이름·코드 일부를 찾고, 결과를 페이지 응답으로 돌려준다.
 
 출고처 수정·사용 중지(#8). 모두 응답은 `200 OK`이고 `data`는 등록 응답과 같은 구조다.
@@ -428,7 +438,15 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 - 보관 위치는 등록·조회·수정 응답에 `active`를 제공하고, PATCH에서 `{"active":false}` 또는 `{"active":true}`로 사용 여부를 바꾼다. 신규 보관 위치의 `active`는 `true`다.
 - 상품·거래처·창고·보관 위치의 DELETE는 요청 본문 없이 호출한다. 성공하면 저장된 행의 상태를 `DELETED`로 바꾸고 `204 No Content`를 반환한다. 보관 위치 삭제의 `warehouseId` 쿼리 파라미터는 필수다.
 - 일반 목록은 `DELETED`를 제외하고 `INACTIVE`는 포함한다. 삭제된 대상의 재삭제·수정, 삭제된 상품의 상세 조회, 삭제된 창고의 보관 위치 목록·등록은 `404`다.
-- 상품 삭제 시 해당 상품의 모든 LOT·보관 위치를, 보관 위치 삭제 시 해당 위치의 모든 LOT를 검사한다. 가용·할당·격리 수량 중 하나라도 양수이면 `409 CONFLICT`를 반환하고 상태를 유지한다. 재고 행이 없거나 모든 수량이 0이면 삭제할 수 있다. (#161)
+- 상품 삭제 시 해당 상품의 모든 LOT·보관 위치를, 보관 위치 삭제 시 해당 위치의 모든 LOT를 검사한다. 가용·할당·격리 수량 중 하나라도 양수이면 `409 CONFLICT`를 반환하고 상태를 유지한다. (#161)
+- `DELETE /api/products/{id}`는 위치 재고가 0이어도 아래 두 조건을 추가로 확인한다. 상품의 진행 중 입고, 미처리 격리, 위치 재고를 순서대로 검사해 처음 걸린 사유를 반환한다. (2026-12-29 확인)
+
+  | 삭제 차단 조건 | 응답 |
+  |---|---|
+  | 같은 조직의 입고 상세에 해당 상품이 있고 주문 상태가 `REQUESTED`, `INSPECTING`, `PASSED`, `PARTIAL_PASSED`, `PUTAWAY_PENDING` 중 하나 | `409 CONFLICT` · 입고가 진행 중인 상품은 삭제할 수 없습니다. |
+  | 해당 상품의 LOT에 `HELD` 상태이고 `remainingQuantity > 0`인 격리 건이 있음 | `409 CONFLICT` · 격리 재고가 남아 있는 상품은 삭제할 수 없습니다. |
+
+  입고 요청 취소나 품목 교체 후에는 남은 입고 건을 다시 확인한다. 전량 불합격 후에도 격리 잔량이 있으면 삭제를 거부한다. 진행 중 입고, 격리 잔량, 위치별 잔여 재고가 모두 없으면 `204`이며 이후 상품 상세 조회는 `404`다.
 - 삭제되지 않은 보관 위치가 하나라도 있으면 창고 삭제는 `409`다. 논리 삭제한 행도 SKU·코드의 기존 중복 검사에 포함된다.
 
 #### 상품 카테고리 (#4)
@@ -464,7 +482,9 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | GET | `/api/inbound-orders/{id}` | 200 · 상품별 검수 결과와 LOT 조회 |
 | PATCH | `/api/inbound-orders/{id}` | 200 · 검수 전 거래처·예정일 변경 및 품목 추가·수정·삭제 |
 | POST | `/api/inbound-orders/{id}/cancel` | 200 · 검수 전 입고 요청 취소 |
-| POST | `/api/inbound-orders/{id}/inspection` | 200 · LOT별 검수 및 LOT 생성, 불합격 수량 자동 격리 |
+| POST | `/api/inbound-orders/{id}/inspection/start` | 200 · 상품 도착 확인 후 검수 시작, 본문 없이 호출 |
+| POST | `/api/inbound-orders/{id}/inspection/cancel` | 200 · 검수 결과 저장 전 검수 시작 취소, 본문 없이 호출 |
+| POST | `/api/inbound-orders/{id}/inspection` | 200 · 검수 중인 요청의 LOT별 판정 저장 및 LOT 생성, 불합격 수량 자동 격리 |
 | POST | `/api/inbound-orders/{id}/confirm` | 200 · 합격분만 적치 대기 전환 |
 | GET | `/api/inbound-orders/quality-holds` | 200 · 입고 불합격 격리 잔량 조회 |
 | POST | `/api/inbound-orders/{id}/return-to-supplier` | 200 · 거래처 부분·전량 반송 즉시 확정 |
@@ -511,6 +531,15 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 
 #### 검수
 
+입고 화면 개발자와 검수 담당자가 참고할 일부 품목 미도착 처리 규칙(#174)은 2026-12-29에 로컬 MySQL에서 확인했다.
+
+입고 담당자 또는 조직 관리자가 실제 상품 도착을 확인한 후 `POST /api/inbound-orders/{id}/inspection/start`를 먼저 호출한다. 요청 본문은 없으며 성공하면 `200`과 `data: null`을 반환한다. `REQUESTED`에서만 시작할 수 있고, 시작 시점부터 수정·취소가 차단된다. 시작한 사용자와 처리 시각을 감사 이력에 기록한다.
+
+- 대기 목록은 `GET /api/inbound-orders?status=REQUESTED`, 진행 목록은 `GET /api/inbound-orders?status=INSPECTING`으로 조회한다. 화면을 닫아도 결과 저장 전까지 검수 중 상태를 유지한다.
+- 결과 저장은 `INSPECTING`에서만 가능하다. 시작 전 저장, 중복 시작·저장은 `409 INVALID_STATE`다. 결과 검증 실패 시 검수 중 상태를 유지한다.
+- 잘못 시작했거나 상품이 도착하지 않았으면 `POST /api/inbound-orders/{id}/inspection/cancel`로 되돌린다. `INSPECTING`에서만 가능하고 `REQUESTED`로 돌아가 수정·취소할 수 있다. 결과를 저장한 뒤에는 `409 INVALID_STATE`다.
+- 기존 입고에 이미 삭제된 상품이 있으면 검수 시작과 결과 저장 모두 `409 INVALID_STATE`로 거부하며 `message`에 해당 상품 코드(SKU)를 표시한다. 시작 실패 시 `REQUESTED`, 저장 실패 시 `INSPECTING`을 유지한다. 검수·LOT는 생성되지 않는다. 이미 검수 중이면 `POST /api/inbound-orders/{id}/inspection/cancel`로 검수 시작을 취소한다. `REQUESTED` 상태에서 해당 품목을 교체하거나 입고 요청을 취소할 수 있다.
+
 아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 현재 상세항목을 중복 없이 한 번씩 모두 보낸다. 상품 교체 전 ID가 포함되거나 추가된 품목이 누락되면 `400 VALIDATION_FAILED`로 거부된다. 상세를 다시 조회해 상품과 검수값을 확인한 후 재요청한다.
 
 ```json
@@ -540,15 +569,44 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 }
 ```
 
-- `inspectionLines[].lots`에 한 개 이상의 LOT를 보낸다. 같은 상세항목 내 제조일과 소비기한의 날짜 조합은 중복될 수 없다. LOT별 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한은 거부한다. 소비기한이 지난 상품은 전량 불합격으로만 검수할 수 있다.
+- 도착한 품목은 `inspectionLines[].lots`에 한 개 이상의 LOT를 보내고 `missingReason`은 비워 둔다. 같은 상세항목 내 제조일과 소비기한의 날짜 조합은 중복될 수 없다. LOT별 실입고 수량은 양수이며 0 이상인 합격 수량과 불합격 수량의 합과 같아야 한다. 제조일시와 소비기한은 필수다. 미래 제조일시, 제조일시보다 이른 소비기한은 거부한다. 소비기한이 지난 상품은 전량 불합격으로만 검수할 수 있다.
+- 일부 품목이 전혀 도착하지 않았으면 해당 항목도 `{"inboundLineId": 4, "lots": [], "missingReason": "배송 누락"}`처럼 보낸다. 사유는 공백만 입력할 수 없고 최대 1,000자다. 모든 품목이 미도착이면 `400 VALIDATION_FAILED`로 거부한다. 이때 결과 저장 전까지 검수 시작을 취소할 수 있다.
+- 검수 판정과 응답의 `inspections[]`에는 도착한 LOT만 포함한다. 한 품목이 미도착이어도 도착한 LOT가 모두 합격이면 주문은 `PASSED`다. 예정 수량보다 적게 도착한 품목은 실제 수량으로 LOT를 입력한다.
+- `GET /api/inbound-orders/{id}`의 `lineDetailRes[]`에서 미도착 품목은 한 행으로 반환한다. `receivedQuantity`는 0이고 `missingReason`에는 앞뒤 공백을 제거한 사유가 들어간다. `inspectionId`, `lotId`, `lotReceivedQuantity`, `result`는 `null`이다. 격리와 적치 작업은 생성하지 않는다.
+- 미도착 품목 자체를 요청에서 빼거나, 사유를 누락하거나, 도착 LOT에 미도착 사유를 함께 보내면 `400 VALIDATION_FAILED`로 거부한다. 주문은 `INSPECTING`을 유지하며 입력을 고쳐 재시도할 수 있다.
 - 측정 온도(℃)는 정수부 최대 두 자리, 소수부 최대 두 자리다. 냉장(0~10℃ 포함)과 냉동(-18℃ 이하)은 입력이 필수이고, 상온은 선택이다. 범위를 벗어나면 합격 수량이 0이어야 한다.
 - 사유는 최대 1,000자다. 전량 합격이면 `null`로 저장한다. 불합격 수량이 있으면 사유가 필요하다. 온도 이탈 또는 소비기한 만료로 전량 불합격하면 입력한 사유를 우선한다. 공백이거나 누락되면 `온도불량`, `소비기한 만료`, 두 조건 모두 해당하면 `소비기한 만료 , 온도불량`으로 기록한다.
 - 응답의 `data`는 `inboundOrderId`, `status`, `inspections[]`로 구성된다. 각 검수 기록에는 상세항목 ID, 상품명, 검수 ID·검수자·검수 시각(`inspectedAt`), 수량, 판정, 온도, 제조일시, 소비기한, 사유가 포함된다.
-- LOT별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 예시는 부분 합격 주문이다.
+- LOT별 `result`는 `PASSED`, `PARTIAL_PASS`, `FAILED`다. 주문의 `status`는 도착한 LOT가 전부 합격하면 `PASSED`, 전부 불합격하면 `FAILED`, 그 외에는 `PARTIAL_PASSED`다. 예시는 부분 합격 주문이다.
+
+**일부 미도착 예시 (#174)** — 우유 7개가 도착하고 쌀 4개가 전부 누락된 경우다. `POST /api/inbound-orders/907/inspection` 호출 시 907번과 908번은 각각 우유와 쌀의 상세항목 ID다. 검수 저장 응답에는 우유의 검수 기록 한 건만 들어간다. [화면·API 검증 기록](../테스트/수동/A-입고-사용자.md#일부-품목-미도착-시연-순서-174)
+
+```json
+{
+  "inspectionLines": [
+    {"inboundLineId": 907, "lots": [{
+      "receivedQuantity": 7, "passQuantity": 7, "failQuantity": 0,
+      "temperature": 5, "manufactureDate": "2026-12-28T12:00:00",
+      "expirationDate": "2027-01-08T12:00:00"
+    }]},
+    {"inboundLineId": 908, "lots": [], "missingReason": "배송 누락"}
+  ]
+}
+```
+
+저장 후 `GET /api/inbound-orders/907` 응답에서 미도착 행의 주요 필드는 다음과 같다.
+
+```json
+{
+  "inboundLineId": 908, "expectedQuantity": 4, "receivedQuantity": 0,
+  "missingReason": "배송 누락", "inspectionId": null, "lotId": null,
+  "lotReceivedQuantity": null, "result": null
+}
+```
 
 #### 입고 확정
 
-`POST /api/inbound-orders/2/confirm`은 본문이 없다. 전체·부분 합격 주문에서 이미 생성된 LOT별 합격 수량만 확정한다. 아래는 위 예시를 확정한 응답의 `data` 부분이다.
+`POST /api/inbound-orders/2/confirm`은 본문이 없다. 전체·부분 합격 주문에서 이미 생성된 LOT별 합격 수량만 확정한다. 아래는 2번 입고의 부분 합격 예시를 확정한 응답의 `data` 부분이다.
 
 ```json
 {
@@ -695,6 +753,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | Method | Path | 설명 |
 |---|---|---|
 | GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED` 격리, `status=EXPIRED` 만료) |
+| GET | `/api/dashboard/stock-summary` | 메인 화면·대시보드용 조직 전체 재고 합계 |
 | GET | `/api/inventory/locations/{locationId}` | 특정 위치의 LOT별 재고 조회(#29) |
 | GET | `/api/inventory/expiring` | 유통기한 임박 재고 조회(상품의 `imminentDays` 기준, #5) |
 | GET | `/api/inventory/lots/{lotNumber}` | LOT 상세 재고 조회 |
@@ -710,6 +769,15 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | POST | `/api/stocktakes/{id}/cancel` | 조정 승인 전 실사 취소 |
 | POST | `/api/inventory/adjustments` | 실사 상세별 재고 조정 승인 및 반영 |
 | GET | `/api/inventory/transactions` | 재고 거래 이력 조회 |
+
+#### 재고 합계 (`GET /api/dashboard/stock-summary`)
+
+```json
+{ "total": 17, "available": 7, "allocated": 3, "quarantined": 2, "expired": 5, "expiredRows": 1 }
+```
+
+- 로그인한 사용자는 역할과 관계없이 자기 조직의 합계를 조회한다. 재고가 없으면 모두 0이다.
+- 유통기한이 오늘(서울 시간)보다 이른 LOT는 `available`·`allocated`·`quarantined`에 넣지 않고 `expired`로 센다. `expiredRows`는 만료 수량이 남은 재고 행 수다.
 
 #### 재고 조회 기준 (#5)
 
@@ -983,7 +1051,7 @@ LOT 상세의 `data` 예시
 | PATCH | `/api/customers/{id}` | 출고처 이름·주소 수정(#8) |
 | POST | `/api/customers/{id}/deactivate` | 출고처 사용 중지(#8) |
 | POST | `/api/customers/{id}/activate` | 출고처 다시 사용(#8) |
-| GET | `/api/picking-tasks?status=&outboundOrderId=&page=&size=` | 피킹 작업 목록(#9). 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순으로 고정되고 `sort`는 순서에 영향이 없다 |
+| GET | `/api/picking-tasks?status=&outboundOrderId=&priority=&page=&size=` | 피킹 작업 목록(#9). `priority`(`HIGH`·`NORMAL`·`LOW`, 선택)는 출고 요청의 우선순위로 거른다. 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순으로 고정되고 `sort`는 순서에 영향이 없다 |
 | GET | `/api/picking-tasks/productivity?from=&to=` | 작업자별 피킹 생산성(#9). 완료일 기준 기간(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `assigneeId`, `assigneeName`, `completedCount`, `averageSeconds`(시작→완료 평균 초), `shortRate`(부족 라인/전체 라인, 0.0~1.0). `from`이 `to`보다 늦으면 400 |
 | GET | `/api/picking-tasks/productivity/daily?from=&to=&assigneeId=` | 생산성 일자별 추이(#9). `from`·`to`(`yyyy-MM-dd`)는 필수이고 둘 다 포함, 최대 92일. `assigneeId`는 선택(특정 작업자만). 응답 `[{ date, completedCount, averageSeconds, shortRate }]`를 날짜 오름차순으로 주며 작업이 없는 날은 0으로 채운다. 기간 누락·역전·92일 초과는 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/stalled?minutes=60` | 오래 방치된 진행 중 작업(#9). 시작한 지 `minutes`분(기본 60, 1 이상)이 넘은 `IN_PROGRESS` 작업을 오래된 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, startedAt, elapsedMinutes }]`. 담당자 재배정(`PATCH .../assignee`)과 이어 쓴다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |
@@ -1016,13 +1084,12 @@ LOT 상세의 `data` 예시
 - 피킹 시작·완료·담당자 변경·보류 해제와 출고 검수는 감사 로그(`PICKING_STARTED`, `PICKING_COMPLETED`, `PICKING_REASSIGNED`, `PICKING_RESUMED`, `OUTBOUND_INSPECTED`)를 남긴다. 대상은 모두 출고 요청이다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
 - 피킹 작업 응답에는 소속 묶음 ID `waveId`가 있다(묶음이 없으면 `null`, #9).
-- 묶음 응답의 `walkLines`는 위치 코드와 LOT 번호가 같은 라인을 합쳐 위치, LOT 순으로 정렬한 `{ locationCode, lotNumber, expirationDate, totalQuantity, pickSequence, items }`이고, `items`는 작업별 라인 `{ taskId, outboundOrderId, pickingLineId, allocatedQuantity, quantity, shortReason }`이다.
+- 묶음 응답의 `walkLines`는 같은 재고(`inventoryBalanceId`)의 라인을 합쳐 창고, 위치, LOT 순으로 정렬한 `{ inventoryBalanceId, warehouseName, locationCode, productName, lotNumber, expirationDate, totalQuantity, pickSequence, items }`이고, `items`는 작업별 라인 `{ taskId, outboundOrderId, pickingLineId, allocatedQuantity, quantity, shortReason }`이다.
 - 묶음에 속한 작업은 개별 시작·완료 API가 409 `INVALID_STATE`다. 시작·완료는 전부 성공하거나 전부 취소된다. 묶음에 없는 라인이 있거나 라인이 중복되면 400 `VALIDATION_FAILED`다. 검수는 출고 요청별로 한다.
 - 할당 해제·재피킹된 작업은 묶음에서 빠지고, 1건 이하로 남으면 묶음을 지운다. 묶인 작업의 담당자를 바꾸면 묶음 전체의 담당자가 바뀐다.
 - 출고 우선순위 `priority`는 `HIGH`(상, 화면에는 긴급으로 표시), `NORMAL`(중, 기본값), `LOW`(하)다. 출고 요청 등록 본문에 선택 값으로 보낼 수 있고, 출고 요청과 피킹 작업 응답에 포함된다(#9).
-- 피킹 라인 응답에는 보관 위치 코드 `locationCode`(없으면 null), LOT 번호 `lotNumber`(없으면 null), 유통기한 `expirationDate`(없으면 null)와 피킹 순서 `pickSequence`(1부터)가 있다. 라인은 위치 코드 오름차순, 위치 없는 라인은 맨 뒤로 정렬된다. 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다(#9, #6).
+- 피킹 라인 응답에는 창고 이름 `warehouseName`(위치가 없으면 null), 상품명 `productName`, 보관 위치 코드 `locationCode`(없으면 null), LOT 번호 `lotNumber`(없으면 null), 유통기한 `expirationDate`(없으면 null)와 피킹 순서 `pickSequence`(1부터)가 있다. 위치 코드는 창고 안에서만 유일하므로 창고 이름과 함께 봐야 한다. 라인은 창고 이름, 위치 코드 오름차순, 위치 없는 라인은 맨 뒤로 정렬된다. 창고와 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다(#9, #6).
 - 시작·완료 시각을 기록하며, 재피킹하면 비운다. 시각이 없는 기존 작업은 생산성 집계에서 제외한다(#9).
-- 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
 
 출고 확정(`POST /api/outbound-orders/{id}/confirm`, #10) 응답 `data`:
 
@@ -1054,6 +1121,8 @@ LOT 상세의 `data` 예시
   "shippedAt": "2026-12-11T15:00:00",
   "confirmedById": 3,
   "confirmedByName": "김출고",
+  "customerName": "행복마트",
+  "customerAddress": "서울시 강남구 1",
   "lines": [
     { "inventoryLotId": 1, "inventoryBalanceId": 1, "lotNumber": "MILK-1220", "locationCode": "A-01",
       "allocatedQuantity": 10, "quantity": 8 }
@@ -1062,6 +1131,7 @@ LOT 상세의 `data` 예시
 ```
 
 - `lines`는 `inventoryBalanceId` 순이다. 실출고가 0인 라인도 포함한다.
+- `customerName`과 `customerAddress`는 확정할 때의 출고처 정보다. 나중에 출고처를 고쳐도 바뀌지 않는다. 주소가 없던 출고처면 `null`이다.
 - 확정자는 감사 로그 `OUTBOUND_SHIPPED`의 처리자다. 로그를 찾지 못하면 `confirmedById`와 `confirmedByName`은 `null`이다.
 - 로그인한 사용자는 역할과 관계없이 자기 조직의 결과를 조회한다. 없는 요청·다른 조직은 `404 NOT_FOUND`, 확정하지 않은 요청은 `409 INVALID_STATE`다.
 
@@ -1214,7 +1284,10 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 
 - 구독이 유효하지 않으면 업무 변경 API는 `403`과 에러 코드 `SUBSCRIPTION_REQUIRED`를 반환한다.
 - 환불 불가·금액 초과·이미 환불된 결제는 `409`를 반환한다.
-- 결제 금액 불일치와 서명 검증 실패는 `400`을 반환한다.
+- 환불 결과를 받지 못한 결제는 `REFUND_PENDING`으로 남는다. 같은 환불 API를 다시 호출하면 포트원 상태를 확인해 이어서 처리한다. 포트원이 취소 실패로 응답하면 `PAID`로 되돌리고 `409`를 반환하므로 다시 신청할 수 있다.
+- 첫 결제 결과를 받지 못한 구독은 새 빌링키로 다시 신청할 수 있다. 서버가 이전 결제를 먼저 조회해 결제됐으면 그대로 활성화하고 새로 청구하지 않는다.
+- 첫 결제 금액이 플랜 가격과 다르면 `409`를 반환하고, 포트원 결제를 취소한 뒤 `FAILED`로 기록한다. 같은 플랜으로 다시 신청할 수 있다.
+- 웹훅 서명 검증 실패는 `400`을 반환한다. 서명이 맞고 금액이 다른 웹훅은 결제 상태를 바꾸지 않고 `200`을 반환한다.
 
 ### 게시판 (#124)
 
@@ -1357,12 +1430,14 @@ API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목�
 
 | 영역 | 행위 |
 |---|---|
-| 입고 | `INBOUND_CREATED`, `INBOUND_UPDATED`, `INBOUND_CANCELLED`, `INBOUND_INSPECTED`, `INBOUND_CONFIRMED` |
+| 계정 | `USER_CREATED`, `USER_STATUS_CHANGED`, `USER_ROLES_CHANGED` |
+| 입고 | `INBOUND_CREATED`, `INBOUND_UPDATED`, `INBOUND_CANCELLED`, `INBOUND_INSPECTION_STARTED`, `INBOUND_INSPECTION_CANCELLED`, `INBOUND_INSPECTED`, `INBOUND_CONFIRMED`, `RETURNED_TO_SUPPLIER` |
 | 출고처 | `CUSTOMER_CREATED`, `CUSTOMER_UPDATED`, `CUSTOMER_DEACTIVATED`, `CUSTOMER_ACTIVATED` |
 | 적치 | `PUTAWAY_STARTED`, `PUTAWAY_PROCESSED`, `PUTAWAY_HELD` |
 | 재고 | `INVENTORY_PUTAWAY`, `INVENTORY_RETURN_RESTOCKED`, `INVENTORY_RETURN_QUARANTINED`, `INVENTORY_EXPIRED_QUARANTINED`, `INVENTORY_EXPIRED_DISPOSED` |
 | 반품 | `RETURN_REGISTERED`, `RETURN_INSPECTION_RECORDED`, `RETURN_RESTOCKED`, `RETURN_DISPOSED`, `RETURN_QUARANTINED` |
 | 폐기 신청 | `INVENTORY_DISPOSAL_REQUESTED`, `INVENTORY_DISPOSAL_APPROVED`, `INVENTORY_DISPOSAL_REJECTED`, `INVENTORY_DISPOSAL_PROCESSED` |
+| 구독·결제 | `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_RENEWED`, `SUBSCRIPTION_RENEWAL_FAILED`, `SUBSCRIPTION_CANCEL_SCHEDULED`, `SUBSCRIPTION_CANCEL_RESUMED`, `SUBSCRIPTION_CANCELLED`, `SUBSCRIPTION_BILLING_KEY_CHANGED`, `PAYMENT_PAID`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REFUND_FAILED` |
 
 ## 동시성 기준
 

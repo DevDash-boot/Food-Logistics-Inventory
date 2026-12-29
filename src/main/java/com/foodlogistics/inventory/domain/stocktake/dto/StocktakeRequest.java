@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.stocktake.dto;
 
+import java.time.LocalDateTime;
 import com.foodlogistics.inventory.domain.stocktake.Stocktake;
 import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import jakarta.validation.Valid;
@@ -25,9 +26,10 @@ public class StocktakeRequest {
                             Long> inventoryBalanceIds
 
     ) {
-        public Stocktake toEntity(Warehouse warehouse) {
+        public Stocktake toEntity(Warehouse warehouse, LocalDateTime startedAt) {
             return Stocktake.builder()
                     .warehouse(warehouse)
+                    .startedAt(startedAt)
                     .build();
         }
     }

@@ -19,6 +19,7 @@ import com.foodlogistics.returnquality.disposal.DisposalRecordRepository;
 import com.foodlogistics.returnquality.disposal.ReturnDisposalReq;
 import com.foodlogistics.returnquality.qualityHold.QualityHold;
 import com.foodlogistics.returnquality.qualityHold.QualityHoldRepository;
+import com.foodlogistics.subscription.billing.SubscriptionAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -26,6 +27,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
@@ -44,6 +46,8 @@ public class ReturnOrderService {
     private final DisposalRecordRepository disposalRecordRepository;
     private final QualityHoldRepository qualityHoldRepository;
     private final ReturnProcessingRequestRepository returnProcessingRequestRepository;
+    private final SubscriptionAccessService subscriptionAccessService;
+    private final Clock clock;
 
     private void ensureRequestKeyAvailable(Long returnOrderId, String requestKey) {
         if (requestKey == null || requestKey.isBlank() || requestKey.length() > 100) {
@@ -119,6 +123,9 @@ public class ReturnOrderService {
 
     @Transactional
     public ReturnOrder register(Long organizationId, Long userId, ReturnOrderReq request) {
+        // 구독 상태를 잠그고 반품 접수와 사용 기록을 함께 처리한다.
+        subscriptionAccessService.beginBusinessMutation(organizationId);
+
         // 같은 원출고에 대한 동시 반품 접수를 직렬화한다.
         OutboundOrder outboundOrder = outboundOrderRepository
                 .findForUpdate(request.outboundOrderId(), organizationId)
@@ -213,6 +220,8 @@ public class ReturnOrderService {
             Long returnOrderId,
             ReturnInspectionReq request
     ) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
+
         // 같은 반품의 동시 검수 판정을 방지한다.
         ReturnOrder returnOrder = returnOrderRepository
                 .findDetailForUpdate(returnOrderId, organizationId)
@@ -227,7 +236,7 @@ public class ReturnOrderService {
                 returnOrder,
                 request.result(),
                 inspector,
-                LocalDateTime.now(),
+                LocalDateTime.now(clock),
                 request.note()
         );
 
@@ -262,6 +271,8 @@ public class ReturnOrderService {
             String requestKey,
             ReturnRestockReq request
     ) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
+
         ReturnOrder returnOrder = returnOrderRepository
                 .findDetailForUpdate(returnOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
@@ -331,6 +342,8 @@ public class ReturnOrderService {
             String requestKey,
             ReturnDisposalReq request
     ) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
+
         ReturnOrder returnOrder = returnOrderRepository
                 .findDetailForUpdate(returnOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
@@ -345,7 +358,8 @@ public class ReturnOrderService {
                 returnOrder,
                 request.quantity(),
                 request.reason(),
-                approver
+                approver,
+                LocalDateTime.now(clock)
         );
         disposalRecordRepository.save(record);
         long disposedQuantity = alreadyDisposedQuantity + request.quantity();
@@ -380,6 +394,8 @@ public class ReturnOrderService {
             String requestKey,
             ReturnQuarantineReq request
     ) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
+
         ReturnOrder returnOrder = returnOrderRepository
                 .findDetailForUpdate(returnOrderId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));

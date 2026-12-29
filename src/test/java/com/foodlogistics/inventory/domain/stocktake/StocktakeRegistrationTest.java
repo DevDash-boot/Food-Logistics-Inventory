@@ -24,6 +24,7 @@ import com.foodlogistics.inventory.domain.warehouse.Warehouse;
 import com.foodlogistics.subscription.billing.BillingKey;
 import com.foodlogistics.subscription.billing.Subscription;
 import com.foodlogistics.subscription.plan.SubscriptionPlan;
+import com.foodlogistics.returnquality.returnorder.ReturnSubscriptionFixture;
 import jakarta.persistence.EntityManager;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeAll;
@@ -56,6 +57,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -173,9 +175,9 @@ class StocktakeRegistrationTest {
         var selected = fixture.balances.subList(0, size.count);
         var before = snapshot();
         var counts = counts();
-        var started = LocalDateTime.now();
+        var started = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
         var response = submit(authorization, request(fixture.warehouse, selected));
-        var finished = LocalDateTime.now();
+        var finished = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
         assertThat(response.status).isEqualTo(201);
         var data = response.body.get("data");
         assertThat(data.get("warehouseId").asLong()).isEqualTo(fixture.warehouse);
@@ -369,7 +371,13 @@ class StocktakeRegistrationTest {
         assertThat(single.response.status).isEqualTo(201);
         assertThat(twenty.response.status).isEqualTo(201);
         for (var sample : List.of(single, twenty)) {
-            assertThat(sample.sql.selects().size() - sample.sql.selectsFrom("subscription_tb")).isEqualTo(2);
+            // 구독 접근 검사에 필요한 조회를 제외하고 업무 조회 횟수를 검증한다.
+            var businessSelects = sample.sql.selects().stream()
+                    .filter(sql -> !sql.contains(" from subscription_tb ")
+                            && !sql.contains(" from payment_tb "))
+                    .toList();
+
+            assertThat(businessSelects).hasSize(2);
             assertThat(sample.sql.selectsFrom("inventory_balance_tb")).isEqualTo(1);
             assertThat(sample.sql.selectsFrom("warehouse")).isEqualTo(1);
             assertThat(sample.sql.insertsInto("stocktake_tb")).isEqualTo(1);
@@ -729,13 +737,18 @@ class StocktakeRegistrationTest {
             subscribe(empty, "EM-" + suffix);
             subscribe(org, "RD-" + suffix);
             var admin = readUser(org, adminLogin, RoleCode.ORG_ADMIN);
+            // 업무 변경 API 접근에 필요한 활성 구독을 생성한다.
+            ReturnSubscriptionFixture.create(em, org.getId(), admin.getId());
             readUser(org, staffLogin, RoleCode.QUALITY_STAFF);
             for (RoleCode role : List.of(RoleCode.INVENTORY_STAFF, RoleCode.INBOUND_STAFF, RoleCode.OUTBOUND_STAFF)) {
                 String loginId = "read-" + role.ordinal() + "-" + suffix;
                 readUser(org, loginId, role);
                 readLogins.add(loginId);
             }
-            readUser(empty, emptyLogin, RoleCode.ORG_ADMIN);
+            var emptyAdmin = readUser(empty, emptyLogin, RoleCode.ORG_ADMIN);
+
+            // 다른 조직의 데이터 접근 제한도 구독이 활성화된 상태에서 검증한다.
+            ReturnSubscriptionFixture.create(em, empty.getId(), emptyAdmin.getId());
             var category = persist(ProductCategory.builder().organization(org).name("Read")
                     .categoryGroup(ProductCategoryGroup.DAIRY).build());
 

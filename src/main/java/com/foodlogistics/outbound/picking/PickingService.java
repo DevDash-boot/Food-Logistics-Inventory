@@ -1,5 +1,6 @@
 package com.foodlogistics.outbound.picking;
 
+import com.foodlogistics.outbound.outboundOrder.OutboundPriority;
 import com.foodlogistics.account.user.*;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.exception.ApiException;
@@ -105,30 +106,34 @@ public class PickingService {
         Set<Long> balanceIds = allocations.stream()
                 .map(Allocation::getInventoryBalanceId)
                 .collect(Collectors.toSet());
-        Map<Long, String> locationCodes = allocationStockPort.getLocationCodes(organizationId, balanceIds);
-        // 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다. 정보가 없는 쪽은 뒤로 보낸다.
+        Map<Long, AllocationStockPort.StockLocation> locations =
+                allocationStockPort.getLocations(organizationId, balanceIds);
+        // 창고 이름과 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다. 정보가 없는 쪽은 뒤로 보낸다.
         Set<Long> lotIds = allocations.stream()
                 .map(Allocation::getInventoryLotId)
                 .collect(Collectors.toSet());
         Map<Long, LocalDate> expirations = allocationStockPort.getLotExpirations(organizationId, lotIds);
         Map<Long, String> lotNumbers = allocationStockPort.getLotNumbers(organizationId, lotIds);
         Comparator<PickingLine> byLocation = Comparator
-                .comparing((PickingLine l) -> locationCodes.get(l.getAllocation().getInventoryBalanceId()),
-                        Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                .comparing((PickingLine l) -> locations.get(l.getAllocation().getInventoryBalanceId()),
+                        Comparator.nullsLast(Comparator
+                                .comparing(AllocationStockPort.StockLocation::warehouseName)
+                                .thenComparing(AllocationStockPort.StockLocation::locationCode)))
                 .thenComparing((PickingLine l) -> expirations.get(l.getAllocation().getInventoryLotId()),
                         Comparator.nullsLast(Comparator.<LocalDate>naturalOrder()))
                 .thenComparing(PickingLine::getId);
         // 엔터티 컬렉션은 건드리지 않고 복사해서 정렬한다
         return tasks.stream()
                 .map(task -> new PickingRes.PickingTaskDto(task,
-                        task.getLines().stream().sorted(byLocation).toList(), locationCodes, lotNumbers, expirations))
+                        task.getLines().stream().sorted(byLocation).toList(), locations, lotNumbers, expirations))
                 .toList();
     }
 
     // 피킹 작업 목록
     public PageResponse<PickingRes.PickingTaskDto> search(Long organizationId, PickingStatus status,
-                                                          Long outboundOrderId, Pageable pageable) {
-        Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, pageable);
+                                                          Long outboundOrderId, OutboundPriority priority,
+                                                          Pageable pageable) {
+        Page<PickingTask> pages = pickingRepository.search(organizationId, status, outboundOrderId, priority, pageable);
         List<PickingRes.PickingTaskDto> content = toDtos(organizationId, pages.getContent());
         return PageResponse.from(new PageImpl<>(content, pages.getPageable(), pages.getTotalElements()));
     }

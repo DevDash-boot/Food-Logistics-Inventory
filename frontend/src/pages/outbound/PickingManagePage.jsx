@@ -33,6 +33,11 @@ function formatElapsed(minutes) {
 
 const percent = (rate) => `${Math.round(rate * 1000) / 10}%`
 
+// 표가 비었을 때의 안내. 읽지 못했으면 오류를 보여 준다
+function NoRows({ rows, children }) {
+  return rows ? <Empty>{children}</Empty> : <ErrorText>불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</ErrorText>
+}
+
 // 피킹 통계와 이상 작업을 한 번에 본다. 담당자 재배정은 조직 관리자만 한다.
 function PickingManagePage() {
   const { user } = useAuth()
@@ -69,7 +74,7 @@ function PickingManagePage() {
     if (invalidRange) return
     // 조건을 빠르게 바꿨을 때 늦게 온 이전 응답은 버린다.
     let ignore = false
-    Promise.all([
+    Promise.allSettled([
       fetchProductivity(from, to),
       fetchStalledTasks(minutes),
       fetchSlowTasks(from, to),
@@ -77,13 +82,16 @@ function PickingManagePage() {
       fetchShortStocks(),
       fetchPartialAllocations(),
     ])
-      .then(([productivity, stalled, slow, shortReasons, shortStocks, partials]) => {
+      .then((results) => {
         if (!ignore) {
+          // 한 영역이 실패해도 나머지는 보여 준다. 읽지 못한 값은 null이다
+          const [productivity, stalled, slow, shortReasons, shortStocks, partials] = results.map(
+            (result) => (result.status === 'fulfilled' ? result.value : null),
+          )
           setData({ productivity, stalled, slow, shortReasons, shortStocks, partials })
           setError('')
         }
       })
-      .catch((e) => !ignore && setError(e.message))
     return () => {
       ignore = true
     }
@@ -156,8 +164,8 @@ function PickingManagePage() {
         <div className="pk-manage">
           <section>
             <h2>작업자별 생산성</h2>
-            {data.productivity.length === 0 ? (
-              <Empty>기간 안에 완료된 피킹이 없습니다.</Empty>
+            {!data.productivity?.length ? (
+              <NoRows rows={data.productivity}>기간 안에 완료된 피킹이 없습니다.</NoRows>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -217,8 +225,8 @@ function PickingManagePage() {
 
           <section>
             <h2>방치된 진행 중 작업 ({minutes}분 이상)</h2>
-            {data.stalled.length === 0 ? (
-              <Empty>방치된 작업이 없습니다.</Empty>
+            {!data.stalled?.length ? (
+              <NoRows rows={data.stalled}>방치된 작업이 없습니다.</NoRows>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -271,8 +279,8 @@ function PickingManagePage() {
 
           <section>
             <h2>평균보다 오래 걸린 작업</h2>
-            {data.slow.length === 0 ? (
-              <Empty>기간 안에 지연된 작업이 없습니다.</Empty>
+            {!data.slow?.length ? (
+              <NoRows rows={data.slow}>기간 안에 지연된 작업이 없습니다.</NoRows>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -305,8 +313,8 @@ function PickingManagePage() {
 
           <section>
             <h2>부족 사유 통계</h2>
-            {data.shortReasons.length === 0 ? (
-              <Empty>기간 안에 부족 피킹이 없습니다.</Empty>
+            {!data.shortReasons?.length ? (
+              <NoRows rows={data.shortReasons}>기간 안에 부족 피킹이 없습니다.</NoRows>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -338,8 +346,8 @@ function PickingManagePage() {
               실사로 수량을 맞춰 주세요. 실사를 완료하면 목록에서 빠집니다. 하나도 담지 못해 할당을 해제한 요청은 나오지 않으니
               바로 실사해 주세요.
             </p>
-            {data.shortStocks.length === 0 ? (
-              <Empty>실사할 재고가 없습니다.</Empty>
+            {!data.shortStocks?.length ? (
+              <NoRows rows={data.shortStocks}>실사할 재고가 없습니다.</NoRows>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">
@@ -380,8 +388,8 @@ function PickingManagePage() {
               재고 일부만 잡고 기다리는 요청입니다. 이틀이 지나면 자동으로 풀고, 전부 할당할 수 있는 요청부터 다시
               할당합니다. 급하면 한쪽을 직접 해제하고 다시 할당해 주세요.
             </p>
-            {data.partials.length === 0 ? (
-              <Empty>오래 기다리는 부분 할당이 없습니다.</Empty>
+            {!data.partials?.length ? (
+              <NoRows rows={data.partials}>오래 기다리는 부분 할당이 없습니다.</NoRows>
             ) : (
               <div className="ob-table-wrap">
                 <table className="ob-table">

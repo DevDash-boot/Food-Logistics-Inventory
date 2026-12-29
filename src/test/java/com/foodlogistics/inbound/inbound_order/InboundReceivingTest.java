@@ -143,6 +143,7 @@ class InboundReceivingTest {
         em.flush();
         em.clear();
         var today = LocalDate.now();
+        service.startInspection(principal, orderId);
         mvc.perform(post(BASE + "/{id}/inspection", orderId).with(staff())
                         .contentType(MediaType.APPLICATION_JSON).content("""
                 {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":100,
@@ -161,6 +162,7 @@ class InboundReceivingTest {
         em.flush();
         em.clear();
         var inspection = line(newId, 100, 0, "4");
+        service.startInspection(principal, order.inboundOrderId());
         service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(inspection)), order.inboundOrderId());
         var confirmed = service.confirm(principal, order.inboundOrderId());
         assertThat(confirmed.lots()).singleElement().satisfies(lot -> {
@@ -183,8 +185,108 @@ class InboundReceivingTest {
     }
 
     @Test
+    void 검수_시작을_별도로_저장하고_중복_시작과_시작_전_판정을_차단한다() throws Exception {
+        var order = order(product);
+        var id = order.inboundOrderId();
+        var item = line(order.lines().getFirst().inboundLineId(), 100, 0, "4");
+        var body = new InboundOrderReq.OrderInspectionReq(List.of(item));
+        assertThatThrownBy(() -> service.inspection(principal, body, id))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.INVALID_STATE);
+
+        mvc.perform(post(BASE + "/{id}/inspection/start", id).with(staff()))
+                .andExpect(status().isOk());
+        em.flush();
+        em.clear();
+        assertThat(em.find(InboundOrder.class, id).getStatus()).isEqualTo(InboundStatus.INSPECTING);
+        assertThat(auditCount(id, "INBOUND_INSPECTION_STARTED")).isEqualTo(1);
+        mvc.perform(post(BASE + "/{id}/inspection/start", id).with(staff()))
+                .andExpect(status().isConflict());
+        assertThat(auditCount(id, "INBOUND_INSPECTION_STARTED")).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "'', 미도착 상품은 사유를 입력해야 합니다",
+            "',\"missingReason\":\"  \"', 미도착 상품은 사유를 입력해야 합니다",
+            "',\"missingReason\":\"배송 누락\"', 도착한 품목이 없습니다. 검수 시작을 취소해 주세요"
+    })
+    void 미도착_사유가_없거나_전_품목이_미도착이면_검수를_저장하지_않는다(String reasonField, String message) throws Exception {
+        var order = order(product);
+        Long id = order.inboundOrderId();
+        Long lineId = order.lines().getFirst().inboundLineId();
+        service.startInspection(principal, id);
+
+        mvc.perform(post(BASE + "/{id}/inspection", id).with(staff())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"inspectionLines":[{"inboundLineId":%d,"lots":[]%s}]}
+                        """.formatted(lineId, reasonField)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value(message));
+        assertThat(auditCount(id, "INBOUND_INSPECTED")).isZero();
+    }
+
+    @Test
+    void 도착한_품목에는_미도착_사유를_함께_저장할_수_없다() {
+        var order = order(product);
+        Long id = order.inboundOrderId();
+        var arrived = line(order.lines().getFirst().inboundLineId(), 100, 0, "4");
+        var invalid = new InboundOrderReq.InspectionReq(arrived.inboundLineId(), arrived.lots(), "배송 누락");
+        service.startInspection(principal, id);
+
+        assertThatThrownBy(() -> service.inspection(principal,
+                new InboundOrderReq.OrderInspectionReq(List.of(invalid)), id))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void 검수_시작을_취소하면_수정과_취소가_다시_가능하다() throws Exception {
+        var order = order(product);
+        var id = order.inboundOrderId();
+        mvc.perform(post(BASE + "/{id}/inspection/cancel", id).with(staff())).andExpect(status().isConflict());
+        service.startInspection(principal, id);
+        mvc.perform(post(BASE + "/{id}/inspection/cancel", id).with(staff())).andExpect(status().isOk());
+        em.flush();
+        em.clear();
+        assertThat(em.find(InboundOrder.class, id).getStatus()).isEqualTo(InboundStatus.REQUESTED);
+        assertThat(auditCount(id, "INBOUND_INSPECTION_CANCELLED")).isEqualTo(1);
+        service.cancel(principal, id);
+
+        // 결과를 저장한 검수는 취소 불가
+        var inspected = order(product);
+        service.startInspection(principal, inspected.inboundOrderId());
+        service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(
+                line(inspected.lines().getFirst().inboundLineId(), 100, 0, "4"))), inspected.inboundOrderId());
+        assertThatThrownBy(() -> service.cancelInspection(principal, inspected.inboundOrderId()))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.INVALID_STATE);
+    }
+
+    @Test
+    void 미도착_품목은_LOT_없이_실입고_0개로_기록하고_도착분만_확정한다() {
+        var order = order(product, product("미도착", StorageType.CHILLED));
+        var id = order.inboundOrderId();
+        var missingId = order.lines().get(1).inboundLineId();
+        service.startInspection(principal, id);
+        var result = service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(
+                line(order.lines().getFirst().inboundLineId(), 100, 0, "4"),
+                new InboundOrderReq.InspectionReq(missingId, List.of(), "배송 누락"))), id);
+        assertThat(result.status()).isEqualTo(InboundStatus.PASSED);
+        em.flush();
+        em.clear();
+        assertThat(service.inboundDetailList(principal, id).lineDetailRes())
+                .filteredOn(row -> row.inboundLineId().equals(missingId)).singleElement().satisfies(row -> {
+                    assertThat(row.receivedQuantity()).isZero();
+                    assertThat(row.missingReason()).isEqualTo("배송 누락");
+                    assertThat(row.lotId()).isNull();
+                });
+        assertThat(service.confirm(principal, id).lots()).singleElement()
+                .satisfies(lot -> assertThat(lot.confirmQuantity()).isEqualTo(100));
+    }
+
+    @Test
     void 부분합격_검수_응답에_검수자_엔터티를_노출하지_않는다() throws Exception {
         var order = order(product);
+        service.startInspection(principal, order.inboundOrderId());
         mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(staff())
                         .contentType(MediaType.APPLICATION_JSON).content("""
                 {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":70,
@@ -211,6 +313,7 @@ class InboundReceivingTest {
                 new InboundOrderReq.LotInspectionReq(30, today.minusDays(4), today.plusDays(10),
                         null, BigDecimal.ONE, 30, 0));
         var line = new InboundOrderReq.InspectionReq(order.lines().getFirst().inboundLineId(), lots);
+        service.startInspection(principal, id);
         service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(line)), id);
         em.flush();
         em.clear();
@@ -243,6 +346,7 @@ class InboundReceivingTest {
         var lot = item.lots().getFirst();
         var duplicate = new InboundOrderReq.InspectionReq(item.inboundLineId(), List.of(lot, lot));
         var req = new InboundOrderReq.OrderInspectionReq(List.of(duplicate));
+        service.startInspection(principal, order.inboundOrderId());
         assertThatThrownBy(() -> service.inspection(principal, req, order.inboundOrderId()))
                 .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
     }
@@ -258,6 +362,7 @@ class InboundReceivingTest {
         Long id = order.inboundOrderId();
         var lines = order.lines();
 
+        service.startInspection(principal, id);
         var result = service.inspection(
                 principal,
                 new InboundOrderReq.OrderInspectionReq(List.of(
@@ -330,6 +435,7 @@ class InboundReceivingTest {
         Long id = order.inboundOrderId();
         var req = new InboundOrderReq.OrderInspectionReq(List.of(
                 line(order.lines().getFirst().inboundLineId(), pass, fail, temp)));
+        service.startInspection(principal, id);
         assertThat(service.inspection(principal, req, id).status()).isEqualTo(status);
         if (status == InboundStatus.PASSED) {
             assertThat(service.confirm(principal, id).lots()).hasSize(1);
@@ -345,6 +451,7 @@ class InboundReceivingTest {
         var order = order(product);
         var req = new InboundOrderReq.OrderInspectionReq(List.of(
                 line(order.lines().getFirst().inboundLineId(), pass, fail, temp)));
+        service.startInspection(principal, order.inboundOrderId());
         assertThatThrownBy(() -> service.inspection(principal, req, order.inboundOrderId()))
                 .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
     }
@@ -354,6 +461,7 @@ class InboundReceivingTest {
         var order = order(product);
         var item = line(order.lines().getFirst().inboundLineId(), 100, 0, "5");
         var req = new InboundOrderReq.OrderInspectionReq(List.of(item, item));
+        service.startInspection(principal, order.inboundOrderId());
         assertThatThrownBy(() -> service.inspection(principal, req, order.inboundOrderId()))
                 .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
     }
@@ -414,6 +522,7 @@ class InboundReceivingTest {
 
         // 세 번째 주문은 등록, 검수, 확정을 확인한다.
         var inspected = order(product);
+        service.startInspection(principal, inspected.inboundOrderId());
         service.inspection(
                 principal,
                 new InboundOrderReq.OrderInspectionReq(List.of(

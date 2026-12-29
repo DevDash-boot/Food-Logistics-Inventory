@@ -21,8 +21,8 @@ public interface InboundLineRepository extends JpaRepository<InboundLine , Long>
     // DTO projection 사용해 DB에서 바로 DTO로 가져옴.
     @Query( """
        select new com.foodlogistics.inbound.inbound_order.InboundOrderRes$InboundLineDetailRes (
-            l.id , p.id , p.name , l.expectedQuantity , l.receivedQuantity , r.receivedQuantity , r.id , u.id ,
-            u.name , r.passQuantity , r.failQuantity ,
+            l.id , p.id , p.name , l.expectedQuantity , l.receivedQuantity , l.missingReason , r.receivedQuantity ,
+            r.id , u.id , u.name , r.passQuantity , r.failQuantity ,
             r.result , r.temperature , r.manufactureDate , r.expirationDate , r.reason , lot.id , lot.lotNumber      
        )
        from InboundLine l join l.product p left join ReceivingInspection r  on r.inboundLine = l
@@ -31,5 +31,10 @@ public interface InboundLineRepository extends JpaRepository<InboundLine , Long>
        order by l.id
 """ )
     List<InboundOrderRes.InboundLineDetailRes> findLineDetails(@Param("orderId") Long orderId);
+
+    // 메서드명 기반 쿼리.
+    boolean existsByProduct_IdAndInboundOrder_Organization_IdAndInboundOrder_StatusIn(
+            Long productId , Long organizationId , List<InboundStatus> statuses
+    );
 
 }

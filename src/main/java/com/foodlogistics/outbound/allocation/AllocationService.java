@@ -191,20 +191,20 @@ public class AllocationService {
             pickingService.removeNotStarted(outboundOrder);
         }
         // 4. 재고와 출고 요청 상태를 되돌림
-        returnStock(organizationId, userId, outboundOrder, allocations, "할당 해제");
+        returnStock(organizationId, userId, outboundOrder, allocations, "OUTBOUND_ALLOCATION_RELEASED", "할당 해제");
         return resultOf(organizationId, outboundOrder, allocations);
     }
 
     // 재고를 되돌려 할당을 RELEASED로, 출고 요청을 REQUESTED로 바꾸고 감사 로그를 남긴다.
     private void returnStock(Long organizationId, Long userId, OutboundOrder outboundOrder,
-                             List<Allocation> allocations, String label) {
+                             List<Allocation> allocations, String action, String label) {
         for (Allocation allocation : allocations) {
             allocationStockPort.release(organizationId, userId, outboundOrder.getId(),
                     allocation.getInventoryBalanceId(), allocation.getQuantity());
             allocation.release();
         }
         outboundOrder.releaseAllocation();
-        publishAudit(organizationId, userId, "OUTBOUND_ALLOCATION_RELEASED", outboundOrder, label, allocations);
+        publishAudit(organizationId, userId, action, outboundOrder, label, allocations);
     }
 
     // 기준 시각보다 먼저 재고 일부만 잡은 요청의 할당을 푼다. 풀었으면 원래 할당한 사용자를 돌려준다.
@@ -225,7 +225,8 @@ public class AllocationService {
         Long userId = allocationRepository
                 .findLastAllocatorId(allocations.getFirst().getInventoryBalanceId(), outboundOrderId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "할당한 사용자를 찾을 수 없습니다."));
-        returnStock(organizationId, userId, outboundOrder, allocations, "오래된 부분 할당 자동 해제");
+        returnStock(organizationId, userId, outboundOrder, allocations,
+                "OUTBOUND_ALLOCATION_AUTO_RELEASED", "오래된 부분 할당 자동 해제");
         return Optional.of(userId);
     }
 

@@ -4,6 +4,7 @@ import com.foodlogistics.account.user.User;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalance;
+import com.foodlogistics.account.organization.Organization;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -16,8 +17,8 @@ import java.time.LocalDateTime;
 @Table(
         name = "inventory_disposal_request_tb",
         uniqueConstraints = @UniqueConstraint(
-                name = "uk_inventory_disposal_request_key",
-                columnNames = "request_key"
+                name = "uk_disposal_request_org_key",
+                columnNames = {"organization_id", "request_key"}
         )
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -26,6 +27,11 @@ public class InventoryDisposalRequest {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    // 폐기 요청의 조직 범위를 구분한다.
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "organization_id", nullable = false)
+    private Organization organization;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "inventory_balance_id", nullable = false)
@@ -86,6 +92,9 @@ public class InventoryDisposalRequest {
             LocalDateTime requestedAt
     ) {
         this.inventoryBalance = inventoryBalance;
+        this.organization = inventoryBalance.getInventoryLot()
+                .getProduct()
+                .getOrganization();
         this.source = source;
         this.requestKey = requestKey;
         this.requestedQuantity = requestedQuantity;

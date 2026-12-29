@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.picking;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.account.organization.OrganizationStatus;
@@ -36,7 +35,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @Import(AllocationTestConfig.class)
 @Transactional
-@DisableForeignKeys
 class PickingShortReasonServiceTest {
     @jakarta.persistence.PersistenceContext
     jakarta.persistence.EntityManager em;

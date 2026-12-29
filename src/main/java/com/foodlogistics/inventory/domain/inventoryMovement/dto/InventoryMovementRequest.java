@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.inventoryMovement.dto;
 
+import java.time.LocalDateTime;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.inventory.domain.inventoryLot.InventoryLot;
 import com.foodlogistics.inventory.domain.inventoryMovement.InventoryMovement;
@@ -39,7 +40,8 @@ public class InventoryMovementRequest {
                 InventoryLot inventoryLot,
                 StorageLocation fromLocation,
                 StorageLocation toLocation,
-                User requestedBy
+                User requestedBy,
+                LocalDateTime requestedAt
         ) {
             return InventoryMovement.builder()
                     .inventoryLot(inventoryLot)
@@ -48,6 +50,7 @@ public class InventoryMovementRequest {
                     .quantity(quantity)
                     .reason(reason)
                     .requestedBy(requestedBy)
+                    .requestedAt(requestedAt)
                     .build();
         }
     }

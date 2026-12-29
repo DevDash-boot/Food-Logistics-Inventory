@@ -1,4 +1,4 @@
-import { ADMIN, OUTBOUND_WORKERS, hasRole } from '../auth/roles.js'
+import { ADMIN, INBOUND_WORKERS, OUTBOUND_WORKERS, hasRole } from '../auth/roles.js'
 
 // 주 메뉴. 화면을 만든 파트가 자기 항목에 to(주소)와 items(하위 메뉴)를 채운다. to가 없으면 준비 중으로 보인다.
 // roles를 적은 항목은 그 권한이 있는 사람에게만 보인다.
@@ -23,7 +23,14 @@ export const MENUS = [
     label: '입고관리',
     icon: 'inbound',
     to: '/inbound',
-    items: [{ to: '/inbound', label: '입고 요청', end: true }],
+    items: [
+      { to: '/inbound', label: '입고 요청 목록', end: true },
+      { to: '/inbound/new', label: '입고 요청 등록', roles: INBOUND_WORKERS },
+      { to: '/inbound/inspection', label: '입고 검수' },
+      { to: '/inbound/putaway', label: '적치 작업' },
+      { to: '/inbound/quality-holds', label: '격리 재고' },
+      { to: '/inbound/return-to-supplier', label: '반송 이력' },
+    ],
   },
   {
     label: '출고관리',
@@ -50,7 +57,16 @@ export const MENUS = [
     ],
   },
   { label: '구독·결제', icon: 'billing', to: '/subscription' },
-  { label: '사용자 관리', icon: 'users', roles: ADMIN },
+  {
+    label: '사용자 관리',
+    icon: 'users',
+    roles: ADMIN,
+    to: '/users',
+    items: [
+      { to: '/users', label: '사용자 목록', end: true },
+      { to: '/users/new', label: '직원 계정 생성' },
+    ],
+  },
 ]
 
 // 이 사용자에게 보여 줄 메뉴
