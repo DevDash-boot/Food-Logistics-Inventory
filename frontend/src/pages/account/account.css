@@ -457,3 +457,31 @@
     align-content: start;
   }
 }
+
+/* 감사 로그 표는 좁은 화면에서 항목 이름을 붙인 카드 */
+.account .audit-table td:first-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 1050px) {
+  .account .audit-table tr {
+    display: block;
+  }
+
+  .account .audit-table td {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    grid-column: auto;
+    grid-row: auto;
+    white-space: normal;
+  }
+
+  .account .audit-table td + td {
+    margin-top: var(--space-1);
+  }
+
+  .account .audit-table td::before {
+    content: attr(data-label);
+    color: var(--color-muted);
+  }
+}

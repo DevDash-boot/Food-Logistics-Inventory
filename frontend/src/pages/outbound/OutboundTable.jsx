@@ -28,7 +28,7 @@ function OutboundTable({ orders, selected, onSelect, onAllocate, busy, rowError 
                 </label>
               </th>
             )}
-            <th>번호</th>
+            <th>출고 번호</th>
             <th>출고처</th>
             <th>출고일</th>
             <th className="ob-num">상품 수</th>
@@ -60,7 +60,7 @@ function OutboundTable({ orders, selected, onSelect, onAllocate, busy, rowError 
                   </label>
                 </td>
               )}
-              <td data-label="번호">
+              <td data-label="출고 번호">
                 <Link to={to(order)}>#{order.id}</Link>
                 {order.priority === 'HIGH' && (
                   <span className="badge ob-urgent" data-tone="error">

@@ -27,6 +27,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import AccountCreatePage from './pages/account/AccountCreatePage.jsx'
 import MyAccountPage from './pages/account/MyAccountPage.jsx'
 import UserManagementPage from './pages/account/UserManagementPage.jsx'
+import AuditLogPage from './pages/account/AuditLogPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CustomerPage from './pages/outbound/CustomerPage.jsx'
 import OutboundCreatePage from './pages/outbound/OutboundCreatePage.jsx'
@@ -56,6 +57,7 @@ function App() {
           <Route element={<RequireRole roles={ADMIN} />}>
             <Route path="users" element={<UserManagementPage />} />
             <Route path="users/new" element={<AccountCreatePage />} />
+            <Route path="users/audit-logs" element={<AuditLogPage />} />
           </Route>
           <Route path="forbidden" element={<ForbiddenPage />} />
           {import.meta.env.DEV && <Route path="assistant-demo" element={<AssistantDemoPage />} />}

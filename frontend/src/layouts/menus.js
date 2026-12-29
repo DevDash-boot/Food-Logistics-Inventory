@@ -68,6 +68,7 @@ export const MENUS = [
     items: [
       { to: '/users', label: '사용자 목록', end: true },
       { to: '/users/new', label: '직원 계정 생성' },
+      { to: '/users/audit-logs', label: '감사 로그' },
     ],
   },
   { label: '구독·결제', icon: 'billing', to: '/subscription', group: 'admin' },
