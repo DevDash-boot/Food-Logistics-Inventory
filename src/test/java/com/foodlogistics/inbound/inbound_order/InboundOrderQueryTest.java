@@ -121,6 +121,44 @@ class InboundOrderQueryTest {
                 .andExpect(jsonPath("$.message").value(containsString(cause)));
     }
 
+    private String passingInspectionBody(Long lineId) {
+        var today = LocalDate.now().atStartOfDay();
+        return """
+                {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":100,
+                "failQuantity":0,"temperature":5,"manufactureDate":"%s","expirationDate":"%s"}]}]}
+                """.formatted(lineId, today.minusDays(1), today.plusDays(30));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REQUESTED,/inspection/start", "INSPECTING,/inspection"})
+    void 기존_입고에_삭제된_상품이_있으면_검수_시작과_결과_저장을_거부한다(InboundStatus before, String path) throws Exception {
+        var order = order(supplier, chilled);
+        Long id = order.inboundOrderId();
+        if (before == InboundStatus.INSPECTING) {
+            service.startInspection(staff, id);
+        }
+        // 삭제 차단을 도입하기 전에 이미 상품이 삭제된 입고 건을 재현한다.
+        chilled.changeStatus(InventoryStatus.DELETED);
+        em.flush();
+        em.clear();
+
+        var request = post(BASE + "/{id}" + path, id).with(as(staff));
+        if (before == InboundStatus.INSPECTING) {
+            request.contentType(MediaType.APPLICATION_JSON)
+                    .content(passingInspectionBody(order.lines().getFirst().inboundLineId()));
+        }
+        mvc.perform(request)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message").value(containsString(chilled.getSku())));
+        mvc.perform(get(BASE + "/{id}", id).with(as(staff)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(before.name()))
+                .andExpect(jsonPath(FIRST + ".receivedQuantity").value(nullValue()))
+                .andExpect(jsonPath(FIRST + ".inspectionId").value(nullValue()))
+                .andExpect(jsonPath(FIRST + ".lotId").value(nullValue()));
+    }
+
     @ParameterizedTest
     @CsvSource({"REQUESTED,검수를 먼저", "FAILED,전량 불합격", "PUTAWAY_PENDING,이미 입고 확정"})
     void 확정할_수_없는_이유를_상태별로_안내한다(InboundStatus state, String cause) throws Exception {
@@ -149,10 +187,7 @@ class InboundOrderQueryTest {
         service.startInspection(staff, order.inboundOrderId());
         service.inspection(staff, new InboundOrderReq.OrderInspectionReq(List.of(line)), order.inboundOrderId());
         mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(as(staff))
-                        .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"inspectionLines":[{"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":100,
-                        "failQuantity":0,"temperature":5,"manufactureDate":"%s","expirationDate":"%s"}]}]}
-                        """.formatted(id, line.lots().getFirst().manufactureDate(), line.lots().getFirst().expirationDate())))
+                        .contentType(MediaType.APPLICATION_JSON).content(passingInspectionBody(id)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_STATE"))
                 .andExpect(jsonPath("$.message").value(containsString("이미 검수가 완료")));

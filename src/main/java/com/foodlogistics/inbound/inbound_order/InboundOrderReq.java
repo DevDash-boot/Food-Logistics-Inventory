@@ -30,8 +30,12 @@ public class InboundOrderReq {
 
     public record InspectionReq(
             @NotNull(message = "입고 상세항목은 필수입력입니다") Long inboundLineId ,
-            // 빈 목록은 도착하지 않은 품목
-            @NotNull(message = "LOT 목록은 필수입력입니다") List<@NotNull @Valid LotInspectionReq> lots){}
+            @NotNull(message = "LOT 목록은 필수입력입니다") List<@NotNull @Valid LotInspectionReq> lots ,
+            @Size(max = 1000) String missingReason) {
+        public InspectionReq(Long inboundLineId, List<LotInspectionReq> lots) {
+            this(inboundLineId, lots, null);
+        }
+    }
 
     public record LotInspectionReq(
             @NotNull(message = "입고 실수량은 필수입력입니다") @Positive Integer receivedQuantity ,

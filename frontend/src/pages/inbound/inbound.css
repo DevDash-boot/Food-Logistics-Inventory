@@ -248,6 +248,27 @@
   color: var(--color-current);
 }
 
+.receiving-form label.receiving-missing {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.receiving-missing input[type='checkbox'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.receiving-missing-reason {
+  margin: var(--space-2) 0 0;
+  white-space: pre-wrap;
+}
+
 @media (min-width: 850px) {
   .receiving-lot .receiving-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

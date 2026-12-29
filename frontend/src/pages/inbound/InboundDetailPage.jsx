@@ -80,7 +80,8 @@ function Detail({ id, inspection }) {
 
   const rows = order?.lineDetailRes ?? []
   // 상세 응답은 LOT마다 예정 수량과 품목 실수량을 반복한다.
-  const groups = Object.groupBy(rows, (row) => row.inboundLineId)
+  const groups = Object.values(Object.groupBy(rows, (row) => row.inboundLineId))
+  const missingCount = groups.filter(([line]) => line.receivedQuantity === 0).length
   const passed = rows.reduce((sum, row) => sum + (row.passQuantity ?? 0), 0)
   const failed = rows.reduce((sum, row) => sum + (row.failQuantity ?? 0), 0)
   const status = statuses[order?.status]
@@ -116,10 +117,11 @@ function Detail({ id, inspection }) {
             <div>등록 일시<strong>{dateTime(order.createdAt)}</strong></div>
           </div>
           <div className="inbound-toolbar">
-            <h2>입고 품목 · {Object.keys(groups).length}건</h2>
+            <h2>입고 품목 · {groups.length}건</h2>
+            {missingCount > 0 && <span className="badge" data-tone="warn">미도착 {missingCount}건</span>}
             {passed + failed > 0 && <strong>합격 {passed}개 · 불합격 {failed}개</strong>}
           </div>
-          {Object.values(groups).map((lots) => <ProductDetail key={lots[0].inboundLineId} lots={lots} />)}
+          {groups.map((lots) => <ProductDetail key={lots[0].inboundLineId} lots={lots} />)}
           {canConfirm && <div className="inbound-toolbar">
             <span>합격분만 적치 대기로 전환합니다.</span>
             <button className="inbound-primary" disabled={busy} onClick={() => action(true)}>입고 확정</button>
@@ -138,8 +140,11 @@ function ProductDetail({ lots }) {
     <section className="receiving-card">
       <div className="inbound-toolbar">
         <h2>{line.productName} · #{line.productId}</h2>
-        <strong>예정 {line.expectedQuantity}개 · {line.receivedQuantity == null ? '미검수' : line.receivedQuantity === 0 ? '미도착' : '실입고 ' + line.receivedQuantity + '개'}</strong>
+        <strong>예정 {line.expectedQuantity}개 · {line.receivedQuantity == null ? '미검수' : line.receivedQuantity === 0 ? '미도착 · 실입고 0개' : '실입고 ' + line.receivedQuantity + '개'}</strong>
       </div>
+      {line.missingReason && <div className="receiving-lot">
+        <p className="receiving-missing-reason">미도착 사유 · {line.missingReason}</p>
+      </div>}
       {lots.filter((lot) => lot.inspectionId != null).map((lot) => (
         <div key={lot.inspectionId} className="receiving-lot">
           <div className="inbound-toolbar">

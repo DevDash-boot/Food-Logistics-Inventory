@@ -147,6 +147,7 @@ public class InboundOrderRes {
             String productName ,
             int expectedQuantity ,
             Integer receivedQuantity ,
+            String missingReason,
             Integer lotReceivedQuantity ,
             Long inspectionId ,
             Long inspectorId ,

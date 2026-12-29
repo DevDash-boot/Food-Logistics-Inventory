@@ -189,6 +189,58 @@ class InboundPutawayTest {
     }
 
     @Test
+    void 일부_품목이_미도착이면_도착분만_검수하고_적치하면_입고가_완료된다() throws Exception {
+        Long missingId = tx.execute(t -> {
+            var yogurt = Product.builder().organization(em.find(Organization.class, inspector.organizationId()))
+                    .sku("Y" + inspector.organizationId()).name("요거트")
+                    .status(InventoryStatus.ACTIVE).storageType(StorageType.CHILLED).build();
+            em.persist(yogurt);
+            return yogurt.getId();
+        });
+        var order = inbound.createOrder(inspector, new InboundOrderReq.OrderReq(supplierId, LocalDate.now(),
+                List.of(new InboundOrderReq.LineReq(100, productId), new InboundOrderReq.LineReq(50, missingId))));
+        Long id = order.inboundOrderId();
+        Long milk = order.lines().getFirst().inboundLineId();
+        Long yogurt = order.lines().getLast().inboundLineId();
+        inbound.startInspection(inspector, id);
+
+        var today = LocalDate.now();
+        mvc.perform(post("/api/inbound-orders/{id}/inspection", id).with(as(inspector))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"inspectionLines":[
+                          {"inboundLineId":%d,"lots":[],"missingReason":"  배송 누락  "},
+                          {"inboundLineId":%d,"lots":[{"receivedQuantity":100,"passQuantity":100,
+                            "failQuantity":0,"temperature":4,"manufactureDate":"%s","expirationDate":"%s"}]}
+                        ]}
+                        """.formatted(yogurt, milk, today.minusDays(1).atStartOfDay(), today.plusDays(10).atStartOfDay())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PASSED"))
+                .andExpect(jsonPath("$.data.inspections.length()").value(1))
+                .andExpect(jsonPath("$.data.inspections[0].inboundLineId").value(milk));
+
+        inbound.confirm(inspector, id);
+        assertThat(tasks(id)).hasSize(1);
+        Long task = tasks(id).getFirst();
+        start(task);
+        mvc.perform(complete(task, cold, 100, 100)).andExpect(status().isOk());
+        assertStock(task, cold, 100);
+        assertThat(db.queryForList("select id from inventory_lot_tb where product_id = ?", Long.class, missingId))
+                .isEmpty();
+        mvc.perform(get("/api/inbound-orders/{id}", id).with(as(inspector)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.lineDetailRes.length()").value(2))
+                .andExpect(jsonPath("$.data.lineDetailRes[0].receivedQuantity").value(100))
+                .andExpect(jsonPath("$.data.lineDetailRes[0].missingReason").isEmpty())
+                .andExpect(jsonPath("$.data.lineDetailRes[1].inboundLineId").value(yogurt))
+                .andExpect(jsonPath("$.data.lineDetailRes[1].expectedQuantity").value(50))
+                .andExpect(jsonPath("$.data.lineDetailRes[1].receivedQuantity").value(0))
+                .andExpect(jsonPath("$.data.lineDetailRes[1].missingReason").value("배송 누락"))
+                .andExpect(jsonPath("$.data.lineDetailRes[1].inspectionId").isEmpty())
+                .andExpect(jsonPath("$.data.lineDetailRes[1].lotId").isEmpty());
+    }
+
+    @Test
     void 확정한_합격분만_생성하고_마지막_작업에서_주문이_완료된다() throws Exception {
         Long order = inspect(50, 0, 30);
         assertThat(tasks(order)).isEmpty();

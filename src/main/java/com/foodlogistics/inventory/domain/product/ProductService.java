@@ -1,5 +1,7 @@
 package com.foodlogistics.inventory.domain.product;
 
+import com.foodlogistics.inbound.inbound_order.InboundLineRepository;
+import com.foodlogistics.inbound.inbound_order.InboundStatus;
 import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.account.organization.Organization;
@@ -13,6 +15,8 @@ import com.foodlogistics.inventory.domain.category.ProductCategoryRepository;
 import com.foodlogistics.inventory.domain.inventoryBalance.InventoryBalanceRepository;
 import com.foodlogistics.inventory.domain.product.dto.ProductRequest;
 import com.foodlogistics.inventory.domain.product.dto.ProductResponse;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldRepository;
+import com.foodlogistics.returnquality.qualityHold.QualityHoldStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -21,6 +25,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -32,6 +37,8 @@ public class ProductService {
     private final OrganizationRepository organizationRepository;
     private final ProductCategoryRepository productCategoryRepository;
     private final InventoryBalanceRepository inventoryBalanceRepository;
+    private final InboundLineRepository inboundLineRepository;
+    private final QualityHoldRepository qualityHoldRepository;
 
     private Organization findOrganizationById(Long organizationId) {
         return organizationRepository.findById(organizationId)
@@ -181,6 +188,31 @@ public class ProductService {
                         organizationId
                 )
         );
+
+        List<InboundStatus> activeStatuses = List.of(
+                InboundStatus.REQUESTED,
+                InboundStatus.INSPECTING,
+                InboundStatus.PASSED,
+                InboundStatus.PARTIAL_PASSED,
+                InboundStatus.PUTAWAY_PENDING
+        );
+
+        // 진행 중인 입고 존재 여부 검증.
+        if (inboundLineRepository
+                .existsByProduct_IdAndInboundOrder_Organization_IdAndInboundOrder_StatusIn(
+                        id, organizationId, activeStatuses
+                )) {
+            throw new ApiException(ErrorCode.CONFLICT , "입고가 진행 중인 상품은 삭제할 수 없습니다.");
+        }
+
+        // 미처리 격리 재고 검증.
+        if (qualityHoldRepository
+                .existsByInventoryLot_Product_IdAndInventoryLot_Product_Organization_IdAndStatusAndRemainingQuantityGreaterThan(
+                        id, organizationId, QualityHoldStatus.HELD, 0
+                )) {
+            throw new ApiException(ErrorCode.CONFLICT , "격리 재고가 남아 있는 상품은 삭제할 수 없습니다.");
+        }
+
 
         // 2. 상품에 연결된 전체 LOT 잔여 재고 검증
         if (inventoryBalanceRepository

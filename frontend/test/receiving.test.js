@@ -12,6 +12,30 @@ function inspect(...lots) {
   return inspectionBody(lines, { 1: 'CHILLED' }, now).inspectionLines[0].lots
 }
 
+test('일부 미도착은 사유와 빈 LOT만 전송하고, 선택을 해제하면 기존 LOT만 보낸다', () => {
+  const milk = { inboundLineId: 4, productId: 1, productName: '우유', lots: [lot] }
+  const yogurt = { inboundLineId: 5, productId: 2, productName: '요거트', lots: [lot],
+    missing: true, missingReason: '  배송 누락  ' }
+  const types = { 1: 'CHILLED', 2: 'CHILLED' }
+  const mixed = inspectionBody([milk, yogurt], types, now).inspectionLines
+  assert.deepEqual(mixed[0].lots, inspect(lot))
+  assert.deepEqual(mixed[1], { inboundLineId: 5, lots: [], missingReason: '배송 누락' })
+  const restored = inspectionBody([{ ...yogurt, missing: false }], types, now).inspectionLines
+  assert.deepEqual(restored[0], { inboundLineId: 5, lots: inspect(lot) })
+})
+
+test('전 품목 미도착과 미도착 사유 누락·공백·길이 초과를 차단한다', () => {
+  const arrived = { inboundLineId: 4, productId: 1, productName: '우유', lots: [lot] }
+  const missing = { inboundLineId: 5, productId: 2, productName: '요거트', missing: true, lots: [] }
+  const types = { 1: 'CHILLED' }
+  assert.throws(() => inspectionBody([{ ...missing, missingReason: '누락' }], types, now), /도착한 품목이 없습니다/)
+  for (const missingReason of [undefined, '', '   ', '가'.repeat(1001)]) {
+    assert.throws(() => inspectionBody([arrived, { ...missing, missingReason }], types, now), /요거트.*미도착 사유/)
+  }
+  const limit = { ...missing, missingReason: '가'.repeat(1000) }
+  assert.equal(inspectionBody([arrived, limit], types, now).inspectionLines[1].missingReason.length, 1000)
+})
+
 test('냉장과 냉동 경계 및 소비기한 당일은 합격 가능', () => {
   assert.equal(rejection(lot, 'CHILLED', now), '')
   assert.equal(rejection({ ...lot, temperature: '0' }, 'CHILLED', now), '')
@@ -38,16 +62,6 @@ test('중복 LOT, 날짜 역전, 과다 불합격, 사유 누락 거부', () => 
   assert.throws(() => inspect({ ...lot, expirationDate: '2026-11-30T00:00' }), /제조일시/)
   assert.throws(() => inspect({ ...lot, failQuantity: '8' }), /수량/)
   assert.throws(() => inspect({ ...lot, failQuantity: '1' }), /사유/)
-})
-
-test('미도착 품목은 LOT 없이 보내고 모두 미도착이면 거부', () => {
-  const lines = [
-    { inboundLineId: 4, productId: 1, productName: '우유', lots: [lot] },
-    { inboundLineId: 5, productId: 1, productName: '치즈', lots: [{}], missing: true },
-  ]
-  const body = inspectionBody(lines, { 1: 'CHILLED' }, now).inspectionLines
-  assert.deepEqual(body.map((item) => item.lots.length), [1, 0])
-  assert.throws(() => inspectionBody([lines[1]], { 1: 'CHILLED' }, now), /도착한 품목이 없습니다/)
 })
 
 test('수정 시 변경 항목만 전송하고 교체한 행은 삭제와 추가로 구분', () => {
