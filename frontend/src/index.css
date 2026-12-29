@@ -676,3 +676,8 @@ a.kpi:hover {
     padding: var(--space-4) var(--space-3);
   }
 }
+
+/* AI 도우미 버튼이 마지막 줄을 가리지 않는 여백 */
+.app:not(.app-hub) main:has(.assistant-open) {
+  padding-bottom: 80px;
+}

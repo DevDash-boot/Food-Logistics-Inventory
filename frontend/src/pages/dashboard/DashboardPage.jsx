@@ -138,6 +138,14 @@ function DashboardPage() {
         </p>
       )}
 
+      <h2 className="ch-title">확인할 일</h2>
+      <section className="kpis cd-kpis cd-checks" aria-label="확인할 일">
+        {checks.map(({ count, ...check }) => (
+          <Kpi key={check.label} {...check} value={show(count, '건')} />
+        ))}
+      </section>
+
+      <h2 className="ch-title">전체 현황</h2>
       <section className="kpis cd-kpis" aria-label="전체 요약">
         {kpis.map((kpi) => (
           <Kpi key={kpi.label} {...kpi} />
@@ -150,13 +158,6 @@ function DashboardPage() {
         <AreaPanel title="재고" unit="개" stages={stockStages(stock)} />
         <AreaPanel title="반품" unit="건" stages={returnStages(returns)} />
       </div>
-
-      <h2 className="ch-title">확인할 일</h2>
-      <section className="kpis cd-kpis" aria-label="확인할 일">
-        {checks.map(({ count, ...check }) => (
-          <Kpi key={check.label} {...check} value={show(count, '건')} />
-        ))}
-      </section>
 
       <DashboardCharts summary={summary} summaryFailed={failed.includes('출고 현황')} />
 

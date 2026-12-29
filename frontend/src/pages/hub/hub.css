@@ -1125,3 +1125,48 @@
     font-size: 0.8125rem;
   }
 }
+
+/* 중간 폭은 요약 카드를 낮은 한 줄로 놓아 장면을 덜 가린다 */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .hub-kpis {
+    right: 346px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .hub-kpi {
+    min-width: 0;
+    padding: var(--space-2) 10px;
+  }
+
+  .hub-kpi .hub-icon {
+    display: none;
+  }
+
+  .hub-kpi strong {
+    font-size: 1.2rem;
+  }
+
+  .hub-kpi em {
+    display: block;
+  }
+
+  .hub-tools {
+    top: 156px;
+  }
+
+  .hub-info {
+    top: 208px;
+    max-height: calc(100% - 224px);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .app-hub .app-nav {
+    gap: 0;
+    font-size: 0.875rem;
+  }
+
+  .app-hub .app-nav > * {
+    padding-inline: 8px;
+  }
+}
