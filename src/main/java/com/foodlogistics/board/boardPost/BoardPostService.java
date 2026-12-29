@@ -71,6 +71,7 @@ public class BoardPostService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "조직을 찾을 수 없습니다."));
         BoardPost post = boardPostRepository.save(BoardPost.createNotice(organization, getWriter(principal.userId()),
                 req.title(), req.content(), req.pinned(), req.displayStartDate(), req.displayEndDate()));
+        post.changeTargetPart(req.category());
         publishAudit(principal, "NOTICE_CREATED", post.getId(), "제목: " + post.getTitle());
         return new BoardPostRes.DetailDto(post);
     }
@@ -105,6 +106,7 @@ public class BoardPostService {
         BoardPost post = getNotice(principal.organizationId(), id);
         List<String> changed = changedItems(post, req);
         post.updateNotice(req.title(), req.content(), req.pinned(), req.displayStartDate(), req.displayEndDate());
+        post.changeTargetPart(req.category());
         boardPostRepository.flush();
         // 바뀐 내용이 없는 저장은 제외
         if (!changed.isEmpty()) {

@@ -111,6 +111,14 @@ public class BoardPost {
         return post;
     }
 
+    // 공지 대상 파트, null은 전체. 표시용이며 조회 권한과 무관
+    public void changeTargetPart(BoardPostCategory category) {
+        if (postType != BoardPostType.NOTICE) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "공지사항만 대상을 정할 수 있습니다.");
+        }
+        this.category = category;
+    }
+
     // 출고 요청 번호는 분류가 출고일 때만 붙일 수 있다.
     private static void validateOutboundOrderId(BoardPostCategory category, Long outboundOrderId) {
         if (outboundOrderId == null) {

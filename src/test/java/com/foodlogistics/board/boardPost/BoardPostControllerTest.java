@@ -220,6 +220,18 @@ class BoardPostControllerTest {
     }
 
     @Test
+    void 공지_대상_파트를_저장하고_보내지_않으면_전체가_된다() throws Exception {
+        long id = idOf(send(post(NOTICES), """
+                {"title":"출고 안내","content":"본문","category":"OUTBOUND"}""")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.category").value("OUTBOUND")));
+
+        send(patch(NOTICES + "/" + id), noticeJson("출고 안내", "본문", false))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void 고정_여부를_보내지_않으면_false다() throws Exception {
         send(post(NOTICES), "{ \"title\": \"제목\", \"content\": \"본문\" }")
                 .andExpect(status().isCreated())
