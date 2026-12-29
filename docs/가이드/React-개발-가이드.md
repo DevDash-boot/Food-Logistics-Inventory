@@ -129,6 +129,7 @@ npm run dev
 |---|---|
 | `npm run dev` | 개발 서버. 저장하면 화면이 바로 바뀐다 |
 | `npm run lint` | 코드 검사 |
+| `npm test` | `test/`의 단위 테스트. CI에서도 실행한다 |
 | `npm run build` | 배포용 파일을 `dist/`에 만든다 |
 | `npm run preview` | 빌드 결과를 내 PC에서 확인한다 |
 | `npm ci` | `package-lock.json` 그대로 다시 설치한다 |
@@ -163,7 +164,7 @@ npm run dev
 
 | 화면 부분 | 로그인 후 쓰는 값 |
 |---|---|
-| 요약 카드 | 전체 재고(`/api/inventory`의 `totalQuantity` 합), 오늘 출고(`/api/outbound-orders/performance`의 확정 건수와 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량, `/api/putaway-tasks`로 센 입고 건수), 처리 중 입출고(아래 단계별 건수의 합). 전체 재고는 모든 쪽을 읽어야 해서 5분마다, 나머지는 30초마다 다시 읽는다 |
+| 요약 카드 | 전체 재고(`/api/dashboard/stock-summary`), 오늘 출고(`/api/outbound-orders/performance`의 확정 건수와 수량), 오늘 입고(`/api/inventory/transactions`에서 오늘 적치한 수량, `/api/putaway-tasks`로 센 입고 건수), 처리 중 입출고(아래 단계별 건수의 합). 모두 30초마다 다시 읽는다 |
 | 창고 현황 링 | 전체·냉동·냉장 사용률(`usedCapacity / capacity`, `storageType`별) |
 | 입출고 차량, 트럭 | 진행 중인 입고·출고 주문 각 2건까지. 상태가 도착 중·작업 중 단계로 바뀐다 |
 | 작업 현황 | 출고일(입고는 등록 시각)이 늦은 순으로 입고·출고 주문 4건. 출고 요청 목록과 같은 순서다 |
@@ -242,7 +243,7 @@ npm install three
 |---|---|
 | 입고, 출고 | 처리 중 단계는 지금 남은 건수, 마지막 칸은 요약 카드와 같은 오늘 건수다. 머리글의 처리 중은 앞 세 단계의 합이다 |
 | 입고, 반품 | `/api/inbound-orders`, `/api/returns`를 상태마다 `size=1`로 읽은 전체 건수. 실패·취소·반려는 넣지 않는다 |
-| 재고 | `/api/inventory` 모든 쪽의 합. 만료 LOT는 가용에 넣지 않고 따로 센다 |
+| 재고 | `/api/dashboard/stock-summary`. 만료 LOT는 가용에 넣지 않고 따로 센다 |
 | 확인할 일 | 납기 지난 출고, 방치된 피킹·하루 넘은 부분 할당(`/api/outbound-orders/partial-allocations`)·덜 담아 실사할 재고(`/api/picking-tasks/short-stocks`, 셋 다 출고 담당자와 조직 관리자에게만 보인다), 입고 격리(`/api/inbound-orders/quality-holds`), 만료 재고, 폐기 승인 대기(`/api/inventory/disposal-requests`), 인수인계 |
 | 구독·결제 | `/api/subscriptions/current`, `/api/subscription-plans` |
 
@@ -306,7 +307,7 @@ Get-NetTCPConnection -State Listen -LocalPort 5173,5174 -ErrorAction SilentlyCon
 
 ## 6. 커밋·PR 전에
 
-- [ ] `npm run lint`와 `npm run build`가 통과한다
+- [ ] `npm run lint`, `npm test`, `npm run build`가 통과한다
 - [ ] `package.json`을 바꿨다면 `package-lock.json`도 함께 커밋한다
 - [ ] `node_modules/`, `dist/`, `.env.local`은 커밋하지 않는다
 - [ ] 화면을 브라우저에서 직접 확인했다(좁은 화면 포함)

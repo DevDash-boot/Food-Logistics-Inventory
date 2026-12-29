@@ -383,6 +383,8 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string shipped_customer_name "nullable, 확정 때 출고처 이름"
+    string shipped_customer_address "nullable, 확정 때 출고처 주소"
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
     boolean same_day_target "당일 대상 여부 (#9)"
@@ -978,6 +980,8 @@ erDiagram
     string status
     datetime requested_date
     datetime shipped_at "nullable, 확정 전 NULL (#10)"
+    string shipped_customer_name "nullable, 확정 때 출고처 이름"
+    string shipped_customer_address "nullable, 확정 때 출고처 주소"
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
     boolean same_day_target "당일 대상 여부 (#9)"

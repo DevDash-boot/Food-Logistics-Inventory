@@ -298,6 +298,7 @@
 
 - `code`(최대 50자)와 `name`(최대 100자)은 필수, `address`(최대 255자)는 선택이다.
 - 응답은 `201 Created`이며 `data`에 `id`, `code`, `name`, `address`, `active`(등록 시 `true`)를 담는다.
+- 등록과 수정은 코드·이름·주소의 앞뒤 공백을 지우고 저장한다.
 - 출고처 검색(`GET /api/customers?keyword=&active=&page=&size=`)은 `keyword`로 이름·코드 일부를 찾고, 결과를 페이지 응답으로 돌려준다.
 
 출고처 수정·사용 중지(#8). 모두 응답은 `200 OK`이고 `data`는 등록 응답과 같은 구조다.
@@ -710,6 +711,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | Method | Path | 설명 |
 |---|---|---|
 | GET | `/api/inventory` | 상품·LOT·위치별 재고 조회(`status=QUARANTINED` 격리, `status=EXPIRED` 만료) |
+| GET | `/api/dashboard/stock-summary` | 메인 화면·대시보드용 조직 전체 재고 합계 |
 | GET | `/api/inventory/locations/{locationId}` | 특정 위치의 LOT별 재고 조회(#29) |
 | GET | `/api/inventory/expiring` | 유통기한 임박 재고 조회(상품의 `imminentDays` 기준, #5) |
 | GET | `/api/inventory/lots/{lotNumber}` | LOT 상세 재고 조회 |
@@ -725,6 +727,15 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 | POST | `/api/stocktakes/{id}/cancel` | 조정 승인 전 실사 취소 |
 | POST | `/api/inventory/adjustments` | 실사 상세별 재고 조정 승인 및 반영 |
 | GET | `/api/inventory/transactions` | 재고 거래 이력 조회 |
+
+#### 재고 합계 (`GET /api/dashboard/stock-summary`)
+
+```json
+{ "total": 17, "available": 7, "allocated": 3, "quarantined": 2, "expired": 5, "expiredRows": 1 }
+```
+
+- 로그인한 사용자는 역할과 관계없이 자기 조직의 합계를 조회한다. 재고가 없으면 모두 0이다.
+- 유통기한이 오늘(서울 시간)보다 이른 LOT는 `available`·`allocated`·`quarantined`에 넣지 않고 `expired`로 센다. `expiredRows`는 만료 수량이 남은 재고 행 수다.
 
 #### 재고 조회 기준 (#5)
 
@@ -1031,13 +1042,12 @@ LOT 상세의 `data` 예시
 - 피킹 시작·완료·담당자 변경·보류 해제와 출고 검수는 감사 로그(`PICKING_STARTED`, `PICKING_COMPLETED`, `PICKING_REASSIGNED`, `PICKING_RESUMED`, `OUTBOUND_INSPECTED`)를 남긴다. 대상은 모두 출고 요청이다.
 - 피킹 응답의 상태 필드는 작업이 `pickingStatus`, 출고 요청이 `outboundStatus`다.
 - 피킹 작업 응답에는 소속 묶음 ID `waveId`가 있다(묶음이 없으면 `null`, #9).
-- 묶음 응답의 `walkLines`는 위치 코드와 LOT 번호가 같은 라인을 합쳐 위치, LOT 순으로 정렬한 `{ locationCode, lotNumber, expirationDate, totalQuantity, pickSequence, items }`이고, `items`는 작업별 라인 `{ taskId, outboundOrderId, pickingLineId, allocatedQuantity, quantity, shortReason }`이다.
+- 묶음 응답의 `walkLines`는 같은 재고(`inventoryBalanceId`)의 라인을 합쳐 창고, 위치, LOT 순으로 정렬한 `{ inventoryBalanceId, warehouseName, locationCode, productName, lotNumber, expirationDate, totalQuantity, pickSequence, items }`이고, `items`는 작업별 라인 `{ taskId, outboundOrderId, pickingLineId, allocatedQuantity, quantity, shortReason }`이다.
 - 묶음에 속한 작업은 개별 시작·완료 API가 409 `INVALID_STATE`다. 시작·완료는 전부 성공하거나 전부 취소된다. 묶음에 없는 라인이 있거나 라인이 중복되면 400 `VALIDATION_FAILED`다. 검수는 출고 요청별로 한다.
 - 할당 해제·재피킹된 작업은 묶음에서 빠지고, 1건 이하로 남으면 묶음을 지운다. 묶인 작업의 담당자를 바꾸면 묶음 전체의 담당자가 바뀐다.
 - 출고 우선순위 `priority`는 `HIGH`(상, 화면에는 긴급으로 표시), `NORMAL`(중, 기본값), `LOW`(하)다. 출고 요청 등록 본문에 선택 값으로 보낼 수 있고, 출고 요청과 피킹 작업 응답에 포함된다(#9).
-- 피킹 라인 응답에는 보관 위치 코드 `locationCode`(없으면 null), LOT 번호 `lotNumber`(없으면 null), 유통기한 `expirationDate`(없으면 null)와 피킹 순서 `pickSequence`(1부터)가 있다. 라인은 위치 코드 오름차순, 위치 없는 라인은 맨 뒤로 정렬된다. 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다(#9, #6).
+- 피킹 라인 응답에는 창고 이름 `warehouseName`(위치가 없으면 null), 상품명 `productName`, 보관 위치 코드 `locationCode`(없으면 null), LOT 번호 `lotNumber`(없으면 null), 유통기한 `expirationDate`(없으면 null)와 피킹 순서 `pickSequence`(1부터)가 있다. 위치 코드는 창고 안에서만 유일하므로 창고 이름과 함께 봐야 한다. 라인은 창고 이름, 위치 코드 오름차순, 위치 없는 라인은 맨 뒤로 정렬된다. 창고와 위치 코드가 같으면 LOT 유통기한이 빠른 순(FEFO), 그것도 같으면 라인 순이다(#9, #6).
 - 시작·완료 시각을 기록하며, 재피킹하면 비운다. 시각이 없는 기존 작업은 생산성 집계에서 제외한다(#9).
-- 피킹 목록의 라인에는 아직 위치 코드·LOT 번호·유통기한이 없다. 재고(#5) 연동 후 추가한다.
 
 출고 확정(`POST /api/outbound-orders/{id}/confirm`, #10) 응답 `data`:
 
@@ -1069,6 +1079,8 @@ LOT 상세의 `data` 예시
   "shippedAt": "2026-12-11T15:00:00",
   "confirmedById": 3,
   "confirmedByName": "김출고",
+  "customerName": "행복마트",
+  "customerAddress": "서울시 강남구 1",
   "lines": [
     { "inventoryLotId": 1, "inventoryBalanceId": 1, "lotNumber": "MILK-1220", "locationCode": "A-01",
       "allocatedQuantity": 10, "quantity": 8 }
@@ -1077,6 +1089,7 @@ LOT 상세의 `data` 예시
 ```
 
 - `lines`는 `inventoryBalanceId` 순이다. 실출고가 0인 라인도 포함한다.
+- `customerName`과 `customerAddress`는 확정할 때의 출고처 정보다. 나중에 출고처를 고쳐도 바뀌지 않는다. 주소가 없던 출고처면 `null`이다.
 - 확정자는 감사 로그 `OUTBOUND_SHIPPED`의 처리자다. 로그를 찾지 못하면 `confirmedById`와 `confirmedByName`은 `null`이다.
 - 로그인한 사용자는 역할과 관계없이 자기 조직의 결과를 조회한다. 없는 요청·다른 조직은 `404 NOT_FOUND`, 확정하지 않은 요청은 `409 INVALID_STATE`다.
 
