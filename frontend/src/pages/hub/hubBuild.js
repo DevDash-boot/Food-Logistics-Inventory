@@ -540,3 +540,39 @@ export function buildClutter(scene, kit, makeLoad) {
     }
   })
 }
+
+// 부지 바깥의 잔디와 나무. 정지 배경이라 한 번만 그리고 나무는 인스턴스로 묶음
+export function buildGarden(scene, kit) {
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), kit.material(0x9cc47c, { roughness: 1 }))
+  lawn.rotation.x = -Math.PI / 2
+  lawn.position.set(0, -0.12, 10)
+  scene.add(lawn)
+
+  const random = seededRandom(29)
+  const spots = []
+  // 양옆과 뒤쪽에 조금씩 어긋나게 배치
+  for (let z = -30; z <= 62; z += 7) {
+    ;[-1, 1].forEach((side) => spots.push([side * (41 + random() * 9), z + random() * 4]))
+  }
+  for (let x = -34; x <= 34; x += 7) {
+    spots.push([x + random() * 3, -29 - random() * 9])
+  }
+
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 1.6, 5), kit.material(0x8a6a4a, { roughness: 1 }), spots.length)
+  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.7, 0), kit.material(0xffffff, { roughness: 1 }), spots.length)
+  const greens = [0x4f9a55, 0x67ad5c, 0x3f8650].map((value) => new THREE.Color(value))
+  const item = new THREE.Object3D()
+  spots.forEach(([x, z], index) => {
+    const size = 0.8 + random() * 0.5
+    item.scale.setScalar(size)
+    item.position.set(x, 0.8 * size, z)
+    item.updateMatrix()
+    trunks.setMatrixAt(index, item.matrix)
+    item.position.y = 2.8 * size
+    item.rotation.y = random() * Math.PI
+    item.updateMatrix()
+    crowns.setMatrixAt(index, item.matrix)
+    crowns.setColorAt(index, greens[index % greens.length])
+  })
+  scene.add(trunks, crowns)
+}

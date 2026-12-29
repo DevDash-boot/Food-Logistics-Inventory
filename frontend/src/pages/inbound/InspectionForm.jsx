@@ -5,6 +5,7 @@ import { errorMessage } from '../../api/client.js'
 import { fetchProduct, inspectOrder } from '../../api/inbound.js'
 import { inspectionBody, localNow, rejection, storage } from './receiving.js'
 import { useResource } from './useResource.js'
+import { confirmDialog } from '../../components/feedback.js'
 
 const emptyLot = () => ({
   receivedQuantity: '', failQuantity: '0', temperature: '', manufactureDate: '', expirationDate: '', reason: '',
@@ -42,7 +43,7 @@ export default function InspectionForm({ order, onClose, onSaved }) {
     try {
       const body = inspectionBody(lines, types)
       const summary = missingCount ? `미도착 ${missingCount}개 품목은 실입고 0개로 기록됩니다.\n` : ''
-      if (!window.confirm(summary + '검수를 저장하면 수량을 수정할 수 없습니다. 불합격분은 자동 격리됩니다. 저장할까요?')) return
+      if (!await confirmDialog(summary + '검수를 저장하면 수량을 수정할 수 없습니다. 불합격분은 자동 격리됩니다. 저장할까요?')) return
       setBusy(true)
       await inspectOrder(order.inboundOrderId, body)
       onSaved('검수를 저장했습니다. 품목별 판정을 확인하세요.')

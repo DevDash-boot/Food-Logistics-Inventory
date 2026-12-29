@@ -5,6 +5,7 @@ import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import './outbound.css'
+import { confirmDialog } from '../../components/feedback.js'
 
 const FILTERS = [
   { value: 'true', label: '사용 중' },
@@ -78,11 +79,11 @@ function CustomerPage() {
     )
   }
 
-  function toggleActive(customer) {
+  async function toggleActive(customer) {
     const message = customer.active
       ? `${customer.name}을(를) 사용 중지할까요? 새 출고 요청에서 고를 수 없게 됩니다.`
       : `${customer.name}을(를) 다시 사용할까요?`
-    if (window.confirm(message)) {
+    if (await confirmDialog(message, { danger: customer.active })) {
       run(
         () => (customer.active ? api.deactivateCustomer(customer.id) : api.activateCustomer(customer.id)),
         (text) => setRowError({ id: customer.id, text }),
@@ -113,7 +114,6 @@ function CustomerPage() {
       <div className="ob-head">
         <div>
           <h1>출고처</h1>
-          <p className="ob-muted">상품을 보낼 곳을 관리합니다. 사용 중지한 출고처는 새 출고 요청에서 고를 수 없습니다.</p>
         </div>
         {canWork && !form && (
           <button type="button" className="ob-btn ob-btn-primary" onClick={() => openForm(BLANK)}>

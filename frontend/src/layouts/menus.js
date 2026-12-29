@@ -1,6 +1,7 @@
 import { ADMIN, INBOUND_WORKERS, OUTBOUND_WORKERS, hasRole } from '../auth/roles.js'
 
 // 주 메뉴. 화면을 만든 파트가 자기 항목에 to(주소)와 items(하위 메뉴)를 채운다. to가 없으면 준비 중으로 보인다.
+// group이 바뀌는 곳에는 사이드바에 구분선을 긋는다.
 // roles를 적은 항목은 그 권한이 있는 사람에게만 보인다.
 export const MENUS = [
   { label: '대시보드', icon: 'dashboard', to: '/dashboard' },
@@ -50,6 +51,7 @@ export const MENUS = [
   { label: '반품·품질', icon: 'returns', to: '/returns' },
   {
     label: '게시판',
+    group: 'community',
     icon: 'board',
     to: '/board',
     items: [
@@ -57,9 +59,9 @@ export const MENUS = [
       { to: '/board/handovers', label: '인수인계' },
     ],
   },
-  { label: '구독·결제', icon: 'billing', to: '/subscription' },
   {
     label: '사용자 관리',
+    group: 'admin',
     icon: 'users',
     roles: ADMIN,
     to: '/users',
@@ -68,6 +70,7 @@ export const MENUS = [
       { to: '/users/new', label: '직원 계정 생성' },
     ],
   },
+  { label: '구독·결제', icon: 'billing', to: '/subscription', group: 'admin' },
 ]
 
 // 이 사용자에게 보여 줄 메뉴

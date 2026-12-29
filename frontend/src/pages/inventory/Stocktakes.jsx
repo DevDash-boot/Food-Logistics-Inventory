@@ -3,6 +3,7 @@ import * as api from '../../api/inventory.js'
 import { dateTime, signed, useAccess, useAction, useRead } from './model.js'
 import { Badge, Dialog, Field, Heading, Notice, Paged, Result, Select, Table } from './Shared.jsx'
 import { LocationRows, LocationSelect, WarehouseSelect } from './Locations.jsx'
+import { confirmDialog } from '../../components/feedback.js'
 
 const reasons = { LOSS: '분실', DAMAGE: '파손', COUNT_ERROR: '수량 착오', RECEIVING_ERROR: '입고 오류', SHIPPING_ERROR: '출고 오류', OTHER: '기타' }
 
@@ -19,8 +20,8 @@ function Register({ close, done }) {
   }
   return <Dialog title="실사 등록" close={close} busy={action.busy}>
     <div className="iv-grid">
-      <WarehouseSelect activeOnly value={warehouse} change={id => {
-        if (rows.length && !confirm('창고를 바꾸면 선택한 재고가 초기화됩니다. 계속할까요?')) return
+      <WarehouseSelect activeOnly value={warehouse} change={async id => {
+        if (rows.length && !await confirmDialog('창고를 바꾸면 선택한 재고가 초기화됩니다. 계속할까요?')) return
         setWarehouse(id); setLocation(''); setRows([])
       }} />
       <LocationSelect warehouseId={warehouse} value={location} change={setLocation} />
@@ -42,11 +43,11 @@ function Approval({ row, id, close, done }) {
   const [requestId] = useState(() => crypto.randomUUID())
   const action = useAction()
   const remaining = row.remainingQuantity
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault()
     const f = Object.fromEntries(new FormData(e.target))
     const quantityDelta = Math.sign(remaining) * Number(f.amount)
-    if (!confirm('가용 재고와 위치 사용량에 ' + signed(quantityDelta) + '개를 반영할까요?')) return
+    if (!await confirmDialog('가용 재고와 위치 사용량에 ' + signed(quantityDelta) + '개를 반영할까요?')) return
     action.run(() => api.adjust({ stocktakeId: id, stocktakeLineId: row.stocktakeLineId, quantityDelta,
       reasonType: f.reasonType, reason: f.reason.trim(), requestId }), done)
   }
@@ -76,14 +77,14 @@ function Detail({ id, close, changed }) {
   function done(msg) {
     setSelected(null); action.clear(); read.refresh(); changed(); setMessage(msg)
   }
-  function complete(e, rows) {
+  async function complete(e, rows) {
     e.preventDefault()
     const lines = rows.map(r => ({ stocktakeLineId: r.stocktakeLineId, countedQuantity: Number(counts[r.stocktakeLineId]) }))
-    if (confirm('실측 수량을 확정할까요? 재고는 차이 조정 승인 시 변경됩니다.'))
+    if (await confirmDialog('실측 수량을 확정할까요? 재고는 차이 조정 승인 시 변경됩니다.'))
       action.run(() => api.completeStocktake(id, lines), () => done('실사 완료. 차이가 있는 항목은 관리자가 조정 승인할 수 있습니다.'))
   }
-  function cancel() {
-    if (confirm('실사를 취소할까요? 취소한 실사는 다시 진행할 수 없습니다.'))
+  async function cancel() {
+    if (await confirmDialog('실사를 취소할까요? 취소한 실사는 다시 진행할 수 없습니다.', { danger: true }))
       action.run(() => api.cancelStocktake(id), () => done('실사를 취소했습니다.'))
   }
   if (selected) return <Approval row={selected} id={id} close={() => setSelected(null)} done={() => done('재고 조정을 반영했습니다.')} />

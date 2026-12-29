@@ -1,3 +1,5 @@
+@import '../c-theme.css';
+
 /* 게시판 스타일. 색·간격은 index.css의 변수만 쓴다. */
 /* 게시판의 진한 남색과 둥근 모서리 */
 .bd {
@@ -513,4 +515,114 @@
   .bd-comment-form input {
     font-size: 16px;
   }
+}
+
+.bd-chips {
+  align-items: center;
+}
+
+.bd-chips + .bd-chips {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.bd-chips-label {
+  min-width: 4.5rem;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.bd-filter > .bd-search {
+  margin-top: var(--space-2);
+}
+
+.bd-note {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.bd a.bd-stat {
+  color: inherit;
+}
+
+.bd a.bd-stat:hover,
+.bd a.bd-stat[aria-current='page'] {
+  border-color: var(--color-info);
+}
+
+.bd a.bd-stat[aria-current='page'] {
+  box-shadow: inset 0 -3px 0 var(--color-info);
+}
+
+/* 글쓰기 */
+.bd-write .bd-form {
+  border-radius: 12px;
+}
+
+.bd-write .bd-form textarea {
+  min-height: 280px;
+}
+
+.bd-phrases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.bd-phrases span {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+.bd-phrases button {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bd-count {
+  color: var(--color-muted);
+  font-weight: 400;
+  text-align: right;
+}
+
+.bd-write .bd-form label.bd-check {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.bd-preview-head,
+.bd-sample-by {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.bd-preview-head {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.bd-preview-head small {
+  color: var(--color-info);
+}
+
+.bd-sample-by {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+.bd-note .bd-btn {
+  margin-left: var(--space-2);
 }

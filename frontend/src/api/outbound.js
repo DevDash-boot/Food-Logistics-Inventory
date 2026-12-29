@@ -48,6 +48,8 @@ export const fetchRecalls = () => get('/api/lot-recalls')
 export const registerRecall = (lotId, reason) => post('/api/lot-recalls', { lotId, reason })
 export const releaseRecall = (id) => post(`/api/lot-recalls/${id}/release`)
 export const traceLot = (lotId) => get(`${ORDERS}/lot-trace`, { lotId })
+// LOT 번호 일부로 찾는 추적 후보
+export const searchLots = (keyword) => get(`${ORDERS}/lot-trace/lots`, { keyword })
 
 // 피킹 작업 목록. 응답 lines[]에 위치 코드, LOT 번호, 할당 수량, 피킹 수량이 있다. sort는 id만 허용된다.
 export const fetchPickingTasks = (query) => get('/api/picking-tasks', { sort: 'id', ...query })

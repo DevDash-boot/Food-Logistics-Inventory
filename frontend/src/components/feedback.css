@@ -1,0 +1,111 @@
+/* 확인 창 */
+.confirm-dialog {
+  width: min(400px, calc(100vw - 32px));
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-card);
+  color: var(--color-text);
+  box-shadow: 0 20px 48px rgb(8 20 34 / 24%);
+}
+
+.confirm-dialog::backdrop {
+  background: rgb(8 20 34 / 45%);
+}
+
+.confirm-text {
+  margin: 0 0 var(--space-4);
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: pre-line;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.confirm-actions button {
+  min-width: 88px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid #c0c7d1;
+  border-radius: 8px;
+  background: var(--color-card);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.confirm-actions button:hover {
+  background: #eff4ff;
+}
+
+.confirm-actions .confirm-ok {
+  border-color: #00507d;
+  background: #00507d;
+  color: #ffffff;
+}
+
+.confirm-actions .confirm-ok:hover {
+  background: #0369a1;
+}
+
+.confirm-actions .confirm-ok.is-danger {
+  border-color: var(--color-error);
+  background: var(--color-error);
+}
+
+.confirm-actions .confirm-ok.is-danger:hover {
+  background: var(--tone-error-fg);
+}
+
+/* 토스트 알림, 화면 오른쪽 위 */
+.toast-stack {
+  position: fixed;
+  inset: 72px var(--space-4) auto auto;
+  display: grid;
+  gap: var(--space-2);
+  width: min(360px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px var(--space-3);
+  border: 1px solid #86efac;
+  border-radius: 12px;
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgb(8 20 34 / 16%);
+}
+
+.toast-close {
+  padding: 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: toast-in 180ms ease-out;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}

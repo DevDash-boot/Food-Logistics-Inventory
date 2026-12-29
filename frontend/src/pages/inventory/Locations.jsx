@@ -5,6 +5,7 @@ import { locationStock } from '../../api/inventory.js'
 import { allPages, states, types, useAccess, useAction, useRead } from './model.js'
 import { Badge, Dialog, Field, Heading, Notice, Paged, Result, Select } from './Shared.jsx'
 import MoveForm from './MoveForm.jsx'
+import { confirmDialog } from '../../components/feedback.js'
 
 const warehousePage = ({ page }) => wh.warehouses(page)
 
@@ -71,8 +72,8 @@ export default function Locations() {
     const body = edit.id ? { code, active: f.status === 'ACTIVE' } : { code, storageType: f.storageType, capacity: Number(f.capacity) }
     action.run(() => wh.saveLocation(edit.warehouseId, edit.id, body), () => done('위치를 저장했습니다.'))
   }
-  function remove() {
-    if (confirm(edit.code + ' 위치를 삭제할까요? 재고가 남아 있으면 삭제할 수 없습니다.'))
+  async function remove() {
+    if (await confirmDialog(edit.code + ' 위치를 삭제할까요? 재고가 남아 있으면 삭제할 수 없습니다.', { danger: true }))
       action.run(() => wh.deleteLocation(edit.warehouseId, edit.id), () => done('위치를 삭제했습니다.'))
   }
   return <div className="inv iv">

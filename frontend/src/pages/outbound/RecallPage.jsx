@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { errorMessage } from '../../api/client.js'
-import { fetchLot } from '../../api/inventory.js'
-import { fetchRecalls, registerRecall, releaseRecall, traceLot } from '../../api/outbound.js'
+import { fetchRecalls, registerRecall, releaseRecall, searchLots, traceLot } from '../../api/outbound.js'
 import { ADMIN, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
+import { confirmDialog, toast } from '../../components/feedback.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { STATUS_LABELS, formatDateTime } from './status.js'
 import './outbound.css'
@@ -27,7 +27,10 @@ function RecallPage() {
   const { user } = useAuth()
   const isAdmin = hasRole(user, ADMIN)
   const [recalls, setRecalls] = useState(null)
-  const [lotNumber, setLotNumber] = useState('')
+  // 다른 화면의 LOT 번호에서 넘어온 값
+  const linkedLot = useSearchParams()[0].get('lot') ?? ''
+  const [lotNumber, setLotNumber] = useState(linkedLot)
+  const [candidates, setCandidates] = useState([])
   const [trace, setTrace] = useState(null)
   const [reason, setReason] = useState('')
   // 등록 직후 알려 주는 아직 나가지 않은 요청
@@ -56,158 +59,245 @@ function RecallPage() {
     setBusy(false)
   }
 
-  const search = (event) => {
-    event.preventDefault()
+  const showTrace = (lotId) =>
     run(async () => {
       setTrace(null)
       setPending(null)
-      const lot = await fetchLot(lotNumber.trim())
-      setTrace(await traceLot(lot.lotId))
+      setTrace(await traceLot(lotId))
+    })
+
+  // 입력한 일부 글자가 들어간 LOT 후보
+  useEffect(() => {
+    let ignore = false
+    const timer = setTimeout(() => {
+      searchLots(lotNumber.trim())
+        .then((lots) => !ignore && setCandidates(lots))
+        .catch((e) => !ignore && setError(errorMessage(e)))
+    }, 250)
+    return () => {
+      ignore = true
+      clearTimeout(timer)
+    }
+  }, [lotNumber])
+
+  // LOT 번호를 눌러 넘어온 경우 바로 추적
+  useEffect(() => {
+    if (!linkedLot) return
+    let ignore = false
+    searchLots(linkedLot)
+      .then(async (lots) => {
+        const lot = lots.find((item) => item.lotNumber === linkedLot)
+        const found = lot && (await traceLot(lot.lotId))
+        if (!ignore && found) setTrace(found)
+      })
+      .catch((e) => !ignore && setError(errorMessage(e)))
+    return () => {
+      ignore = true
+    }
+  }, [linkedLot])
+
+  // 번호가 같거나 후보가 하나면 바로 추적
+  const search = (event) => {
+    event.preventDefault()
+    const keyword = lotNumber.trim()
+    run(async () => {
+      const lots = await searchLots(keyword)
+      setCandidates(lots)
+      const lot = lots.find((item) => item.lotNumber === keyword) ?? (lots.length === 1 ? lots[0] : null)
+      setTrace(null)
+      setPending(null)
+      if (lot) setTrace(await traceLot(lot.lotId))
+      else if (lots.length === 0) setError('일치하는 LOT가 없습니다.')
     })
   }
 
-  const register = (event) => {
+  // 목록에서 고른 LOT의 바로 추적
+  const pick = (lot) => {
+    setLotNumber(lot.lotNumber)
+    showTrace(lot.lotId)
+  }
+
+  const register = async (event) => {
     event.preventDefault()
-    if (!window.confirm(`${trace.lotNumber}을(를) 리콜로 등록할까요? 등록하면 이 LOT는 출고할 수 없습니다.`)) return
+    if (!(await confirmDialog(`${trace.lotNumber}을(를) 리콜로 등록할까요? 등록하면 이 LOT는 출고할 수 없습니다.`, { danger: true }))) return
     run(async () => {
       const result = await registerRecall(trace.lotId, reason.trim())
       setPending(result.pendingOrders)
       setReason('')
+      toast('리콜로 등록했습니다.')
       setRecalls(await loadRecalls())
     })
   }
 
-  const release = (recall) => {
-    if (!window.confirm(`${recall.lotNumber ?? `LOT ${recall.lotId}`} 리콜을 해제할까요?`)) return
+  const release = async (recall) => {
+    if (!await confirmDialog(`${recall.lotNumber ?? `LOT ${recall.lotId}`} 리콜을 해제할까요?`)) return
     run(async () => {
       await releaseRecall(recall.id)
       setPending(null)
+      toast('리콜을 해제했습니다.')
       setRecalls(await loadRecalls())
     })
   }
 
-  const recalled = trace && recalls?.some((recall) => recall.lotId === trace.lotId)
+  const recalled = trace && recalls?.find((recall) => recall.lotId === trace.lotId)
 
   return (
     <div className="ol">
       <div className="ob-head">
         <div>
           <h1>LOT 리콜·추적</h1>
-          <p className="ob-muted">LOT가 나간 출고처를 찾고, 문제가 있는 LOT의 출고를 막습니다.</p>
         </div>
       </div>
 
       <ErrorText>{error}</ErrorText>
 
-      <section className="ob-section">
-        <h2>출고처 추적</h2>
-        <form className="ob-filter" onSubmit={search}>
-          <label>
-            LOT 번호
-            <input required value={lotNumber} placeholder="LOT-20261229-1" onChange={(e) => setLotNumber(e.target.value)} />
-          </label>
-          <button type="submit" className="ob-btn ob-btn-primary" disabled={busy || !lotNumber.trim()}>
-            추적
-          </button>
-        </form>
-
-        {trace &&
-          (trace.shipments.length === 0 ? (
-            <Empty>{trace.lotNumber}은(는) 아직 출고된 곳이 없습니다.</Empty>
+      <div className="rc-columns">
+        <section className="ob-section ob-block">
+          <h2>리콜 중인 LOT</h2>
+          {!recalls ? (
+            !error && <Loading />
+          ) : recalls.length === 0 ? (
+            <Empty>리콜 중인 LOT가 없습니다.</Empty>
           ) : (
             <div className="ob-table-wrap">
               <table className="ob-table">
                 <thead>
                   <tr>
-                    <th>출고 요청</th>
-                    <th>출고처</th>
-                    <th className="ob-num">수량</th>
-                    <th>출고 시각</th>
+                    <th>LOT</th>
+                    <th>사유</th>
+                    {isAdmin && <th />}
                   </tr>
                 </thead>
                 <tbody>
-                  {trace.shipments.map((shipment) => (
-                    <tr key={shipment.outboundOrderId}>
-                      <td>{orderLink(shipment.outboundOrderId)}</td>
-                      <td>{shipment.customerName}</td>
-                      <td className="ob-num">{shipment.quantity}</td>
-                      <td>{formatDateTime(shipment.shippedAt)}</td>
+                  {recalls.map((recall) => (
+                    <tr key={recall.id}>
+                      <td>
+                        {recall.lotNumber ? (
+                          <button type="button" className="rc-lot" disabled={busy} onClick={() => pick(recall)}>
+                            {recall.lotNumber}
+                          </button>
+                        ) : (
+                          `LOT ${recall.lotId}`
+                        )}
+                      </td>
+                      <td className="rc-reason">
+                        {recall.reason}
+                        <small className="ob-muted">{formatDateTime(recall.createdAt)}</small>
+                      </td>
+                      {isAdmin && (
+                        <td>
+                          <button type="button" className="ob-btn" disabled={busy} onClick={() => release(recall)}>
+                            리콜 해제
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ))}
+          )}
+        </section>
 
-        {trace && isAdmin && !recalled && (
-          <form className="ob-actions" onSubmit={register}>
-            <input
-              className="ob-input"
-              required
-              maxLength={255}
-              aria-label="리콜 사유"
-              placeholder="리콜 사유"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-            <button type="submit" className="ob-btn ob-btn-danger" disabled={busy || !reason.trim()}>
-              {trace.lotNumber} 리콜 등록
+        <section className="ob-section ob-block">
+          <h2>출고처 추적</h2>
+          <form className="ob-filter" onSubmit={search}>
+            <label>
+              LOT 번호
+              <input value={lotNumber} placeholder="번호 일부만 입력해도 됩니다" onChange={(e) => setLotNumber(e.target.value)} />
+            </label>
+            <button type="submit" className="ob-btn ob-btn-primary" disabled={busy || !lotNumber.trim()}>
+              추적
             </button>
           </form>
-        )}
 
-        {pending && (
-          <p role="status">
-            리콜로 등록했습니다.
-            {pending.length === 0
-              ? ' 이 LOT를 잡고 있는 출고 요청은 없습니다.'
-              : ' 아래 요청은 이 LOT를 잡고 있으니 할당을 해제해 주세요.'}
-          </p>
-        )}
-        {pending?.map((order) => (
-          <p key={order.outboundOrderId}>
-            {orderLink(order.outboundOrderId)} · {order.customerName} · {STATUS_LABELS[order.status]} · {order.quantity}개
-          </p>
-        ))}
-      </section>
+          {candidates.length > 0 && (
+            <ul className="rc-candidates" aria-label="LOT 후보">
+              {candidates.map((lot) => (
+                <li key={lot.lotId}>
+                  <button type="button" aria-pressed={trace?.lotId === lot.lotId} disabled={busy} onClick={() => pick(lot)}>
+                    <b>{lot.lotNumber}</b>
+                    <span>{lot.productName}</span>
+                    <small>{lot.shippedCount ? `출고 ${lot.shippedCount}건` : '출고 없음'}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
 
-      <section className="ob-section">
-        <h2>리콜 중인 LOT</h2>
-        {!recalls ? (
-          !error && <Loading />
-        ) : recalls.length === 0 ? (
-          <Empty>리콜 중인 LOT가 없습니다.</Empty>
-        ) : (
-          <div className="ob-table-wrap">
-            <table className="ob-table">
-              <thead>
-                <tr>
-                  <th>LOT</th>
-                  <th>사유</th>
-                  <th>등록 시각</th>
-                  {isAdmin && <th />}
-                </tr>
-              </thead>
-              <tbody>
-                {recalls.map((recall) => (
-                  <tr key={recall.id}>
-                    <td>{recall.lotNumber ?? `LOT ${recall.lotId}`}</td>
-                    <td>{recall.reason}</td>
-                    <td>{formatDateTime(recall.createdAt)}</td>
-                    {isAdmin && (
-                      <td>
-                        <button type="button" className="ob-btn" disabled={busy} onClick={() => release(recall)}>
-                          리콜 해제
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          {recalled && (
+            <div className="ob-notice rc-banner" role="status">
+              <span>
+                {trace.lotNumber}은(는) 리콜 중입니다. ({recalled.reason})
+              </span>
+              {isAdmin && (
+                <button type="button" className="ob-btn ob-btn-danger" disabled={busy} onClick={() => release(recalled)}>
+                  리콜 해제
+                </button>
+              )}
+            </div>
+          )}
+
+          {trace && isAdmin && !recalled && (
+            <form className="ob-actions" onSubmit={register}>
+              <input
+                className="ob-input"
+                required
+                maxLength={255}
+                aria-label="리콜 사유"
+                placeholder="리콜 사유"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+              <button type="submit" className="ob-btn ob-btn-danger" disabled={busy || !reason.trim()}>
+                {trace.lotNumber} 리콜 등록
+              </button>
+            </form>
+          )}
+
+          {trace &&
+            (trace.shipments.length === 0 ? (
+              <Empty>{trace.lotNumber}은(는) 아직 출고된 곳이 없습니다.</Empty>
+            ) : (
+              <div className="ob-table-wrap">
+                <table className="ob-table">
+                  <thead>
+                    <tr>
+                      <th>출고 요청</th>
+                      <th>출고처</th>
+                      <th className="ob-num">수량</th>
+                      <th>출고 시각</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trace.shipments.map((shipment) => (
+                      <tr key={shipment.outboundOrderId}>
+                        <td>{orderLink(shipment.outboundOrderId)}</td>
+                        <td>{shipment.customerName}</td>
+                        <td className="ob-num">{shipment.quantity}</td>
+                        <td>{formatDateTime(shipment.shippedAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+
+          {pending && (
+            <p role="status">
+              리콜로 등록했습니다.
+              {pending.length === 0
+                ? ' 이 LOT를 잡고 있는 출고 요청은 없습니다.'
+                : ' 아래 요청은 이 LOT를 잡고 있으니 할당을 해제해 주세요.'}
+            </p>
+          )}
+          {pending?.map((order) => (
+            <p key={order.outboundOrderId}>
+              {orderLink(order.outboundOrderId)} · {order.customerName} · {STATUS_LABELS[order.status]} · {order.quantity}개
+            </p>
+          ))}
+        </section>
+      </div>
     </div>
   )
 }

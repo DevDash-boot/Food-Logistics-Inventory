@@ -1,6 +1,23 @@
 // 메인 화면에서 고른 대상의 정보. 서버에서 읽은 값과 장비 움직임을 함께 쓴다
 import { BAY, CELL, COLD_ROOMS, DOCK_BAYS } from './hubLayout.js'
 
+// 입고·출고 번호의 상세 화면
+const orderPage = (incoming, id) =>
+  incoming ? { to: `/inbound/${id}`, label: '입고 상세 보기' } : { to: `/outbound/orders/${id}`, label: '출고 상세 보기' }
+
+// 정해진 도크에서 일하는 장비
+const HOME_BAY = { 'F-02': 'T-101', 'F-04': 'T-102', 'A-01': 'T-201', 'A-02': 'T-202' }
+
+// 장비를 눌렀을 때 갈 작업 화면. 맡은 작업이 없으면 도크의 주문이나 작업 목록
+function vehicleLink({ name, task }, live) {
+  if (task?.role === 'pick') return orderPage(false, task.orderId)
+  if (task) return { to: `/inbound/putaway/${task.taskId}`, label: '적치 작업 열기' }
+  if (name === 'F-01') return { to: '/inbound/putaway', label: '적치 작업 목록' }
+  if (name === 'F-03') return { to: '/outbound/picking', label: '피킹 작업 목록' }
+  const dock = live.docks.find((item) => item.bay === HOME_BAY[name])
+  return dock ? orderPage(dock.kind === 'in', dock.orderId) : null
+}
+
 const KIND = { forklift: '지게차', agv: 'AGV', amr: '이동 로봇', worker: '작업자', cart: '작업자' }
 
 // 상태가 지나는 순서. 진행 단계 표시에 쓴다
@@ -27,7 +44,7 @@ function stagesOf(kind, status) {
 const day = (value) => (value ? String(value).slice(0, 10).replaceAll('-', '.') : '-')
 const minute = (value) => (value ? `${day(value)} ${String(value).slice(11, 16)}` : '-')
 
-function vehicleInfo(name, motion) {
+function vehicleInfo(name, motion, { live }) {
   const vehicle = motion.vehicles.find((item) => item.name === name)
   const working = Boolean(vehicle.stops)
   const rows = [['상태', working ? '작업 중' : vehicle.moving ? '이동 중' : '대기']]
@@ -39,7 +56,7 @@ function vehicleInfo(name, motion) {
   const { task } = vehicle
   if (task) {
     rows.push(
-      [task.role === 'pick' ? '출고 주문' : '입고 주문', `#${task.orderId}`],
+      [task.role === 'pick' ? '출고 주문' : '입고 주문', `#${task.orderId}`, orderPage(task.role !== 'pick', task.orderId).to],
       ['상품', task.product],
       ['LOT', task.lotNumber ?? '-'],
       ['유통기한', day(task.expirationDate)],
@@ -55,7 +72,7 @@ function vehicleInfo(name, motion) {
     rows,
     stagesTitle: '이번 동선',
     stages: vehicle.stops?.map((stop, index) => ({ label: stop.label, state: index < vehicle.step ? 'done' : index === vehicle.step ? 'now' : 'next' })),
-    link: task?.role === 'pick' ? { to: `/outbound/orders/${task.orderId}`, label: '출고 상세 보기' } : null,
+    link: vehicleLink(vehicle, live),
     note: task
       ? '작업 내용은 서버 값입니다. 장비 위치와 랙 칸·단은 화면에서 정한 자리입니다.'
       : '장비 움직임은 입출고 상태에 맞춘 연출이며 실제 장비 위치가 아닙니다.',
@@ -85,7 +102,7 @@ function dockInfo(id, motion, { live }) {
     ],
     stagesTitle: '진행 단계',
     stages: stagesOf(dock.kind, order.status),
-    link: incoming ? null : { to: `/outbound/orders/${dock.orderId}`, label: '출고 상세 보기' },
+    link: orderPage(incoming, dock.orderId),
     note: '도크 번호는 화면에서 정한 자리이며 실제 배차 정보가 아닙니다.',
   }
 }
@@ -161,7 +178,7 @@ export function describe(key, motion, data) {
   const [type, a, b] = key.split(':')
   switch (type) {
     case 'vehicle':
-      return vehicleInfo(a, motion)
+      return vehicleInfo(a, motion, data)
     case 'dock':
       return dockInfo(a, motion, data)
     case 'cold':

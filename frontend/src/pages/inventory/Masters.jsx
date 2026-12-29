@@ -4,6 +4,7 @@ import * as wh from '../../api/warehouse.js'
 import { suppliers, saveSupplier, deleteSupplier } from '../../api/inventory.js'
 import { states, useAccess, useAction, useRead } from './model.js'
 import { Badge, Dialog, Field, Heading, Notice, Paged, Select } from './Shared.jsx'
+import { confirmDialog } from '../../components/feedback.js'
 
 export default function Masters({ warehouse = false }) {
   const title = warehouse ? '창고' : '거래처'
@@ -23,8 +24,8 @@ export default function Masters({ warehouse = false }) {
     const body = { name: data.name.trim(), ...(edit.id ? { status: data.status } : { code: data.code.trim() }) }
     action.run(() => (warehouse ? wh.saveWarehouse : saveSupplier)(edit.id, body), () => done('저장했습니다.'))
   }
-  function remove() {
-    if (confirm(edit.name + ' 삭제를 진행할까요?' + (warehouse ? ' 먼저 창고 내 보관 위치를 모두 삭제해 주세요.' : '')))
+  async function remove() {
+    if (await confirmDialog(edit.name + ' 삭제를 진행할까요?' + (warehouse ? ' 먼저 창고 내 보관 위치를 모두 삭제해 주세요.' : ''), { danger: true }))
       action.run(() => (warehouse ? wh.deleteWarehouse : deleteSupplier)(edit.id), () => done('삭제했습니다.'))
   }
   return <div className="inv iv">

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import { startInspection } from '../../api/inbound.js'
 import { ErrorText } from '../../components/PageState.jsx'
+import { confirmDialog } from '../../components/feedback.js'
 
 export default function InspectionAction({ order, reload, disabled = false }) {
   const navigate = useNavigate()
@@ -18,7 +19,7 @@ export default function InspectionAction({ order, reload, disabled = false }) {
 
   async function start() {
     if (submitting.current || disabled) return
-    if (!window.confirm(
+    if (!await confirmDialog(
       '입고 #' + order.inboundOrderId + ' · ' + order.supplierName +
       '\n상품이 실제로 도착했습니까? 검수를 시작하면 요청을 수정하거나 취소할 수 없습니다. 잘못 시작했다면 상세 화면에서 검수 시작을 취소하세요.',
     )) return

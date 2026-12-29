@@ -17,7 +17,7 @@ import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingWaveCard from './PickingWaveCard.jsx'
 import ShortReasonField from './ShortReasonField.jsx'
-import { PRIORITY_LABELS, stockPlace } from './status.js'
+import { PRIORITY_LABELS, formatDateTime, stockPlace } from './status.js'
 import './picking.css'
 
 const PICKING_STATUS_LABELS = { PENDING: '대기', IN_PROGRESS: '진행 중', COMPLETED: '완료', ON_HOLD: '보류' }
@@ -28,6 +28,8 @@ function PickingTaskBoard({ onChanged }) {
   const canWork = hasRole(user, OUTBOUND_WORKERS)
   const [status, setStatus] = useState('PENDING')
   const [urgent, setUrgent] = useState(false)
+  // 작업 번호순이 기본, 아니면 출고일 순
+  const [byNumber, setByNumber] = useState(true)
   const [tasks, setTasks] = useState(null)
   const [page, setPage] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
@@ -43,14 +45,14 @@ function PickingTaskBoard({ onChanged }) {
 
   // 작업 목록과, 목록에 있는 작업이 속한 묶음을 함께 읽는다.
   const load = useCallback(async () => {
-    const result = await fetchPickingTasks({ status, priority: urgent ? 'HIGH' : '', page, size: 50 })
+    const result = await fetchPickingTasks({ status, priority: urgent ? 'HIGH' : '', byNumber, page, size: 50 })
     const waveIds = [...new Set(result.content.map((task) => task.waveId).filter(Boolean))]
     return {
       tasks: result.content,
       totalPages: result.totalPages,
       waves: await Promise.all(waveIds.map(fetchPickingWave)),
     }
-  }, [status, urgent, page])
+  }, [status, urgent, byNumber, page])
 
   const show = useCallback((result) => {
     setTasks(result.tasks)
@@ -162,32 +164,57 @@ function PickingTaskBoard({ onChanged }) {
 
   return (
     <section className="pk-board" aria-label="피킹 작업">
-      <div className="ob-chips" role="group" aria-label="피킹 상태">
-        {['PENDING', 'IN_PROGRESS', 'ON_HOLD'].map((value) => (
-          <button
-            key={value}
-            type="button"
-            className="ob-chip"
-            aria-pressed={status === value}
-            onClick={() => changeList(value, 0)}
+      <div className="pk-filters">
+        <div className="ob-chips" role="group" aria-label="피킹 상태">
+          <span className="pk-filter-label" aria-hidden="true">
+            상태
+          </span>
+          {['PENDING', 'IN_PROGRESS', 'ON_HOLD'].map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="ob-chip"
+              aria-pressed={status === value}
+              onClick={() => changeList(value, 0)}
+            >
+              {PICKING_STATUS_LABELS[value]}
+            </button>
+          ))}
+        </div>
+        <div className="ob-chips" role="group" aria-label="피킹 우선순위">
+          <span className="pk-filter-label" aria-hidden="true">
+            우선순위
+          </span>
+          {[false, true].map((value) => (
+            <button
+              key={String(value)}
+              type="button"
+              className="ob-chip"
+              aria-pressed={urgent === value}
+              onClick={() => urgent !== value && changeList(status, 0, value)}
+            >
+              {value ? '긴급' : '전체'}
+            </button>
+          ))}
+        </div>
+        <label className="pk-sort">
+          <span className="pk-filter-label">정렬</span>
+          <select
+            className="ob-input"
+            value={byNumber ? 'number' : 'due'}
+            onChange={(e) => {
+              setTasks(null)
+              setWaves([])
+              setSelected([])
+              setFailure(null)
+              setPage(0)
+              setByNumber(e.target.value === 'number')
+            }}
           >
-            {PICKING_STATUS_LABELS[value]}
-          </button>
-        ))}
-      </div>
-
-      <div className="ob-chips" role="group" aria-label="피킹 우선순위">
-        {[false, true].map((value) => (
-          <button
-            key={String(value)}
-            type="button"
-            className="ob-chip"
-            aria-pressed={urgent === value}
-            onClick={() => urgent !== value && changeList(status, 0, value)}
-          >
-            {value ? '긴급' : '전체'}
-          </button>
-        ))}
+            <option value="number">작업 번호순</option>
+            <option value="due">출고일 빠른순</option>
+          </select>
+        </label>
       </div>
 
       <ErrorText>{error}</ErrorText>
@@ -225,7 +252,10 @@ function PickingTaskBoard({ onChanged }) {
               onRemove={(task) => run(`wave-${wave.id}`, () => removeWaveTask(wave.id, task.id))}
             />
           ))}
-          {singles.map((task) => (
+          {singles.map((task) => {
+          // 시작 전에는 피킹 결과 열이 비어 있어 숨김
+          const showPicked = task.pickingStatus !== 'PENDING'
+          return (
           <article key={task.id} className="ob-card pk-task">
             <header className="pk-task-head">
               <h2>
@@ -240,29 +270,45 @@ function PickingTaskBoard({ onChanged }) {
                 )}
                 작업 #{task.id} · <Link to={`/outbound/orders/${task.outboundOrderId}`}>출고 #{task.outboundOrderId}</Link>
               </h2>
-              <span className="badge" data-tone={task.priority === 'HIGH' ? 'error' : undefined}>
-                {PRIORITY_LABELS[task.priority] ?? task.priority}
-              </span>
+              <div className="pk-task-meta">
+                <span>출고일 {formatDateTime(task.requestedDate)}</span>
+                <span className="badge" data-tone={task.priority === 'HIGH' ? 'error' : undefined}>
+                  {PRIORITY_LABELS[task.priority] ?? task.priority}
+                </span>
+              </div>
             </header>
             <div className="ob-table-wrap">
               <table className="ob-table">
                 <thead>
                   <tr>
-                    <th>순서</th>
+                    <th>동선 순서</th>
                     <th>위치</th>
                     <th>상품</th>
                     <th>LOT</th>
                     <th>유통기한</th>
                     <th>할당</th>
-                    <th>피킹</th>
-                    <th>부족 사유</th>
+                    {showPicked && (
+                      <>
+                        <th>피킹</th>
+                        <th>부족 사유</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {task.lines.map((line) => (
                     <tr key={line.id}>
                       <td>{line.pickSequence}</td>
-                      <td>{stockPlace(line) ?? '-'}</td>
+                      <td>
+                        {line.locationCode ? (
+                          <span className="pk-place">
+                            <b>{line.locationCode}</b>
+                            <small>{line.warehouseName}</small>
+                          </span>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
                       <td>{line.productName}</td>
                       <td>{line.lotNumber ?? '-'}</td>
                       <td>{line.expirationDate ?? '-'}</td>
@@ -291,10 +337,12 @@ function PickingTaskBoard({ onChanged }) {
                           </td>
                         </>
                       ) : (
+                        showPicked && (
                         <>
                           <td>{line.quantity ?? '-'}</td>
                           <td>{line.shortReason ?? ''}</td>
                         </>
+                        )
                       )}
                     </tr>
                   ))}
@@ -335,7 +383,8 @@ function PickingTaskBoard({ onChanged }) {
               </div>
             )}
           </article>
-          ))}
+          )
+          })}
         </>
       )}
       {totalPages > 1 && (

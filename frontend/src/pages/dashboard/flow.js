@@ -5,11 +5,11 @@ const sumOf = (counts, codes) => codes.reduce((total, code) => total + counts[co
 const detail = (summary, statuses) => statuses.map((code) => `${STATUS_LABELS[code]} ${summary.statusCounts[code] ?? 0}`)
 
 export const inboundStages = (counts, received) => [
-  { label: '입고 예정', value: counts && counts.REQUESTED },
-  { label: '입고 검수', value: counts && sumOf(counts, ['INSPECTING', 'PASSED', 'PARTIAL_PASSED']) },
+  { label: '입고 예정', value: counts && counts.REQUESTED, to: '/inbound/inspection?status=REQUESTED' },
+  { label: '입고 검수', value: counts && sumOf(counts, ['INSPECTING', 'PASSED', 'PARTIAL_PASSED']), to: '/inbound/inspection' },
   { label: '적치', value: counts && counts.PUTAWAY_PENDING, to: '/inbound/putaway' },
   // 요약 카드와 같은 오늘 적치 완료 건수
-  { label: '오늘 입고', value: received && received.orders, notes: counts && [`누적 ${counts.COMPLETED}`], done: true },
+  { label: '오늘 입고', value: received && received.orders, notes: counts && [`누적 ${counts.COMPLETED}`], to: '/inbound/inspection?status=COMPLETED', done: true },
 ]
 
 export function outboundStages(summary, shipped) {
@@ -29,17 +29,17 @@ export function outboundStages(summary, shipped) {
 }
 
 export const returnStages = (counts) => [
-  { label: '반품 접수', value: counts && counts.REQUESTED },
-  { label: '검수·처리 중', value: counts && counts.INSPECTING },
-  { label: '재입고', value: counts && counts.RESTOCKED, done: true },
-  { label: '격리·폐기', value: counts && counts.QUARANTINED + counts.DISPOSED, notes: counts && [`격리 ${counts.QUARANTINED}`, `폐기 ${counts.DISPOSED}`], done: true },
+  { label: '반품 접수', value: counts && counts.REQUESTED, to: '/returns' },
+  { label: '검수·처리 중', value: counts && counts.INSPECTING, to: '/returns' },
+  { label: '재입고', value: counts && counts.RESTOCKED, to: '/returns', done: true },
+  { label: '격리·폐기', value: counts && counts.QUARANTINED + counts.DISPOSED, notes: counts && [`격리 ${counts.QUARANTINED}`, `폐기 ${counts.DISPOSED}`], to: '/returns', done: true },
 ]
 
 export const stockStages = (stock) => [
-  { label: '가용', value: stock && stock.available },
-  { label: '할당', value: stock && stock.allocated },
-  { label: '격리', value: stock && stock.quarantined },
-  { label: '만료', value: stock && stock.expired },
+  { label: '가용', value: stock && stock.available, to: '/inventory' },
+  { label: '할당', value: stock && stock.allocated, to: '/inventory' },
+  { label: '격리', value: stock && stock.quarantined, to: '/inventory?status=QUARANTINED' },
+  { label: '만료', value: stock && stock.expired, to: '/inventory?status=EXPIRED' },
 ]
 
 export const SUBSCRIPTION_LABELS = {

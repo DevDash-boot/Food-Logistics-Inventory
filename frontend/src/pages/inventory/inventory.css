@@ -258,6 +258,7 @@
 
 .iv button.primary:hover:not(:disabled) { background: var(--color-primary-hover); }
 .iv button.danger, .iv [role="alert"] { color: var(--color-error); }
+.iv button.danger:hover:not(:disabled) { border-color: var(--color-error); background: var(--color-error); color: var(--color-on-error); }
 .iv :is(input,select,button):disabled, .iv fieldset:disabled button {
   cursor: default;
   background: var(--color-surface);
@@ -329,4 +330,9 @@
   .iv .inv-table progress { justify-self: end; }
   .iv .inv-table button.link { text-align: right; }
   .iv .inv-table input { min-width: 0; }
+}
+
+/* 출고 화면과 같은 둥근 조건 버튼 */
+.iv button[aria-pressed] {
+  border-radius: 999px;
 }

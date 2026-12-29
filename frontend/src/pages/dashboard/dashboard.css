@@ -625,6 +625,10 @@ a.cd-stage:hover {
   border-left-color: var(--color-error);
 }
 
+.cd-checks .kpi[data-tone='warn'] {
+  border-left-color: var(--color-current);
+}
+
 .cd-checks .kpi strong {
   font-size: 1.35rem;
 }

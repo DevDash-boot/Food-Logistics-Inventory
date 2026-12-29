@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { createBackdrop, drawsOnCpu, markStill, setStill } from './hubBackdrop.js'
-import { buildClutter, buildColdRooms, buildConveyor, buildHall, buildRacks, buildScanners, buildYard, buildYardStack, mergeStatic, paintFloor } from './hubBuild.js'
+import { buildClutter, buildColdRooms, buildConveyor, buildGarden, buildHall, buildRacks, buildScanners, buildYard, buildYardStack, mergeStatic, paintFloor } from './hubBuild.js'
 import { BAY, BAYS_PER_ROW, BELT, CELL, COLD_ROOMS, DOCK_BAYS, INSPECT_DESK, RACK_RECTS, SCALE, SCANNER } from './hubLayout.js'
 import { placeShelves } from './hubLive.js'
 import { createKit, disposeTag, makeAgv, makeBadge, makeForklift, makeLoad, makePin, makeRoute, makeTag, makeTruck, makeWorker } from './hubModels.js'
@@ -57,6 +57,8 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
   controls.enableDamping = !lite
   controls.dampingFactor = 0.12
   controls.maxPolarAngle = Math.PI / 2.1
+  // 화면 이동은 바닥면을 따라
+  controls.screenSpacePanning = false
   controls.minDistance = 12
   controls.maxDistance = MAX_DISTANCE
   controls.enabled = !quiet
@@ -76,6 +78,7 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
   scene.add(sun)
 
   const kit = createKit()
+  buildGarden(scene, kit)
   buildHall(scene, kit)
   buildRacks(scene, kit)
   const rollBelt = buildConveyor(scene, kit)
@@ -279,8 +282,22 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
   const ray = new THREE.Raycaster()
   ray.layers.enableAll()
   const pointer = new THREE.Vector2()
+  // 이름표를 누르면 그 대상. 화면 픽셀 좌표이며 y는 아래가 0
+  function findTagged(x, y) {
+    const tag = [...tags].find((item) => item.visible && x >= item.position.x && x <= item.position.x + item.scale.x
+      && y >= item.position.y && y <= item.position.y + item.scale.y)
+    const parent = tag?.userData.tag.anchor.parent
+    if (!parent || parent === scene) {
+      return null
+    }
+    return pickers.find((mesh) => mesh.parent === parent)?.userData.key ?? null
+  }
   function findTarget(event) {
     const area = renderer.domElement.getBoundingClientRect()
+    const tagged = findTagged(event.clientX - area.left, area.bottom - event.clientY)
+    if (tagged) {
+      return tagged
+    }
     pointer.set(((event.clientX - area.left) / area.width) * 2 - 1, 1 - ((event.clientY - area.top) / area.height) * 2)
     ray.setFromCamera(pointer, camera)
     const hits = ray.intersectObjects(pickers.filter((mesh) => mesh.parent === scene || mesh.parent.visible), false)
@@ -347,6 +364,8 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
           mover.text = `${text}|${sub}`
           mover.tag = putTag(object, mover.tag, { title: `${NAMES[vehicle.kind]} ${vehicle.name} · ${text}`, sub, color: TAG_COLOR[vehicle.kind], priority: task ? 6 : vehicle.plan ? 3 : 2 }, [0, TAG_HEIGHT[vehicle.kind], 0])
         }
+        // 할 일 없이 서 있는 장비의 이름표는 숨김
+        mover.tag.userData.idle = !task && !vehicle.plan && !vehicle.moving
       }
       syncBadges(mover)
       const plan = showRoutes || selected?.userData.key === `vehicle:${vehicle.name}` ? vehicle.plan : null
@@ -452,6 +471,17 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
 
   // ---- 시점 ----
   let view = '3d'
+  let panning = false
+  // 왼쪽 끌기와 한 손가락의 동작, 오른쪽 끌기는 항상 이동
+  function applyDrag() {
+    const pan = panning || view === 'top'
+    controls.mouseButtons.LEFT = pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
+    controls.touches.ONE = pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE
+  }
+  function setPan(on) {
+    panning = on
+    applyDrag()
+  }
   function setView(name) {
     view = name
     renderer.domElement.style.visibility = name === '2d' ? 'hidden' : ''
@@ -460,8 +490,7 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
     }
     const top = name === 'top'
     controls.enableRotate = !top
-    controls.mouseButtons.LEFT = top ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
-    controls.touches.ONE = top ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE
+    applyDrag()
     // 세로로 긴 화면은 창고가 잘리지 않게 뒤로 물러난다
     const back = Math.min(1.6, Math.max(1, 1.35 / camera.aspect))
     scene.fog.near = top ? 400 : 110 * back
@@ -515,7 +544,8 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
         const [width, height] = [pixels[0] / ratio, pixels[1] / ratio]
         const rect = [x - width / 2, y, x + width / 2, y + height]
         const hidden = placed.some((other) => rect[0] < other[2] && rect[2] > other[0] && rect[1] < other[3] && rect[3] > other[1])
-        tag.visible = !hidden && anchor.parent.visible && ahead && !(compact && priority < 5)
+        const idle = tag.userData.idle && anchor.parent !== selected?.parent
+        tag.visible = !idle && !hidden && anchor.parent.visible && ahead && !(compact && priority < 5)
         if (tag.visible) {
           placed.push(rect)
           setLabel(tag, x, y)
@@ -657,5 +687,5 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
     renderer.domElement.remove()
   }
 
-  return { dispose, setLive, setJobs, setView, setRoutes, select, zoom, motion }
+  return { dispose, setLive, setJobs, setView, setPan, setRoutes, select, zoom, motion }
 }

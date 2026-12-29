@@ -67,7 +67,6 @@ function LoginPage() {
       </form>
       <div className="account-links">
         <Link to="/signup" className="login-back">조직 가입</Link>
-        <Link to="/" className="login-back">메인 화면으로</Link>
       </div>
     </AuthFrame>
   )

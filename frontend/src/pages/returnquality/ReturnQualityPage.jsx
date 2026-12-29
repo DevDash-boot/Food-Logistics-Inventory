@@ -10,6 +10,7 @@ import { useRead, useAction, allPages, dateTime } from '../inventory/model.js'
 import { Dialog, Field, Notice, Paged, Result, Table } from '../inventory/Shared.jsx'
 import DashboardHeader, { DqIcon, MetricCard, StatusPill } from '../subscription/DashboardHeader.jsx'
 import '../subscription/dq.css'
+import { confirmDialog } from '../../components/feedback.js'
 
 const statuses = { REQUESTED: '접수', INSPECTING: '검수·처리 중', RESTOCKED: '재입고 완료', QUARANTINED: '격리 완료', DISPOSED: '폐기 완료', REJECTED: '반품 거부' }
 const results = { RESTOCKABLE: '재판매 가능', QUARANTINE: '품질 보류·격리', DISPOSE: '폐기', REJECT: '반품 거부' }
@@ -160,7 +161,7 @@ function Processing({ row, type, close, done }) {
   const storage = useRead(type === 'dispose' ? null : activeLocations)
   const action = useAction()
   const keys = useRef(new Map())
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault()
     const f = new FormData(e.target)
     const body = { quantity: number(f.get('quantity')) }
@@ -171,7 +172,7 @@ function Processing({ row, type, close, done }) {
     if (type !== 'restock') body.reason = f.get('reason').trim()
     const signature = JSON.stringify(body)
     if (!keys.current.has(signature)) keys.current.set(signature, crypto.randomUUID())
-    if (confirm('입력한 수량을 처리할까요?')) {
+    if (await confirmDialog('입력한 수량을 처리할까요?')) {
       action.run(() => api.processReturn(row.id, type, body, keys.current.get(signature)), done)
     }
   }

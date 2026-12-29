@@ -1,41 +1,44 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { errorMessage } from '../../api/client.js'
-import { allocateBatch, fetchOrders, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
+import { allocateBatch, allocateOrder, fetchOrders, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import BatchResult from './BatchResult.jsx'
 import OutboundTable from './OutboundTable.jsx'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import PickingTaskBoard from './PickingTaskBoard.jsx'
-import { DUE_LABELS, IN_PROGRESS, OPEN_ORDER_SORT, ORDER_SORT, STAGE_STATUSES, STATUS_LABELS, countOf, toDateInput } from './status.js'
+import { DUE_LABELS, IN_PROGRESS, STAGE_STATUSES, STATUS_LABELS, countOf, toDateInput } from './status.js'
 import './outbound.css'
+import { confirmDialog, toast } from '../../components/feedback.js'
+
+// 목록 정렬 선택. 기본은 방금 등록한 요청이 맨 위
+const SORTS = {
+  'id,desc': '최신 등록순',
+  'requestedDate,asc': '출고일 빠른순',
+  'requestedDate,desc': '출고일 늦은순',
+}
 
 // 메뉴 5개는 같은 목록 화면이고, 보여 주는 상태만 다르다.
 const STAGES = {
   all: {
     title: '출고 요청',
-    guide: '모든 출고 요청을 봅니다. 번호를 누르면 다음 단계를 진행할 수 있습니다.',
     statuses: ['', ...Object.keys(STATUS_LABELS)],
   },
   allocation: {
     title: 'FEFO 할당',
-    guide: '유통기한이 빠른 LOT부터 재고를 잡을 출고 요청입니다.',
     statuses: STAGE_STATUSES.allocation,
   },
   picking: {
     title: '피킹',
-    guide: '할당된 LOT를 창고에서 꺼낼 출고 요청입니다.',
     statuses: STAGE_STATUSES.picking,
   },
   inspection: {
     title: '출고 검수',
-    guide: '피킹을 마쳐 검수와 출고 확정을 기다리는 출고 요청입니다.',
     statuses: STAGE_STATUSES.inspection,
   },
   confirmation: {
     title: '출고 확정',
-    guide: '검수를 마친 출고 요청을 확정합니다. 확정하면 재고가 차감되고 되돌릴 수 없습니다.',
     statuses: ['INSPECTING', 'SHIPPED'],
   },
 }
@@ -49,16 +52,33 @@ const KPIS = [
   { label: '출고 검수', tone: 'warn', count: (summary) => countOf(summary, STAGE_STATUSES.inspection) },
 ]
 
+// 검수·확정 화면의 요약 카드
+const STAGE_KPIS = {
+  inspection: [
+    { label: '검수 중 요청', tone: 'warn', count: (summary) => countOf(summary, STAGE_STATUSES.inspection), view: () => ({ status: 'INSPECTING' }) },
+    { label: '긴급 대기', tone: 'error', count: (summary) => summary.urgentPending, view: () => ({ urgent: true, openOnly: true }) },
+    { label: '오늘 완료한 피킹', tone: 'info', count: (summary) => summary.todayPickingCompleted, view: (today) => ({ pickedOn: today }) },
+  ],
+  confirmation: [
+    { label: '확정 대기 (검수 중)', tone: 'warn', count: (summary) => countOf(summary, STAGE_STATUSES.inspection), view: () => ({ status: 'INSPECTING' }) },
+    { label: '오늘 출고 예정', count: (summary) => summary.todayScheduled, view: (today) => ({ from: today, to: today, openOnly: true }) },
+    { label: '누적 출고 완료', tone: 'ok', count: (summary) => countOf(summary, ['SHIPPED']), view: () => ({ status: 'SHIPPED' }) },
+  ],
+}
+
 function OutboundPage({ stage }) {
-  const { title, guide, statuses } = STAGES[stage]
+  const { title, statuses } = STAGES[stage]
   const { user } = useAuth()
   // 납기 조건은 대시보드에서 바로 들어올 수 있게 주소에 둔다
   const [params, setParams] = useSearchParams()
   const due = params.get('due') in DUE_LABELS ? params.get('due') : ''
   const [status, setStatus] = useState(statuses[0])
   const [urgent, setUrgent] = useState(false)
+  const [sort, setSort] = useState('id,desc')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  // 요약 카드로 고른 조건
+  const [card, setCard] = useState({})
   const [page, setPage] = useState(0)
   const [result, setResult] = useState(null)
   const [summary, setSummary] = useState(null)
@@ -70,7 +90,8 @@ function OutboundPage({ stage }) {
   const [selected, setSelected] = useState([])
   const [batch, setBatch] = useState(null)
   const [busy, setBusy] = useState(false)
-  const canBatch = stage === 'allocation' && hasRole(user, OUTBOUND_WORKERS)
+  // 전체 보기에서는 할당 대상이 아닌 요청이 섞여 일괄 할당 숨김
+  const canBatch = stage === 'allocation' && status !== '' && hasRole(user, OUTBOUND_WORKERS)
   // 달력은 min/max로 막히지만 직접 입력하면 뒤집힐 수 있다.
   const invalidRange = Boolean(from && to && from > to)
 
@@ -78,8 +99,7 @@ function OutboundPage({ stage }) {
     if (invalidRange) return
     // 조건을 빠르게 바꿨을 때 늦게 온 이전 응답은 버린다.
     let ignore = false
-    const sort = IN_PROGRESS.includes(status) ? OPEN_ORDER_SORT : ORDER_SORT
-    fetchOrders({ status, priority: urgent ? 'HIGH' : '', from, to, dueFilter: due, page, size: 10, sort })
+    fetchOrders({ status, priority: urgent ? 'HIGH' : '', from, to, dueFilter: due, openOnly: card.openOnly || '', pickedOn: card.pickedOn || '', page, size: 10, sort })
       .then((data) => {
         if (!ignore) {
           setResult(data)
@@ -92,7 +112,7 @@ function OutboundPage({ stage }) {
     return () => {
       ignore = true
     }
-  }, [status, urgent, from, to, due, page, invalidRange, reloadKey])
+  }, [status, urgent, from, to, due, card, sort, page, invalidRange, reloadKey])
 
   useEffect(() => {
     fetchSummary()
@@ -113,6 +133,7 @@ function OutboundPage({ stage }) {
     setPage(next)
   }
   const change = (setter) => (value) => {
+    setCard({})
     setter(value)
     movePage(0)
   }
@@ -120,7 +141,7 @@ function OutboundPage({ stage }) {
     setSelected((current) => [...current.filter((id) => !ids.includes(id)), ...(on ? ids : [])])
 
   async function allocateSelected() {
-    if (!window.confirm(`선택한 ${selected.length}건을 긴급 우선, 출고일 순으로 할당할까요?`)) return
+    if (!await confirmDialog(`선택한 ${selected.length}건을 긴급 우선, 출고일 순으로 할당할까요?`)) return
     setBusy(true)
     setError('')
     try {
@@ -132,16 +153,49 @@ function OutboundPage({ stage }) {
     }
     setBusy(false)
   }
+  // 목록에서 한 건 바로 할당
+  async function allocateOne(id) {
+    if (!await confirmDialog(`출고 #${id}에 재고를 할당할까요?`)) return
+    setBusy(true)
+    setError('')
+    try {
+      await allocateOrder(id)
+      toast(`출고 #${id} 할당을 처리했습니다.`)
+      setSelected((current) => current.filter((value) => value !== id))
+      setReloadKey((key) => key + 1)
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+    setBusy(false)
+  }
   const selectStatus = change(setStatus)
   const selectUrgent = change(setUrgent)
+  // 정렬은 요약 카드 조건 유지
+  const selectSort = (value) => {
+    setSort(value)
+    movePage(0)
+  }
   const selectDue = change((value) => setParams(value ? { due: value } : {}, { replace: true }))
+
+  const today = toDateInput(new Date())
+  // 카드의 건수와 같은 조건으로 목록 다시 거르기
+  const showCard = (label, view) => {
+    setCard({ label, openOnly: view.openOnly, pickedOn: view.pickedOn })
+    setStatus(view.status ?? '')
+    setUrgent(Boolean(view.urgent))
+    setFrom(view.from ?? '')
+    setTo(view.to ?? '')
+    setParams({}, { replace: true })
+    movePage(0)
+  }
+  // 전체를 맨 앞에 두는 순서
+  const chips = statuses.includes('') ? statuses : ['', ...statuses]
 
   return (
     <div className="ol">
       <div className="ob-head">
         <div>
           <h1>{title}</h1>
-          <p className="ob-muted">{guide}</p>
         </div>
         {stage === 'all' && hasRole(user, OUTBOUND_WORKERS) && (
           <Link to="/outbound/new" className="ob-btn ob-btn-primary">
@@ -178,10 +232,31 @@ function OutboundPage({ stage }) {
         </section>
       )}
 
+      {STAGE_KPIS[stage] && (
+        <section className="kpis" aria-label="요약">
+          {STAGE_KPIS[stage].map(({ label, tone, count, view }) => (
+            <button
+              key={label}
+              type="button"
+              className="kpi"
+              data-tone={tone}
+              aria-pressed={card.label === label}
+              onClick={() => showCard(label, view(today))}
+            >
+              <small>{label}</small>
+              <strong>{summary ? `${(count(summary) ?? 0).toLocaleString('ko-KR')}건` : '-'}</strong>
+            </button>
+          ))}
+        </section>
+      )}
+
       <div className="ob-panel">
         {summary && (
           <div className="ob-chips" role="group" aria-label="상태">
-            {statuses.map((value) => (
+            <span className="pk-filter-label" aria-hidden="true">
+              상태
+            </span>
+            {chips.map((value) => (
               <button
                 key={value || 'all'}
                 type="button"
@@ -193,7 +268,6 @@ function OutboundPage({ stage }) {
                 {value && <b>{summary.statusCounts[value] ?? 0}</b>}
               </button>
             ))}
-            <small className="ob-muted">전체 기간 주문 건수</small>
           </div>
         )}
 
@@ -217,7 +291,20 @@ function OutboundPage({ stage }) {
             ~
             <input type="date" aria-label="종료 출고일" value={to} min={from || undefined} onChange={(e) => change(setTo)(e.target.value)} />
           </label>
+          <label>
+            정렬
+            <select className="ob-input" value={sort} onChange={(e) => selectSort(e.target.value)}>
+              {Object.entries(SORTS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="ob-chips ob-priority-chips" role="group" aria-label="우선순위">
+            <span className="pk-filter-label" aria-hidden="true">
+              우선순위
+            </span>
             {[false, true].map((value) => (
               <button
                 key={String(value)}
@@ -246,7 +333,7 @@ function OutboundPage({ stage }) {
           >
             일괄 할당 ({selected.length}건)
           </button>
-          <span className="ob-muted">한 번에 50건까지 할당합니다.</span>
+          {selected.length > 50 && <span className="form-error">한 번에 50건까지 할당합니다.</span>}
         </div>
       )}
       {canBatch && batch && <BatchResult batch={batch} onClose={() => setBatch(null)} />}
@@ -256,7 +343,13 @@ function OutboundPage({ stage }) {
       ) : result.content.length === 0 ? (
         <Empty>조건에 맞는 출고 요청이 없습니다.</Empty>
       ) : (
-        <OutboundTable orders={result.content} selected={canBatch ? selected : undefined} onSelect={select} />
+        <OutboundTable
+          orders={result.content}
+          selected={canBatch ? selected : undefined}
+          onSelect={select}
+          onAllocate={stage === 'allocation' && hasRole(user, OUTBOUND_WORKERS) ? allocateOne : undefined}
+          busy={busy}
+        />
       )}
 
       {result && result.totalPages > 1 && (

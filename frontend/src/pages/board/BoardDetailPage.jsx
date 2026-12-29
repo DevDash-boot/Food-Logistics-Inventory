@@ -15,6 +15,7 @@ import { ErrorText, Loading } from '../../components/PageState.jsx'
 import BoardTabs from './BoardTabs.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './labels.js'
 import './board.css'
+import { confirmDialog } from '../../components/feedback.js'
 
 // 공지사항(kind='notices')과 인수인계(kind='handovers')의 상세 화면
 function BoardDetailPage({ kind }) {
@@ -53,8 +54,8 @@ function BoardDetailPage({ kind }) {
     }
   }
 
-  const remove = () =>
-    window.confirm('이 글을 삭제할까요? 삭제하면 되돌릴 수 없습니다.') &&
+  const remove = async () =>
+    (await confirmDialog('이 글을 삭제할까요? 삭제하면 되돌릴 수 없습니다.', { danger: true })) &&
     run(async () => {
       await (isNotice ? deleteNotice(id) : deleteHandover(id))
       navigate(`/board/${kind}`)
@@ -103,7 +104,7 @@ function BoardDetailPage({ kind }) {
           <div className="bd-doc-head">
           <div className="bd-meta">
             {post.pinned && <b>고정 공지</b>}
-            {!isNotice && <b>{CATEGORY_LABELS[post.category]}</b>}
+            {post.category && <b>{CATEGORY_LABELS[post.category]}</b>}
             {!isNotice && (
               <span className="badge" data-tone={STATUS_TONES[post.status]}>
                 {STATUS_LABELS[post.status]}

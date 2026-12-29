@@ -90,7 +90,6 @@ function OutboundCreatePage() {
       <div className="ob-head">
         <div>
           <h1>출고 요청 등록</h1>
-          <p className="ob-muted">출고처와 출고일, 내보낼 상품을 입력하면 FEFO 할당 대기 목록에 바로 등록됩니다.</p>
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 // [C 담당] 게시판 목록 화면(#124). kind가 'notices'면 공지사항, 'handovers'면 인수인계다.
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import { fetchHandovers, fetchNotices, fetchPinnedNotices } from '../../api/board.js'
 import { useAuth } from '../../auth/useAuth.js'
@@ -12,11 +12,6 @@ import PostList from './PostList.jsx'
 import PostPreview from './PostPreview.jsx'
 import { CATEGORY_LABELS, STATUS_LABELS } from './labels.js'
 import './board.css'
-
-const GUIDE = {
-  notices: '조직 관리자가 알리는 공지입니다. 고정된 공지는 맨 위에 보입니다.',
-  handovers: '다음 담당자가 이어받을 일을 남깁니다. 처리가 끝나면 상태를 바꿉니다.',
-}
 
 // 미리보기를 옆에 둘 수 있는 화면 폭
 const WIDE = window.matchMedia('(min-width: 1200px)')
@@ -45,8 +40,15 @@ function Board({ kind }) {
   const [input, setInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [category, setCategory] = useState('')
-  const [status, setStatus] = useState('')
-  const [page, setPage] = useState(0)
+  // 처리 상태와 고정 공지만 보기는 요약 카드에서도 바꾸므로 주소에 둔다
+  const [params, setParams] = useSearchParams()
+  const status = params.get('status') ?? ''
+  const pinnedOnly = isNotice && params.get('only') === 'pinned'
+  const filterKey = params.toString()
+  const [paging, setPaging] = useState({ key: filterKey, page: 0 })
+  const page = paging.key === filterKey ? paging.page : 0
+  const setPage = (next) => setPaging({ key: filterKey, page: next })
+  const setStatus = (value) => setParams(value ? { status: value } : {}, { replace: true })
   const [result, setResult] = useState(null)
   const [pinned, setPinned] = useState([])
   const [error, setError] = useState('')
@@ -88,10 +90,14 @@ function Board({ kind }) {
   }
 
   // 검색하지 않는 첫 쪽에서는 고정 공지를 위 띠로 보여 주므로 목록에서는 뺀다.
-  const showPinned = isNotice && !keyword && page === 0 && pinned.length > 0
+  const showPinned = isNotice && !pinnedOnly && !keyword && page === 0 && pinned.length > 0
   const items = result?.content.filter((post) => !(showPinned && post.pinned)) ?? []
   const canWrite = !isNotice || isAdmin
-  const rows = showPinned ? [...pinned, ...items] : items
+  const rows = pinnedOnly
+    ? pinned.filter((post) => post.title.toLowerCase().includes(keyword.toLowerCase()))
+    : showPinned
+      ? [...pinned, ...items]
+      : items
   const activeId = wide ? (rows.find((post) => post.id === selected) ?? rows[0])?.id : undefined
 
   return (
@@ -99,7 +105,6 @@ function Board({ kind }) {
       <div className="bd-top">
         <div>
           <h1>{isNotice ? '공지사항' : '인수인계'}</h1>
-          <p>{GUIDE[kind]}</p>
         </div>
         <div className="bd-top-actions">
           <BoardTabs />
@@ -116,6 +121,14 @@ function Board({ kind }) {
       <div className={activeId ? 'bd-split' : undefined}>
         <div className="bd-body">
         <div className="bd-card bd-filter">
+          {pinnedOnly && (
+            <p className="bd-note">
+              고정 공지만 보고 있습니다.{' '}
+              <Link to="/board/notices" className="bd-btn">
+                전체 보기
+              </Link>
+            </p>
+          )}
           {!isNotice && (
             <>
               <Chips
@@ -128,7 +141,7 @@ function Board({ kind }) {
                 label="처리 상태"
                 value={status}
                 options={[['', '모든 상태'], ...Object.entries(STATUS_LABELS)]}
-                onChange={change(setStatus)}
+                onChange={setStatus}
               />
             </>
           )}
@@ -168,7 +181,7 @@ function Board({ kind }) {
           />
         )}
 
-        {result && result.totalPages > 1 && (
+        {!pinnedOnly && result && result.totalPages > 1 && (
           <div className="bd-pager">
             <button type="button" className="bd-btn" disabled={page === 0} onClick={() => setPage(page - 1)}>
               이전

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { phases, states } from './model.js'
 import './inventory.css'
+import { toast } from '../../components/feedback.js'
 
 export function Heading({ title, hint, children }) {
   return <div className="inv-head"><div><h1>{title}</h1><p>{hint}</p></div>
@@ -67,6 +68,10 @@ export function Paged({ read, setPage, ...props }) {
   </>}</Result>
 }
 
+// 성공 문구는 토스트, 오류는 화면에 표시
 export function Notice({ error, message }) {
-  return error ? <p role="alert">{error}</p> : message ? <p className="iv-note" role="status">{message}</p> : null
+  useEffect(() => {
+    toast(message)
+  }, [message])
+  return error ? <p role="alert">{error}</p> : null
 }
