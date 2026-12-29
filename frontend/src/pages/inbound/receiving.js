@@ -51,9 +51,13 @@ export function inspectionBody(lines, types, now = localNow()) {
   if (lines.every((line) => line.missing)) {
     throw new Error('도착한 품목이 없습니다. 상세 화면에서 검수 시작을 취소하세요.')
   }
-  const inspectionLines = lines.map(({ inboundLineId, productId, productName, lots, missing }) => {
-    // 미도착 품목은 LOT 없이 보내 실입고 0개로 기록
-    if (missing) return { inboundLineId, lots: [] }
+  const inspectionLines = lines.map(({ inboundLineId, productId, productName, lots, missing, missingReason }) => {
+    if (missing) {
+      const reason = missingReason?.trim()
+      if (!reason) throw new Error(productName + ' · 미도착 사유를 입력하세요.')
+      if (reason.length > 1000) throw new Error(productName + ' · 미도착 사유는 1,000자 이내로 입력하세요.')
+      return { inboundLineId, lots: [], missingReason: reason }
+    }
     const dates = new Set()
     const records = lots.map((lot, index) => {
       const { manufactureDate, expirationDate, temperature } = lot

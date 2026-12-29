@@ -2,6 +2,8 @@
 
 전체 ERD와 파트별 ERD(계정·입고·재고·출고·반품품질·구독)를 함께 둔다. 한 파트만 볼 때는 [파트별 ERD](#파트별-erd)를 먼저 본다.
 
+입고 담당자와 리뷰어는 일부 품목 미도착 시 수량·사유 저장 규칙을 [검수 API](API-명세.md#검수)와 함께 확인한다. 2026-12-29에 해당 컬럼을 MySQL에서 검증했다.
+
 ## 설계 원칙
 
 - 상품의 기본 정보와 LOT별 재고를 분리한다.
@@ -263,6 +265,7 @@ erDiagram
     bigint product_id FK
     int expected_quantity
     int received_quantity
+    varchar(1000) missing_reason "미도착 사유, NULL 허용"
   }
   ReceivingInspection {
     bigint id PK
@@ -610,7 +613,7 @@ erDiagram
 | 테이블 | 관계와 수량 규칙 |
 |---|---|
 | `inbound_order_tb` | 조직·거래처별 입고 요청이다. 예정일은 `DATE`, 등록 시각은 `DATETIME(6)`이다. |
-| `inbound_line_tb` | 상품별 예정 수량을 저장한다. 검수 시작 후에도 실입고 수량은 `NULL`이며 검수 결과를 저장할 때 기록한다. 미도착 품목은 0이다. |
+| `inbound_line_tb` | 품목별 예정 수량과 실입고 수량을 저장한다. 검수 저장 전에는 `received_quantity`와 `missing_reason`이 모두 `NULL`이다. 도착 품목은 LOT 실수량 합계와 사유 `NULL`, 미도착 품목은 실수량 `0`과 필수 사유를 기록한다. |
 | `receiving_inspection_tb` | `inbound_line_id`로 상세항목을, `inspector`로 검수자를 참조한다. 주문별 검수는 한 번만 허용하며 상세항목 하나에 LOT별로 여러 검수 행을 저장한다. |
 | `inventory_lot_tb` | 상품과 LOT 번호의 조합이 유일하다. 검수 저장 후 검수 ID로 LOT 번호를 만들고 같은 트랜잭션에서 검수의 `inventory_lot_id`에 연결한다. 제조일·소비기한은 날짜만 사용한다. |
 | `quality_hold_tb` | 입고 불합격 LOT당 한 행을 생성한다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `processor`는 입고 검수자이며 공용 테이블에서는 NULL을 허용한다. |
@@ -618,7 +621,9 @@ erDiagram
 | `putaway_task_tb` | 입고 확정 시 `pass_quantity > 0`인 검수마다 작업 하나를 만든다. `(inbound_order_id, inventory_lot_id)`는 유일하다. `planned_quantity`는 최초 합격 수량이며 `remaining_quantity`는 0부터 예정 수량까지다. 잔량이 0인 경우에만 완료 상태가 된다. |
 | `putaway_line_tb` | 적치에 성공할 때마다 한 행을 남긴다. `task_id`로 LOT와 주문을 찾고 `location_id`는 `storage_location.id`를 참조한다. `quantity`는 이번 수량, `remaining_quantity`는 처리 직후 잔량, `processor_id`는 실제 처리자다. |
 
-검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 각 위치에 적치한 수량만 즉시 가용 재고가 된다.
+한 주문에 도착한 품목이 하나 이상 있어야 검수를 저장할 수 있다. 미도착 품목은 `inbound_line_tb`에만 수량 0과 사유를 남긴다. 해당 품목에는 검수 행, LOT, 격리, 적치 작업이 생기지 않는다. 주문 판정은 도착한 LOT만 집계한다.
+
+도착한 LOT의 검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. LOT별 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 각 위치에 적치한 수량만 즉시 가용 재고가 된다.
 
 작업별 누적 완료 수량은 `planned_quantity - remaining_quantity`로 계산하며 해당 작업의 상세 `quantity` 합과 같다. 작업 시작 전에는 담당자가 없고 첫 적치 전에는 상세가 없다. `assignee_id`는 최근 시작·재개한 사용자다. `held_by`, `hold_reason`, `held_at`은 최근 보류 기록이며 재개 후에도 유지한다.
 
@@ -670,6 +675,7 @@ erDiagram
     bigint product_id FK
     int expected_quantity
     int received_quantity
+    varchar(1000) missing_reason "미도착 사유, NULL 허용"
   }
   ReceivingInspection {
     bigint id PK
@@ -1315,6 +1321,7 @@ erDiagram
 | BoardPost, BoardComment | 구현됨(`board_post_tb`, `board_comment_tb`, 조회용 복합 인덱스 3개 포함). 12/21 추가: `board_comment_tb.updated_at`, `board_post_tb.outbound_order_id`(출고 요청 번호, 외래키 없이 번호만 보관), `display_start_date`·`display_end_date`(공지 노출 기간) | #124 |
 | RefreshToken | 구현됨 | #66 2단계 저장·재발급·폐기 |
 | 입고 검수 추가 컬럼 | 입고·검수 구현 현황 참조 | #2 |
+| `InboundLine.missingReason` | `V20261229_2__add_inbound_line_missing_reason.sql`에서 `inbound_line_tb.missing_reason VARCHAR(1000) NULL` 추가. 기존 행은 `NULL`을 유지한다. | #174 |
 | Product 유통기한 정책, InventoryLot | 구현됨(상품별 정책값 및 LOT 조회) | #5 |
 | PutawayTask, PutawayLine | 구현됨(확정 시 자동 생성, 시작·보류·재개, 부분·전량 적치, 목록·상세 조회) | #27 |
 | InventoryBalance, InventoryTransaction | 구현됨(위치별 잔량·이력 조회 및 적치 완료 API 연동) | #5 #27 |

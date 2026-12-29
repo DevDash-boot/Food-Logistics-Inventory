@@ -306,6 +306,20 @@ public class InboundOrderService {
         for (InboundOrderReq.InspectionReq lineReq : req.inspectionLines()) {
             InboundLine line = inboundLineMap.get(lineReq.inboundLineId());
 
+            if (lineReq.lots().isEmpty()) {
+                String reason = lineReq.missingReason();
+
+                if (reason == null || reason.isBlank()) {
+                    throw new ApiException(ErrorCode.VALIDATION_FAILED, "미도착 상품은 사유를 입력해야 합니다");
+                }
+                line.recordNotArrived(reason.strip());
+                continue;
+            }
+
+            if (lineReq.missingReason() != null && !lineReq.missingReason().isBlank()) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "도착한 상품에는 미도착 사유를 입력할 수 없습니다");
+            }
+
             validateDuplicateLots(lineReq.lots());
             long totalReceivedQuantity = 0;
 

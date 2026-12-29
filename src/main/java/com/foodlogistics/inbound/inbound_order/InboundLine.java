@@ -31,6 +31,10 @@ public class InboundLine {
     // 이 컬럼에 값을 넣는시점보다 앞선 입고요청등록할때 null 허용을 위해 Integer.
     private Integer receivedQuantity;
 
+    // 입고상품들 중 미도착 상품이 있는 경우를 위한 필드.
+    @Column(length = 1000)
+    private String missingReason;
+
     @Builder
     public InboundLine(InboundOrder inboundOrder , Product product , int expectedQuantity){
         this.inboundOrder = inboundOrder;
@@ -45,5 +49,11 @@ public class InboundLine {
     public void updateExpectedQuantity(int expectedQuantity) {
         inboundOrder.validateForUpdate("수정");
         this.expectedQuantity = expectedQuantity;
+    }
+
+    // 입고 상품이 미도착.
+    public void recordNotArrived(String missingReason) {
+        this.receivedQuantity = 0;
+        this.missingReason = missingReason;
     }
 }
