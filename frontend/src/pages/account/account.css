@@ -485,3 +485,19 @@
     color: var(--color-muted);
   }
 }
+
+/* 직원 계정 생성도 본문 영역의 한가운데 */
+#root main:has(.account-create) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: var(--space-4);
+}
+
+#root main .account-create {
+  width: 100%;
+}
+
+#root main .account-create .auth-card {
+  margin-inline: auto;
+}
