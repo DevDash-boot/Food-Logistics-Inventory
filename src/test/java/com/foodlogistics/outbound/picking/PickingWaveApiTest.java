@@ -139,6 +139,26 @@ class PickingWaveApiTest {
         List<String> locations = JsonPath.read(body, "$.data.walkLines[*].locationCode");
         assertThat(locations).containsExactly("A-01-01", "B-01-01");
         assertThat(JsonPath.<List<Integer>>read(body, "$.data.walkLines[*].pickSequence")).containsExactly(1, 2);
+    @Test
+    void 위치_코드와_LOT가_같아도_창고가_다르면_줄을_나눈다() throws Exception {
+        stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 10);
+        stock.addLot(2, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 100);
+        stock.location(1, "제1창고", "A-01-01");
+        stock.location(2, "제2창고", "A-01-01");
+        Long first = allocatedTask(10);
+        Long second = allocatedTask(5);
+
+        String body = body(createWave(first, second).andExpect(status().isCreated()));
+
+        assertThat(JsonPath.<List<String>>read(body, "$.data.walkLines[*].warehouseName"))
+                .containsExactly("제1창고", "제2창고");
+        assertThat(JsonPath.<List<Integer>>read(body, "$.data.walkLines[*].totalQuantity")).containsExactly(10, 5);
+        assertThat(JsonPath.<List<String>>read(body, "$.data.walkLines[*].productName"))
+                .containsOnly("테스트 상품");
+        assertThat(JsonPath.<List<String>>read(body, "$.data.tasks[*].lines[*].warehouseName"))
+                .containsExactly("제1창고", "제2창고");
+    }
+
     }
 
     @Test

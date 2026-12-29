@@ -604,7 +604,7 @@ public class DemoDataInitializer {
         List<Shipped> shipped = new ArrayList<>();
         OutboundPriority[] priorities = OutboundPriority.values();
         List<LocalDateTime> shipTimes = shipTimes();
-        List<String> shortReasons = List.of("포장 파손", "수량 불일치", "표시 불량");
+        List<String> shortReasons = List.of("파손", "수량 부족", "위치에 없음");
         for (int i = 0; i < BULK_ORDER_COUNT; i++) {
             DemoProduct product = products.get(i % products.size());
             // 재고 부족 건은 가용 재고보다 조금 많은 수량

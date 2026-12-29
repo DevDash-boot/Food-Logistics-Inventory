@@ -564,6 +564,21 @@
 }
 
 /* 태블릿: 긴 출고처 이름을 접어 상태까지 한 화면에 담는다 */
+/* 부족 사유 칸. 사유가 나타나도 옆 입력칸이 밀리지 않게 폭을 잡아 둔다 */
+.ob-reason {
+  min-width: 10rem;
+}
+
+.ob-reason .ob-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ob-reason .ob-input + .ob-input {
+  margin-top: var(--space-1);
+}
+
 @media (max-width: 1023px) {
   .ob-table th,
   .ob-table td {
@@ -656,6 +671,14 @@
 
   .ob-table-cards td .ob-input {
     width: 60%;
+  }
+
+  .ob-table-cards .ob-reason {
+    flex-wrap: wrap;
+  }
+
+  .ob-reason .ob-input + .ob-input {
+    margin-left: auto;
   }
 
   .ob-history li {

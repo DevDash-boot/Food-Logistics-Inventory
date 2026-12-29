@@ -56,15 +56,16 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     }
 
     private static final int DEFAULT_MIN_SHIPPABLE_DAYS = 1;
+    private static final String DEFAULT_WAREHOUSE = "테스트 창고";
     private static final long LOCK_WAIT_SECONDS = 10;
 
     private final Map<Long, Balance> balances = new LinkedHashMap<>();
     private final Map<Long, Integer> minShippableDaysByProduct = new HashMap<>();
-    private final Map<Long, String> locationCodes = new HashMap<>();
+    private final Map<Long, StockLocation> locations = new HashMap<>();
     private final ReentrantLock stockLock = new ReentrantLock();
     private int allocateCalls;
     private int failAtCall = -1;
-    private int locationCodeCalls;
+    private int locationCalls;
     private Map<Long, int[]> snapshot = Map.of();
 
     // ---------- 테스트에서 쓰는 준비·확인 메서드 ----------
@@ -72,15 +73,15 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     public void reset() {
         balances.clear();
         minShippableDaysByProduct.clear();
-        locationCodes.clear();
+        locations.clear();
         allocateCalls = 0;
         failAtCall = -1;
-        locationCodeCalls = 0;
+        locationCalls = 0;
     }
 
-    // 위치 코드 조회 횟수
-    public int locationCodeCalls() {
-        return locationCodeCalls;
+    // 위치 조회 횟수
+    public int locationCalls() {
+        return locationCalls;
     }
 
     public void addLot(long balanceId, long lotId, long productId, LocalDate expirationDate, int available) {
@@ -103,7 +104,12 @@ public class FakeAllocationStockPort implements AllocationStockPort {
 
     // 위치 코드 지정. 지정하지 않은 balanceId는 위치 코드가 없는 것으로 본다.
     public void locationCode(long balanceId, String code) {
-        locationCodes.put(balanceId, code);
+        location(balanceId, DEFAULT_WAREHOUSE, code);
+    }
+
+    // 창고 이름까지 지정하는 위치
+    public void location(long balanceId, String warehouseName, String code) {
+        locations.put(balanceId, new StockLocation(warehouseName, code));
     }
 
     // ---------- AllocationStockPort ----------
@@ -125,7 +131,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
         for (Balance b : balances.values()) {
             if (b.productId.equals(productId)) {
                 candidates.add(new FefoAllocator.Candidate(b.balanceId, b.lotId, b.expirationDate, b.available,
-                        locationCodes.get(b.balanceId)));
+                        locationCodeOf(b.balanceId)));
             }
         }
         int minDays = minShippableDaysByProduct.getOrDefault(productId, DEFAULT_MIN_SHIPPABLE_DAYS);
@@ -159,13 +165,13 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     }
 
     @Override
-    public Map<Long, String> getLocationCodes(Long organizationId, Collection<Long> inventoryBalanceIds) {
-        locationCodeCalls++;
-        Map<Long, String> result = new HashMap<>();
+    public Map<Long, StockLocation> getLocations(Long organizationId, Collection<Long> inventoryBalanceIds) {
+        locationCalls++;
+        Map<Long, StockLocation> result = new HashMap<>();
         for (Long balanceId : inventoryBalanceIds) {
-            String code = locationCodes.get(balanceId);
-            if (code != null) {
-                result.put(balanceId, code);
+            StockLocation location = locations.get(balanceId);
+            if (location != null) {
+                result.put(balanceId, location);
             }
         }
         return result;
@@ -206,6 +212,11 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     // 트랜잭션이 끝날 때까지 재고를 잠근다. 롤백되면 잠그기 전 수량으로 되돌린다.
     private void lockUntilTransactionEnd() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+    private String locationCodeOf(Long balanceId) {
+        StockLocation location = locations.get(balanceId);
+        return location == null ? null : location.locationCode();
+    }
+
             throw new IllegalStateException("재고 변경은 트랜잭션 안에서만 할 수 있습니다.");
         }
         if (stockLock.isHeldByCurrentThread()) {
