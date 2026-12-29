@@ -102,7 +102,7 @@ class PickingShortStockApiTest {
         // 진행 중인 실사는 아직 확인한 것이 아니다
         request().andExpect(jsonPath("$.data.length()").value(1));
 
-        stocktake.complete();
+        stocktake.complete(LocalDateTime.now());
 
         request().andExpect(jsonPath("$.data.length()").value(0));
     }
@@ -111,7 +111,7 @@ class PickingShortStockApiTest {
     void 완료한_실사를_취소하면_다시_나온다() throws Exception {
         shortPick(organization, balance, 10, 7, "파손", YESTERDAY);
         Stocktake stocktake = stocktake();
-        stocktake.complete();
+        stocktake.complete(LocalDateTime.now());
         stocktake.cancel();
 
         request().andExpect(jsonPath("$.data.length()").value(1));
@@ -119,7 +119,7 @@ class PickingShortStockApiTest {
 
     @Test
     void 피킹_전에_시작한_실사로는_빠지지_않는다() throws Exception {
-        stocktake().complete();
+        stocktake().complete(LocalDateTime.now());
         shortPick(organization, balance, 10, 7, "파손", LocalDateTime.now().plusHours(1));
 
         request().andExpect(jsonPath("$.data.length()").value(1));
@@ -187,7 +187,8 @@ class PickingShortStockApiTest {
     }
 
     private Stocktake stocktake() {
-        Stocktake stocktake = save(Stocktake.builder().warehouse(warehouse).build());
+        Stocktake stocktake = save(Stocktake.builder().warehouse(warehouse)
+                .startedAt(LocalDateTime.now()).build());
         save(StocktakeLine.builder().stocktake(stocktake).inventoryBalance(balance).build());
         return stocktake;
     }

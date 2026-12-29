@@ -20,6 +20,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 
 @Service
@@ -35,6 +36,7 @@ public class InventoryChangeService {
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
     private final ProductRepository productRepository;
+    private final Clock clock;
 
     @Transactional
     public void putaway(
@@ -136,7 +138,7 @@ public class InventoryChangeService {
         InventoryLot lot = inventoryLotRepository.findByIdAndProductOrganizationId(inventoryLotId, organizationId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
-        if (lot.getExpirationDate().isBefore(LocalDate.now())) {
+        if (lot.getExpirationDate().isBefore(LocalDate.now(clock))) {
             throw new ApiException(ErrorCode.INVALID_STATE, "만료된 LOT는 재입고할 수 없습니다");
         }
 
@@ -340,7 +342,7 @@ public class InventoryChangeService {
     }
 
     private void validateExpiredLot(InventoryBalance balance) {
-        if (!balance.getInventoryLot().getExpirationDate().isBefore(LocalDate.now())) {
+        if (!balance.getInventoryLot().getExpirationDate().isBefore(LocalDate.now(clock))) {
             throw new ApiException(ErrorCode.INVALID_STATE, "만료된 LOT만 폐기할 수 있습니다");
         }
     }

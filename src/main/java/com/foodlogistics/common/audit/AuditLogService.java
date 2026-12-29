@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 @Service
@@ -21,6 +22,7 @@ public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
+    private final Clock clock;
 
     public PageResponse<AuditLogRes> searchByOrganization(
             Long organizationId, String targetType, Long targetId, Pageable pageable) {
@@ -63,7 +65,7 @@ public class AuditLogService {
                 targetType,
                 targetId,
                 changeSummary,
-                LocalDateTime.now()
+                LocalDateTime.now(clock)
         );
 
         auditLogRepository.save(auditLog);

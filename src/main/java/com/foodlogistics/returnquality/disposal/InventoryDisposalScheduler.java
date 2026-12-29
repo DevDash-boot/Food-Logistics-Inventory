@@ -6,9 +6,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
-import java.time.ZoneId;
 
 @Slf4j
 @Component
@@ -26,6 +26,7 @@ public class InventoryDisposalScheduler {
 
     private final InventoryDisposalRequestRepository inventoryDisposalRequestRepository;
     private final InventoryDisposalRequestService inventoryDisposalRequestService;
+    private final Clock clock;
 
     // 매일 오전 2시 만료 재고를 확인한다.
     @Scheduled(
@@ -33,7 +34,7 @@ public class InventoryDisposalScheduler {
             zone = "Asia/Seoul"
     )
     public void createExpiredDisposalRequests() {
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        LocalDate today = LocalDate.now(clock);
         long afterId = 0L;
 
         while (true) {

@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 @Service
@@ -23,6 +24,7 @@ public class PaymentRefundService {
     private final PortOnePaymentGateway portOnePaymentGateway;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     public PaymentRes refund(
             Long paymentId,
@@ -145,7 +147,7 @@ public class PaymentRefundService {
                 );
             }
 
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = LocalDateTime.now(clock);
 
             if (payment.getPaidAt() == null
                     || now.isAfter(payment.getPaidAt().plusDays(7))) {
@@ -343,7 +345,7 @@ public class PaymentRefundService {
     ) {
         SubscriptionStatus previousStatus = subscription.getStatus();
 
-        payment.markRefunded(LocalDateTime.now());
+        payment.markRefunded(LocalDateTime.now(clock));
         subscription.cancelByRefund();
 
         eventPublisher.publishEvent(new AuditLogEvent(

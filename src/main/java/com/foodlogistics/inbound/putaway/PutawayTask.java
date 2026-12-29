@@ -85,18 +85,18 @@ public class PutawayTask {
     }
 
     /// 적치 작업 시작 , 보류 작업 재개.
-    public void startPutaway(User assignee) {
+    public void startPutaway(User assignee , LocalDateTime now) {
         if(this.status != PutawayStatus.PENDING && this.status != PutawayStatus.ON_HOLD) {
             throw new ApiException(ErrorCode.INVALID_STATE , "적치 대기 및 보류중인 작업만 적치 진행가능합니다.");
         }
 
-        if(this.status == PutawayStatus.PENDING) this.startedAt = LocalDateTime.now();
+        if(this.status == PutawayStatus.PENDING) this.startedAt = now;
         this.status = PutawayStatus.IN_PROGRESS;
         this.assignee = assignee;
     }
 
     /// 적치 완료 + 적치 실행.
-    public void completePutaway(int quantity , int remainingQuantity) {
+    public void completePutaway(int quantity , int remainingQuantity , LocalDateTime now) {
         if(this.status != PutawayStatus.IN_PROGRESS) {
             throw new ApiException(ErrorCode.INVALID_STATE , "적치 진행중인 작업이 아닙니다");
         }
@@ -109,12 +109,12 @@ public class PutawayTask {
         this.remainingQuantity -= quantity;
         if(this.remainingQuantity == 0) {
             this.status = PutawayStatus.COMPLETED;
-            this.completedAt = LocalDateTime.now();
+            this.completedAt = now;
         }
     }
 
     /// 적치 진행중인 작업 보류.
-    public void holdPutaway(User heldStaff , String holdReason) {
+    public void holdPutaway(User heldStaff , String holdReason , LocalDateTime now) {
         if(this.status != PutawayStatus.IN_PROGRESS) {
             throw new ApiException(ErrorCode.INVALID_STATE , "적치 진행중인 작업만 보류가능합니다");
         }
@@ -127,7 +127,7 @@ public class PutawayTask {
 
         this.heldStaff = heldStaff;
         this.holdReason = holdReason;
-        this.heldAt = LocalDateTime.now();
+        this.heldAt = now;
         this.status = PutawayStatus.ON_HOLD;
     }
 }

@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -46,6 +47,7 @@ public class InboundOrderService {
     private final QualityHoldService qualityHoldService;
     private final PutawayService putawayService;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     /// 입고요청 등록.
     @Transactional
@@ -440,7 +442,7 @@ public class InboundOrderService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "냉장/냉동 식품은 측정온도 필수입력입니다");
         }
 
-        boolean expired = req.expirationDate().toLocalDate().isBefore(LocalDate.now());
+        boolean expired = req.expirationDate().toLocalDate().isBefore(LocalDate.now(clock));
         boolean temperatureFailed = !checkTemperature(type, req.temperature());
 
         if (req.passQuantity() + req.failQuantity() != req.receivedQuantity()) {
@@ -451,7 +453,7 @@ public class InboundOrderService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "소비기한이 제조일보다 빠를 수 없습니다");
         }
 
-        if (req.manufactureDate().isAfter(LocalDateTime.now())) {
+        if (req.manufactureDate().isAfter(LocalDateTime.now(clock))) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "현재날짜가 제조일보다 빠를 수 없습니다");
         }
 
@@ -470,7 +472,7 @@ public class InboundOrderService {
     }
 
     private String resolveFailReason(InboundLine line, InboundOrderReq.LotInspectionReq req) {
-        boolean expired = req.expirationDate().toLocalDate().isBefore(LocalDate.now());
+        boolean expired = req.expirationDate().toLocalDate().isBefore(LocalDate.now(clock));
         boolean temperatureFailed = !checkTemperature(line.getProduct().getStorageType(), req.temperature());
 
         if (req.reason() != null && !req.reason().isBlank()) return req.reason();

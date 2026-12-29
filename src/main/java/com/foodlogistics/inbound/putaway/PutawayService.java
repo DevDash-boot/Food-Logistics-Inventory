@@ -23,6 +23,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -36,6 +38,7 @@ public class PutawayService {
     private final StorageLocalRepository storageLocalRepository;
     private final InventoryChangeService inventoryChangeService;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     /// 적치 작업 자동 생성. (입고 확정 시 함께 생성)
     @Transactional
@@ -56,7 +59,7 @@ public class PutawayService {
         User assignee = userRepository.findByIdAndOrganizationId(jwtPrincipal.userId() , jwtPrincipal.organizationId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER));
 
-        task.startPutaway(assignee);
+        task.startPutaway(assignee , LocalDateTime.now(clock));
 
         // 적치 작업 시작 또는 보류 작업 재개를 기록한다.
         publishAudit(
@@ -93,7 +96,7 @@ public class PutawayService {
         User processor = userRepository.findByIdAndOrganizationId(jwtPrincipal.userId() , orgId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER , "작업자를 찾을 수 없습니다"));
 
-        task.completePutaway(req.quantity() , req.remainingQuantity());
+        task.completePutaway(req.quantity() , req.remainingQuantity() , LocalDateTime.now(clock));
 
         StorageLocation location = storageLocalRepository
                 .findForUpdateByIdAndWarehouseOrganizationId(req.storageLocationId() , orgId)
@@ -134,7 +137,7 @@ public class PutawayService {
         User heldStaff = userRepository.findByIdAndOrganizationId(jwtPrincipal.userId() , jwtPrincipal.organizationId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND_USER , "보류 작업자를 찾을 수 없습니다"));
 
-        task.holdPutaway(heldStaff , req.holdReason());
+        task.holdPutaway(heldStaff , req.holdReason() , LocalDateTime.now(clock));
 
         // 적치 작업 보류와 사유를 기록한다.
         publishAudit(

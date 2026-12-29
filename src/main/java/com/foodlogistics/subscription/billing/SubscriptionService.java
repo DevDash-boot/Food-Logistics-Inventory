@@ -23,6 +23,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -41,6 +42,7 @@ public class SubscriptionService {
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentCompletionService paymentCompletionService;
+    private final Clock clock;
 
     private String createPaymentId() {
         return "wms-sub-" + UUID.randomUUID();
@@ -419,7 +421,7 @@ public class SubscriptionService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         SubscriptionStatus previousStatus = subscription.getStatus();
         try {
-            subscription.requestCancellation(LocalDateTime.now());
+            subscription.requestCancellation(LocalDateTime.now(clock));
         } catch (IllegalStateException e) {
             throw new ApiException(ErrorCode.INVALID_STATE, e.getMessage());
         }
@@ -442,7 +444,7 @@ public class SubscriptionService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         SubscriptionStatus previousStatus = subscription.getStatus();
         try {
-            subscription.resumeCancellation(LocalDateTime.now());
+            subscription.resumeCancellation(LocalDateTime.now(clock));
         } catch (IllegalStateException e) {
             throw new ApiException(ErrorCode.INVALID_STATE, e.getMessage());
         }

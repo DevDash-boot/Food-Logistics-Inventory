@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -35,9 +36,10 @@ public class SubscriptionRenewalService {
     private final ApplicationEventPublisher eventPublisher;
     private final PortOnePaymentGateway portOnePaymentGateway;
     private final PaymentCompletionService paymentCompletionService;
+    private final Clock clock;
 
     public void expireScheduledCancellations() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         Pageable pageable = PageRequest.of(0, BATCH_SIZE);
 
         List<Long> subscriptionIds = subscriptionRepository
@@ -57,7 +59,7 @@ public class SubscriptionRenewalService {
     }
 
     public void processDueRenewals() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         Pageable pageable = PageRequest.of(0, BATCH_SIZE);
 
         List<Long> subscriptionIds = subscriptionRepository
@@ -89,7 +91,7 @@ public class SubscriptionRenewalService {
         // 삭제되거나 존재하지 않는 빌링키로 갱신 요청이 거절된 경우다.
         if (verifiedPayment == null) {
             transactionTemplate.executeWithoutResult(status ->
-                    applyRenewalFailure(attempt.paymentId(), LocalDateTime.now()));
+                    applyRenewalFailure(attempt.paymentId(), LocalDateTime.now(clock)));
             return;
         }
 
@@ -112,7 +114,7 @@ public class SubscriptionRenewalService {
 
         if ("FAILED".equals(verifiedPayment.status())) {
             transactionTemplate.executeWithoutResult(status ->
-                    applyRenewalFailure(attempt.paymentId(), LocalDateTime.now()));
+                    applyRenewalFailure(attempt.paymentId(), LocalDateTime.now(clock)));
         }
         // 아직 처리 중인 상태는 그대로 둔다. 다음 스케줄 실행에서 같은 결제 ID를 조회한다.
     }

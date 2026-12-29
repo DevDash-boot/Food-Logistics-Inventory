@@ -24,6 +24,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
@@ -38,6 +40,7 @@ public class StocktakeService {
     private final EntityManager entityManager;
     private final InventoryAdjustmentRepository inventoryAdjustmentRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     @Transactional
     public Stocktake addStocktake(
@@ -80,7 +83,7 @@ public class StocktakeService {
         }
 
 //        6. 실사 작업 생성 및 저장
-        Stocktake stocktake = stocktakeRepository.save(addStocktake.toEntity(warehouse));
+        Stocktake stocktake = stocktakeRepository.save(addStocktake.toEntity(warehouse, LocalDateTime.now(clock)));
 
 //        7. 조회한 재고별로 실사 상세 생성
         List<StocktakeLine> stocktakeLines = balances.stream()
@@ -209,7 +212,7 @@ public class StocktakeService {
         }
 
         // 8. 실사 완료 상태 및 완료 일시 기록
-        stocktake.complete();
+        stocktake.complete(LocalDateTime.now(clock));
 
         // 9. 실사 결과 및 차이 수량 반환
         return StocktakeResponse.Detail.from(stocktake, stocktakeLines);
