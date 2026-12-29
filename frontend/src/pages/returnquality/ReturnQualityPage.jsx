@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as api from '../../api/returns.js'
 import { errorMessage } from '../../api/client.js'
-import { fetchOrders, fetchShipment } from '../../api/outbound.js'
+import { fetchOrders, fetchShipment, fetchProducts } from '../../api/outbound.js'
+import { fetchLot } from '../../api/inventory.js'
+import { locations } from '../../api/warehouse.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { hasRole, ADMIN } from '../../auth/roles.js'
 import { useRead, useAction, allPages, dateTime } from '../inventory/model.js'
@@ -14,6 +16,37 @@ const results = { RESTOCKABLE: '재판매 가능', QUARANTINE: '품질 보류·�
 const shippedOrders = () => allPages(fetchOrders, { status: 'SHIPPED', size: 100 })
 const listReturns = (page, status) => api.fetchReturns({ page, size: 20, sort: 'id,desc', status })
 const number = value => Number(value)
+
+// 실제 출고 LOT와 기존 반품을 기준으로 상품별 접수 가능 수량을 계산한다.
+async function returnAvailability(outboundId) {
+  const [shipment, previous, products] = await Promise.all([
+    fetchShipment(outboundId),
+    allPages(api.fetchReturns, { outboundOrderId: outboundId, size: 100 }),
+    fetchProducts(),
+  ])
+  const lines = shipment.lines.filter(line => line.quantity > 0)
+  const lots = await Promise.all([...new Set(lines.map(line => line.lotNumber))].map(fetchLot))
+  const productBySku = new Map(products.map(product => [product.sku, product.id]))
+  const productByLot = new Map(lots.map(lot => [lot.lotNumber, productBySku.get(lot.sku)]))
+  const quantities = new Map()
+  for (const line of lines) {
+    const productId = productByLot.get(line.lotNumber)
+    if (productId == null) throw new Error('출고 LOT의 상품 정보를 확인할 수 없습니다.')
+    const item = quantities.get(productId) ?? { shipped: 0, returned: 0 }
+    item.shipped += line.quantity
+    quantities.set(productId, item)
+  }
+  for (const order of previous.filter(row => row.status !== 'REJECTED')) {
+    for (const line of order.lines) {
+      const item = quantities.get(line.productId)
+      if (item) item.returned += line.quantity
+    }
+  }
+  return quantities
+}
+
+const activeLocations = async () => (await allPages(locations, { size: 100, sort: 'code', status: 'ACTIVE' }))
+  .filter(location => location.remainingCapacity > 0)
 
 // 조회 조건이 바뀌어도 이전 목록을 새 응답이 올 때까지 유지한다.
 function useReturnList(page, status) {
@@ -61,6 +94,7 @@ function Create({ close, done }) {
   const [quantities, setQuantities] = useState({})
   const action = useAction()
   const order = orders.data?.find(row => String(row.id) === orderId)
+  const availability = useRead(orderId ? returnAvailability : null, orderId)
   function submit(e) {
     e.preventDefault()
     const lines = Object.entries(quantities).filter(([, qty]) => number(qty) > 0)
@@ -75,13 +109,20 @@ function Create({ close, done }) {
         {rows.map(r => <option key={r.id} value={r.id}>#{r.id} · {r.customerName}</option>)}
       </select></label>
       {!rows.length && <p>출고 완료된 요청이 없습니다.</p>}
-      {order?.lines?.map(line => <label key={line.id}>{line.productName} (상품 #{line.productId})
-        <input type="number" min="0" max={line.requestedQuantity} value={quantities[line.productId] ?? 0}
-          onChange={e => setQuantities({ ...quantities, [line.productId]: e.target.value })} />
-      </label>)}
+      {order && <Result read={availability}>{byProduct => <div className="dq-return-quantities">
+        {order.lines.map(line => {
+          const item = byProduct.get(line.productId) ?? { shipped: 0, returned: 0 }
+          const remaining = Math.max(0, item.shipped - item.returned)
+          return <label key={line.productId}>{line.productName} (상품 #{line.productId})
+            <small>실제 출고 {item.shipped}개 · 기존 반품 {item.returned}개 · 접수 가능 {remaining}개</small>
+            <input type="number" min="0" max={remaining} disabled={!remaining} value={quantities[line.productId] ?? 0}
+              onChange={e => setQuantities({ ...quantities, [line.productId]: e.target.value })} />
+          </label>
+        })}
+      </div>}</Result>}
       <label>반품 사유<textarea name="reason" required maxLength={255} /></label>
       <Notice error={action.error} />
-      <button className="primary" disabled={!order || !Object.values(quantities).some(v => number(v) > 0)}>접수</button>
+      <button className="primary" disabled={!availability.data || !Object.values(quantities).some(v => number(v) > 0)}>접수</button>
     </form>}</Result>
   </Dialog>
 }
@@ -104,6 +145,7 @@ function Inspection({ id, close, done }) {
 
 function Processing({ row, type, close, done }) {
   const shipment = useRead(fetchShipment, row.outboundOrderId)
+  const storage = useRead(type === 'dispose' ? null : activeLocations)
   const action = useAction()
   const keys = useRef(new Map())
   function submit(e) {
@@ -130,7 +172,13 @@ function Processing({ row, type, close, done }) {
             <option key={l.inventoryLotId + '-' + l.inventoryBalanceId} value={l.inventoryLotId}>
               {l.lotNumber} · #{l.inventoryLotId} · 출고 {l.quantity}개</option>)}
         </select></label>}</Result>
-        <Field label="보관 위치 ID" name="location" type="number" min="1" />
+        <Result read={storage}>{rows => <label>보관 위치<select required name="location" defaultValue="">
+          <option value="">보관 위치 선택</option>
+          {rows.map(location => <option key={location.id} value={location.id}>
+            {location.warehouseName} · {location.code} · {location.storageType} · 잔여 {location.remainingCapacity}
+          </option>)}
+          {!rows.length && <option disabled>사용 가능한 위치가 없습니다.</option>}
+        </select></label>}</Result>
       </>}
       <Field label="처리 수량" name="quantity" type="number" min="1" />
       {type !== 'restock' && <label>처리 사유<textarea name="reason" required maxLength={255} /></label>}
@@ -141,6 +189,17 @@ function Processing({ row, type, close, done }) {
   </Dialog>
 }
 
+function ReturnSteps({ row }) {
+  const stage = row.status === 'REQUESTED' ? 1 : row.status === 'INSPECTING' ? 2 : 3
+  const labels = ['반품 접수', '품질 검수', row.status === 'REJECTED' ? '반품 거부' : '후속 처리']
+  return <ol className="dq-return-steps" aria-label="반품 처리 단계">
+    {labels.map((label, index) => <li key={label} data-state={index < stage ? 'done' : index === stage ? 'current' : 'waiting'}
+      aria-current={index === stage ? 'step' : undefined}>
+      <span aria-hidden="true">{index < stage ? '✓' : index + 1}</span>{label}
+    </li>)}
+  </ol>
+}
+
 function Detail({ id, close, changed }) {
   const read = useRead(api.fetchReturn, id)
   const { user } = useAuth()
@@ -148,11 +207,17 @@ function Detail({ id, close, changed }) {
   const admin = hasRole(user, ADMIN)
   const [mode, setMode] = useState('')
   const [message, setMessage] = useState('')
-  function done() { setMode(''); setMessage('처리했습니다.'); read.refresh(); changed() }
+  function done() {
+    const labels = { inspection: '검수 판정', restock: '재입고', quarantine: '격리', dispose: '폐기' }
+    setMessage(`${labels[mode] ?? '반품'} 처리 요청이 반영되었습니다.`)
+    setMode(''); read.refresh(); changed()
+  }
   return <>
     <Dialog title={`반품 상세 #${id}`} close={close}>
-      <Notice message={message} />
+      {message && <div className="dq-return-result" role="status"><span aria-hidden="true">✓</span>
+        <div><strong>{message}</strong><small>상세 상태에서 처리 결과를 확인하세요.</small></div></div>}
       <Result read={read}>{row => <>
+        <ReturnSteps row={row} />
         <p><StatusPill value={row.status}>{statuses[row.status] ?? row.status}</StatusPill> · 원출고 #{row.outboundOrderId}</p>
         <p>반품 사유 · {row.reason}</p>
         <Table headers={['상품 ID', '수량']} rows={row.lines.map(l => ({ ...l, id: l.productId }))}
