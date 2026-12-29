@@ -1,212 +1,319 @@
-# 식품 물류센터 재고·입출고 관리 시스템
+# 식품 물류센터 WMS
 
-식품 물류센터의 입고, 검수, 적치, 보관, LOT별 재고, FEFO 출고, 반품 및 품질 상태를 관리하는 WMS 프로젝트입니다.
+> 수량뿐 아니라 LOT와 유통기한까지 맞아야 하는 식품 재고를, 입고부터 반품까지 한 흐름으로 관리합니다.
 
-## 프로젝트 목표
+[배포 화면](https://devdash-boot.github.io/Food-Logistics-Inventory/) · [API 명세](docs/설계/API-명세.md) · [ERD](docs/설계/ERD.md) · [전체 문서](docs/INDEX.md)
 
-- 입고부터 출고·반품까지의 물류 흐름을 하나의 시스템으로 관리합니다.
-- LOT와 유통기한을 기준으로 재고를 추적합니다.
-- FEFO(유통기한 임박 상품 우선 출고)로 출고 재고를 할당합니다.
-- 동시 출고 요청으로 인한 중복 할당과 재고 차감을 방지합니다.
-- 전산 재고와 실재고의 차이를 실사·조정 이력으로 관리합니다.
+## 목차
 
-## 핵심 업무 흐름
+| 서비스 | 설계 | 개발·운영 |
+|---|---|---|
+| [프로젝트 소개](#프로젝트-소개) | [시스템 구성](#시스템-구성) | [협업과 검증](#협업과-검증) |
+| [사용자와 권한](#사용자와-권한) | [핵심 설계](#핵심-설계) | [배포](#배포) |
+| [업무 흐름과 기능](#업무-흐름과-기능) | [프로젝트 구조](#프로젝트-구조) | [로컬 실행](#로컬-실행) |
+| [팀 구성](#팀-구성) | [문제 해결 기록](#문제-해결-기록) | [선택 기능 설정](#선택-기능-설정) |
+| [기술 스택](#기술-스택) | | |
+
+## 프로젝트 소개
+
+식품은 창고에 수량이 남아 있어도 유통기한이 지나면 내보낼 수 없습니다. 같은 상품이라도 LOT마다 기한이 다르고, 여러 사람이 동시에 출고를 처리하면 같은 재고를 두 번 잡을 수 있습니다.
+
+이 프로젝트는 재고를 **상품 · LOT · 보관 위치** 단위로 나누어 관리하는 웹 기반 창고 관리 시스템입니다. 화면보다 먼저 서버가 아래 규칙을 지키도록 만들었습니다.
+
+- 만료된 LOT는 출고 가능 재고에서 제외합니다.
+- 이미 할당한 재고는 다른 출고 요청에 다시 할당하지 않습니다.
+- 출고 확정은 검수를 마친 뒤 한 번만 처리합니다.
+- 모든 수량 변경은 거래 이력으로 남깁니다.
+- 반품은 검수 전까지 일반 가용 재고로 돌아가지 않습니다.
+- 결제 성공 여부와 금액은 서버가 포트원에 조회해 확인합니다.
+
+**범위에서 제외:** 실제 결제(포트원 테스트 채널만 사용), 소셜 로그인, 메일 발송, 외부 배송 시스템과 물류 설비 연동
+
+## 사용자와 권한
+
+조직 단위로 가입하며, 조직의 첫 계정이 관리자가 됩니다. 업무 데이터는 조직끼리 서로 볼 수 없습니다.
+
+| 역할 | 주로 하는 일 |
+|---|---|
+| `ORG_ADMIN` | 직원 계정·역할 관리, 재고 조정 승인, 감사 로그 확인, 전체 업무 |
+| `INBOUND_STAFF` | 입고 요청, 검수, 확정, 적치 |
+| `INVENTORY_STAFF` | 재고·창고 관리, 위치 이동, 실사 |
+| `OUTBOUND_STAFF` | 출고 요청, 할당, 피킹, 검수, 확정 |
+| `QUALITY_STAFF` | 반품 검수, 재입고·격리·폐기 |
+
+조회는 대부분 로그인한 사용자에게 허용하고, 변경은 담당 역할과 관리자만 할 수 있습니다. 상세 기준은 [API 명세의 역할별 권한](docs/설계/API-명세.md#역할별-권한-13)을 참고합니다.
+
+## 업무 흐름과 기능
 
 ```mermaid
 flowchart TD
     A[입고 요청] --> B[입고 검수]
-    B -->|합격| C[적치 대기]
+    B -->|합격| C[적치]
     B -->|불합격| D[격리·거래처 반송]
-    C --> E[보관 위치 배정·적치 완료]
-    E --> F[가용 재고 반영]
-    F --> G[출고 요청]
-    G --> H[FEFO 재고 할당]
+    C --> F[가용 재고]
+    F --> H[FEFO 할당]
+    G[출고 요청] --> H
     H --> I[피킹·출고 검수]
     I --> J[출고 확정·재고 차감]
     J --> K[반품 검수]
-    K -->|재판매 가능| E
+    K -->|재판매 가능| F
     K -->|재판매 불가| L[격리·폐기]
 ```
 
-## 구현 범위
+| 영역 | 기능 |
+|---|---|
+| 입고 | 입고 요청, LOT별 검수(온도·유통기한), 부분 합격과 미도착 기록, 격리·반송, 부분 적치와 보류 |
+| 재고·창고 | 상품·거래처·창고·보관 위치 관리, LOT별 재고와 임박 재고 조회, 위치 이동, 실사와 조정 승인, 거래 이력 |
+| 출고 | 출고처 관리, FEFO 할당과 일괄 할당, 피킹·묶음 피킹, 출고 검수, 확정과 거래명세서, 리콜 차단과 LOT 추적 |
+| 반품·품질 | 원출고 기준 반품 접수, 검수 후 재입고·격리·폐기, 만료 재고 폐기 승인 |
+| 구독·결제 | 플랜 조회, 월 정기결제, 해지·환불, 갱신 실패 처리, 구독 상태에 따른 업무 API 차단 |
+| 게시판·공통 | 공지사항, 업무 인수인계와 댓글, 감사 로그, 대시보드, 3D 창고 화면, AI 도우미 |
 
-### 포함
+기능별 상태 흐름과 세부 규칙은 [기능 목록](docs/설계/기능-목록.md)에 정리했습니다.
 
-- 거래처·상품·창고·보관 위치 관리
-- 입고 요청·검수·입고 확정
-- 불합격 상품 격리·반송
-- 적치·보관 위치별 재고 관리
-- LOT·유통기한별 재고 조회
-- FEFO 할당과 동시성 제어
-- 출고 요청·피킹·출고 검수·출고 확정
-- 반품 검수·재입고·격리·폐기
-- 재고 실사·조정·감사 로그
-- 구독 플랜·월 정기결제·해지·환불 (포트원 테스트 결제)
-- 조직 공지사항·업무 인수인계 게시판
-- Docker·CI/CD·AWS 개발 환경 배포
+## 팀 구성
 
-### 제외
+네 명이 업무 영역을 나누어 백엔드와 화면을 함께 맡았습니다.
 
-- 소셜 로그인
-- 메일 발송
-- 실제 결제(포트원 운영 채널)
-- 외부 배송 시스템 연동
-- 자동화 물류 설비 연동
-- 다중 서버 간 실시간 재고 동기화
-
-## 기술 방향
-
-- 백엔드 중심으로 핵심 업무와 재고 정합성을 우선 구현합니다.
-- 프론트엔드는 팀 에이전트를 활용해 2D 운영 화면을 구현합니다.
-- 핵심 기능과 문서·배포가 완료된 후 여유가 있으면 Three.js 기반 3D 창고 시각화를 검토합니다.
-- 모든 재고 수량 변경은 트랜잭션과 거래 이력으로 검증합니다.
-
-## 담당 파트
-
-| 파트 | 담당 범위 |
+| 파트 | 담당 업무 |
 |---|---|
 | A | 입고·검수·격리·반송·적치, 사용자·관리자 |
-| B | 상품·창고·보관 위치·LOT·재고·실사 |
-| C | 출고 요청·FEFO·피킹·출고 확정, 공통 응답·예외 처리, Docker·CI/CD, 권한 검사(#13 협업), 게시판 |
-| D | 반품·품질 판정·재입고·폐기, 감사 로그(#13), 구독·결제 |
+| B | 상품·창고·보관 위치·LOT 재고, 위치 이동, 실사 |
+| C | 출고·FEFO·피킹·확정, 게시판, 공통 응답·예외 처리, Docker·CI/CD, 권한 검사 |
+| D | 반품·품질, 감사 로그, 구독·결제 |
 
-## 문서
+## 기술 스택
 
-전체 문서 목록과 문서별 요약·키워드는 [docs/INDEX.md](docs/INDEX.md)에 있습니다. 자주 보는 문서는 아래와 같습니다.
+| 구분 | 사용 기술 |
+|---|---|
+| 백엔드 | Java 21, Spring Boot 4.1, Spring Security, Spring Data JPA, Flyway |
+| 인증 | JWT(access·refresh 토큰), BCrypt |
+| 데이터베이스 | MySQL(운영·로컬), H2(기본 실행·테스트) |
+| 프론트엔드 | React 19, React Router 8, Vite, three.js |
+| 결제 | 포트원 테스트 채널, 웹훅 서명 검증 |
+| AI | Spring AI, Ollama |
+| 문서·테스트 | springdoc-openapi(Swagger UI), JUnit, MockMvc |
+| 배포 | Docker, GitHub Actions, AWS ECR·EC2, GitHub Pages |
 
-- [프로젝트 개요](docs/프로젝트/프로젝트-개요.md)
-- [도메인 모델](docs/설계/도메인-모델.md)
-- [ERD](docs/설계/ERD.md)
-- [API 명세](docs/설계/API-명세.md)
-- [코드 컨벤션](docs/설계/코드-컨벤션.md)
-- [클래스 다이어그램](docs/설계/클래스-다이어그램.md)
-- [기술 스택](docs/설계/기술-스택.md)
-- [설계 결정 기록](docs/프로젝트/설계-결정-기록.md)
-- [작업 분배](docs/프로젝트/작업-분배.md)
-- [기능 목록](docs/설계/기능-목록.md)
-- [구독·결제](docs/기능/구독-결제.md)
-- [팀 작업 규칙](docs/프로젝트/팀-작업-규칙.md)
-- [AWS 배포](docs/가이드/AWS-배포.md)
-- [트러블슈팅](docs/가이드/트러블슈팅.md)
-- [12월 개발 일정](docs/프로젝트/개발-일정.md)
+선택 이유와 대안은 [기술 스택](docs/설계/기술-스택.md)을 참고합니다.
 
-## 실행 예정 환경
+## 시스템 구성
+
+```mermaid
+flowchart LR
+    U[사용자 브라우저] --> P[GitHub Pages<br/>React 화면]
+    P -->|/api + JWT| A[EC2<br/>Spring Boot 컨테이너]
+    A --> D[(MySQL)]
+    A <-->|결제 조회·웹훅| O[포트원 테스트 채널]
+    A -.->|로컬에서만| L[Ollama]
+```
+
+화면과 API는 따로 배포합니다. API 서버가 허용한 출처(`CORS_ALLOWED_ORIGINS`)의 화면만 `/api`를 호출할 수 있습니다.
+
+## 핵심 설계
+
+| 주제 | 방식 |
+|---|---|
+| 재고 수량 | LOT와 위치 조합마다 가용·할당·격리 수량을 분리해 저장 |
+| 중복 할당 방지 | 출고 요청과 후보 재고를 정해진 순서로 비관적 잠금 |
+| 출고 순서 | 유통기한이 빠른 LOT부터(FEFO). 만료·리콜·최소 잔여 일수 미달은 제외 |
+| 이력 | 수량 변경과 거래 이력 저장을 같은 트랜잭션에서 처리 |
+| 업무 시각 | 서버 환경과 관계없이 서울 시간 기준 |
+| 결제 | 결제 ID와 웹훅 이벤트 ID로 중복 처리를 차단 |
+| 응답 형식 | 성공은 `data`·`message`·`timestamp`, 오류는 `code`·`message`·`timestamp`·`errors` |
+
+결정의 배경은 [설계 결정 기록](docs/프로젝트/설계-결정-기록.md)에 남겼습니다.
+
+## 문제 해결 기록
+
+| 문제 | 해결 |
+|---|---|
+| 할당·해제·확정이 겹치면 교착으로 요청이 실패함 | 잠금 순서를 통일하고 잠그는 범위를 필요한 재고로 좁힘 |
+| 리콜 등록과 출고 확정이 겹치면 리콜 LOT가 나갈 수 있음 | 같은 LOT 행을 잠가 처리 순서를 맞춤 |
+| 검수 불합격 뒤 확정도 해제도 할 수 없는 요청이 생김 | 빠져나올 수 있는 상태 전환을 추가 |
+| 테스트용 H2에서는 통과하고 MySQL에서만 틀림 | 잠금·동시성 시나리오를 MySQL에서도 실행 |
+
+재현 조건과 선택 과정은 [트러블슈팅](docs/가이드/트러블슈팅.md)을 참고합니다.
+
+## 프로젝트 구조
 
 ```text
-로컬: Docker Compose + Spring Boot + MySQL
-CI: GitHub Actions
-배포: AWS 개발 환경 (RDS·S3는 팀 논의 후 결정하는 선택 항목)
-알림: Discord Webhook (DISCORD_WEBHOOK_URL)
+├─ src/main/java/com/foodlogistics
+│  ├─ account        가입·로그인·사용자
+│  ├─ inbound        입고·검수·적치
+│  ├─ inventory      상품·창고·LOT 재고·이동·실사
+│  ├─ outbound       출고·할당·피킹·확정·리콜
+│  ├─ returnquality  반품·품질·폐기
+│  ├─ subscription   구독·결제
+│  ├─ board          공지·인수인계
+│  ├─ assistant      AI 도우미
+│  ├─ dashboard      재고 요약
+│  ├─ common         응답·예외·보안·감사 로그
+│  └─ demo           시연 데이터
+├─ src/main/resources/db/migration   Flyway 스크립트
+├─ src/test                          백엔드 테스트
+├─ frontend                          React 화면
+├─ docs                              설계·기능·가이드 문서
+└─ compose.yaml                      로컬·서버 실행 구성
 ```
+
+### 핵심 데이터 관계
+
+```mermaid
+erDiagram
+    Product ||--o{ InventoryLot : has
+    InventoryLot ||--o{ InventoryBalance : stored_as
+    Warehouse ||--o{ StorageLocation : contains
+    StorageLocation ||--o{ InventoryBalance : holds
+    InventoryBalance ||--o{ InventoryTransaction : changes
+    OutboundOrder ||--|{ OutboundLine : contains
+    OutboundOrder ||--o{ Allocation : reserves
+    InventoryBalance ||--o{ Allocation : allocated_from
+    OutboundOrder ||--o{ ReturnOrder : returned_by
+```
+
+전체 엔터티는 [ERD](docs/설계/ERD.md)와 [클래스 다이어그램](docs/설계/클래스-다이어그램.md)에 있습니다.
+
+### 화면과 API
+
+| 업무 | 화면 경로 | API 경로 |
+|---|---|---|
+| 가입·로그인·사용자 | `/signup`, `/login`, `/users` | `/api/organizations`, `/api/auth`, `/api/users` |
+| 입고·적치 | `/inbound` | `/api/inbound-orders`, `/api/putaway-tasks` |
+| 재고·창고 | `/inventory` | `/api/inventory`, `/api/stocktakes`, `/api/products`, `/api/warehouses` |
+| 출고 | `/outbound` | `/api/outbound-orders`, `/api/picking-tasks`, `/api/picking-waves` |
+| 반품 | `/returns` | `/api/returns` |
+| 구독·결제 | `/subscription` | `/api/subscriptions`, `/api/payments` |
+
+요청·응답 형식은 [API 명세](docs/설계/API-명세.md)를 기준으로 합니다.
+
+## 협업과 검증
+
+- 작업은 Issue를 먼저 만들고 Project 카드로 추적합니다.
+- 브랜치는 `feat/<issue>-summary`, `fix/<issue>-summary` 형식을 사용합니다.
+- `main`에는 직접 푸시하지 않고, 승인 리뷰 1개 이상을 받은 PR만 병합합니다.
+- 공통 파일(응답·예외·보안·설정·DB 마이그레이션) 변경은 PR 전에 팀에 공유합니다.
+- 자동 테스트는 영역별 담당자가 관리하고([테스트 전략](docs/테스트/테스트-전략.md)), 화면 흐름은 [수동 테스트](docs/테스트/수동/통합-흐름.md)로 확인해 기록합니다.
+
+```powershell
+.\gradlew.bat test
+```
+
+MySQL 마이그레이션과 동시성 시나리오는 `.\gradlew.bat mysqlMigrationTest`로 실행합니다. MySQL이 필요합니다.
+
+## 배포
+
+`main`에 병합하면 GitHub Actions가 아래 순서로 실행합니다. 배포 단계는 저장소 변수 `DEPLOY_ENABLED`가 켜져 있을 때만 동작합니다.
+
+1. 백엔드 테스트, MySQL 마이그레이션 검증, 프론트엔드 lint·테스트·빌드
+2. 앱 이미지를 ECR에 올리고 EC2에서 교체
+3. 서버 배포가 성공하면 화면을 GitHub Pages에 배포
+
+준비 항목과 롤백 절차는 [AWS 배포](docs/가이드/AWS-배포.md)를 참고합니다.
 
 ## 로컬 실행
 
-### 필수 환경 변수: `JWT_SECRET`
+### 준비물
+
+- JDK 21
+- Node.js 24
+- Docker Desktop (MySQL을 쓰는 경우)
+
+### 환경 변수
 
 `JWT_SECRET`은 기본값이 없어, 설정하지 않으면 앱 실행과 테스트가 실패합니다. 32바이트 이상의 임의 문자열을 직접 정해 넣고, 운영 값은 쓰지 않습니다.
 
 - Docker 실행: `.env`의 `JWT_SECRET=`에 값을 넣습니다.
 - IntelliJ 실행: `.env`를 읽지 않으므로 실행 구성의 **환경 변수**에 넣습니다.
-- 터미널 실행·테스트: 먼저 같은 창에서 아래를 실행합니다.
+- 터미널 실행·테스트: 같은 창에서 먼저 아래를 실행합니다.
 
 ```powershell
 $env:JWT_SECRET = "local-only-change-this-secret-at-least-32-bytes"
 ```
 
-### H2 기본 실행
+`.env`에는 로컬 비밀번호와 연동 키를 넣으며 저장소에 커밋하지 않습니다.
+
+### 1. 백엔드 실행
+
+아래 세 가지 중 하나를 고릅니다.
+
+**H2로 바로 실행**
 
 ```powershell
 .\gradlew.bat bootRun
 ```
 
-### Docker + MySQL 실행
+**MySQL만 Docker로 띄우고 앱은 직접 실행 (개발할 때 권장)**
 
 ```powershell
 Copy-Item .env.example .env
-docker compose up --build
 ```
-
-실행 확인:
-
-```text
-http://localhost:8080/api/health
-```
-
-`.env`에는 로컬 비밀번호와 연동 정보(포트원 테스트 채널 키 포함)를 넣으며 저장소에 커밋하지 않습니다. 운영 비밀값은 GitHub Secrets 또는 AWS Secrets Manager에서 관리합니다.
-
-## API 확인: Swagger UI
-
-화면 없이 브라우저에서 API를 확인하고 호출해 볼 수 있습니다. springdoc-openapi를 사용하며 **`local` 프로필에서만** 열립니다. 기본 설정과 `docker` 프로필, 운영 환경에서는 Swagger UI와 `/v3/api-docs`가 꺼져 있고 접근할 수 없습니다.
-
-### 처음 한 번만
-
-1. 최신 브랜치를 받은 뒤 Gradle을 동기화합니다. (springdoc 의존성이 추가되었습니다.)
-2. 로컬 MySQL을 Docker로 실행합니다.
 
 ```powershell
-Copy-Item .env.example .env
 docker compose up -d mysql
 ```
-
-`3306` 포트를 이미 다른 MySQL이 쓰고 있다면 `.env`에서 `MYSQL_PORT=3307`처럼 바꾸고, 아래 3번의 접속 URL 포트도 같은 값으로 맞춥니다. `.env`는 커밋하지 않습니다.
-
-### 앱 실행 (IntelliJ)
-
-1. 실행 구성(Edit Configurations)(디버그 옆의 세로 점3개 > 편집)의 **Spring profiles** 칸에 `local`을 입력하고, **환경 변수** 칸에 `JWT_SECRET`을 추가합니다.
-2. 기본 포트(3306)가 아니라면 **환경 변수** 칸에 접속 URL을 추가합니다. (포트 3307 예시)
-
-```text
-SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/food_logistics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
-```
-
-3. 앱을 실행하고 로그에 `The following 1 profile is active: "local"`이 보이는지 확인합니다.
-
-터미널에서 실행하려면 다음과 같이 합니다.
 
 ```powershell
 $env:SPRING_PROFILES_ACTIVE = "local"; .\gradlew.bat bootRun
 ```
 
-### 접속 주소
+IntelliJ에서는 실행 구성의 **Spring profiles**에 `local`을 입력합니다. `3306` 포트를 이미 쓰고 있으면 `.env`의 `MYSQL_PORT`를 바꾸고, 앱에도 `SPRING_DATASOURCE_URL`로 같은 포트를 지정합니다.
+
+```text
+SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/food_logistics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+```
+
+**앱까지 Docker로 실행**
+
+```powershell
+docker compose up --build
+```
+
+실행 확인: `http://localhost:8080/api/health`
+
+### 2. 화면 실행
+
+`frontend` 폴더에서 실행하고 `http://localhost:5173`에 접속합니다. 백엔드는 `local` 프로필로 띄우거나 `CORS_ALLOWED_ORIGINS`에 이 주소를 넣어야 합니다.
+
+```powershell
+npm ci
+```
+
+```powershell
+npm run dev
+```
+
+첫 화면에서 조직을 가입하면 관리자 계정이 만들어집니다. 시연 데이터가 필요하면 `DEMO_DATA_ENABLED=true`로 백엔드를 실행합니다.
+
+### 3. API 확인
+
+Swagger UI는 `local` 프로필에서만 열립니다. `docker` 프로필과 운영 환경에서는 꺼져 있습니다.
 
 | 용도 | 주소 |
 |---|---|
-| Swagger UI | http://localhost:8080/swagger-ui/index.html (`/swagger-ui.html`도 리다이렉트됨) |
+| Swagger UI | http://localhost:8080/swagger-ui/index.html |
 | OpenAPI 문서(JSON) | http://localhost:8080/v3/api-docs |
 
-### 참고
+`POST /api/auth/login` 응답의 `Authorization` 헤더에서 토큰을 복사해 **Authorize**에 넣습니다(`Bearer ` 제외). 호출 순서는 [Swagger 사용법](docs/가이드/Swagger-사용법.md)에 정리했습니다.
 
-- 컨트롤러가 없으면 `No operations defined in spec!`이 보이는 것이 정상입니다. 새 API는 설정 변경 없이 자동으로 목록에 나타납니다.
-- 문서에는 비밀번호·토큰·포트원 키 같은 민감 정보를 예시로 넣지 않습니다.
-- 인증이 필요한 API는 `POST /api/auth/login` 응답의 `Authorization` 헤더에서 토큰을 복사해 Swagger UI의 **Authorize**에 입력한 뒤 호출합니다. (`Bearer ` 접두어는 빼고 토큰만 입력)
-- 모든 API의 `default` 응답은 공통 에러 형식(`code`, `message`, `timestamp`, `errors`)입니다.
+자세한 설정과 자주 막히는 상황은 [로컬 개발 환경](docs/가이드/로컬-개발-환경.md)을 참고합니다.
 
-## 선택 기능: AI 도우미
+## 선택 기능 설정
 
-Spring AI 기반의 WMS 지시창입니다.
+### 포트원 테스트 결제
 
-- 화면 입력란의 변경안을 보여 주고, 사람이 확인해 적용한 뒤 직접 저장합니다.
-- 저장된 업무 데이터를 읽기 전용으로 조회합니다.
-- README·docs 문서를 검색해 운영 규칙을 출처와 함께 답변합니다.
-- AI는 데이터를 저장·수정·삭제하지 않으며, 자율 에이전트 기능은 범위에서 제외합니다.
-- 상세 설계는 [AI 도우미](docs/기능/AI-RAG-문서질의.md)를 참고합니다.
+`.env`에 `PORTONE_API_SECRET`, `PORTONE_STORE_ID`, `PORTONE_CHANNEL_KEY`, `PORTONE_WEBHOOK_SECRET`을 넣고, 화면에는 `VITE_PORTONE_STORE_ID`를 설정합니다. 테스트 채널 키만 사용합니다. 상세는 [구독·결제](docs/기능/구독-결제.md)를 참고합니다.
 
-## 협업 규칙
+### AI 도우미
 
-1. 작업 전에 관련 Issue와 브랜치를 확인합니다.
-2. 기능 구현·테스트·문서를 함께 갱신합니다.
-3. PR에는 관련 Issue와 테스트 결과를 기록합니다.
-4. 모든 팀원이 리뷰할 수 있으며, 승인 리뷰 1개 이상을 받은 뒤 병합합니다.
-5. 일일 작업 내용은 `WMS 팀 일일 리포트` Discussion에 작성합니다.
+업무 화면에서 입력을 도와주고, 저장된 데이터를 읽기 전용으로 조회하며, 프로젝트 문서를 근거로 답합니다. 데이터를 직접 저장·수정·삭제하지 않습니다. 기본은 꺼져 있고 배포 서버에서는 동작하지 않습니다.
 
-## PR·충돌 최소화 규칙
+```powershell
+ollama pull qwen3.5:4b
+```
 
-- 하나의 Issue당 하나의 기능 브랜치만 사용합니다.
-- 브랜치 예시: `feat/2-inbound-receiving`, `feat/29-location-movement`
-- 담당 파트의 도메인 코드와 테스트를 우선 수정하고, 다른 파트 파일은 임의로 함께 수정하지 않습니다.
-- 공통 DTO·예외·보안·설정·DB 마이그레이션 변경은 `파트-공통`으로 표시하고 PR 전에 팀에 공유합니다.
-- API 계약과 엔터티 변경은 먼저 Issue 본문과 문서에 반영한 뒤 구현합니다.
-- PR 하나에는 하나의 기능 목적만 담고, 대규모 포맷 변경과 기능 변경을 섞지 않습니다.
-- PR 생성 전 대상 브랜치의 최신 변경을 반영하고 테스트를 실행합니다.
-- 충돌이 발생하면 담당 파트끼리 해결하며, 다른 파트의 도메인 로직을 임의로 덮어쓰지 않습니다.
-- `main`에는 직접 푸시하지 않고 PR을 통해 병합합니다.
+```powershell
+ollama pull bge-m3
+```
+
+`.env`에 `WMS_ASSISTANT_ENABLED=true`, `WMS_ASSISTANT_RAG_ENABLED=true`를 설정합니다. 상세는 [AI 도우미](docs/기능/AI-RAG-문서질의.md)를 참고합니다.

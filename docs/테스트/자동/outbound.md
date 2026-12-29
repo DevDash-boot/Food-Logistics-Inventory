@@ -54,6 +54,7 @@
 | `PartialAllocationReleaseSchedulerTest` | 오래된 부분 할당의 자동 해제: 나눠 잡고 멈춘 두 요청 중 하나를 전부 할당, 계속 부족하면 재고만 반환, 48시간 전·전부 할당·다시 할당한 요청은 유지, 한 건 실패해도 나머지 처리 |
 | `AllocationServiceConcurrencyTest` | Fake 재고로 동시 출고의 중복·초과 할당 방지, 중간 오류 원복 |
 | `AllocationRealStockConcurrencyTest` | 실제 재고(비관적 잠금)로 같은 재고의 동시 할당, 같은 요청의 동시 재호출, 상품별 잠금 순서의 데드락 없음 |
+| `AllocationMysqlConcurrencyTest` | 위 실재고 동시 할당 시나리오를 MySQL의 갭 잠금·격리 수준에서 확인. `mysql` 태그라 `./gradlew mysqlMigrationTest`로 실행 |
 | `InventoryAllocationStockAdapterIntegrationTest` | 실제 재고 어댑터의 LOT 번호·유통기한 조회(다른 조직 제외), 할당·해제 수량 이동, 거래 이력(`ALLOCATION`·`RELEASE`), 조직 격리, 트랜잭션 계약, 잠금 없는 후보 조회 |
 | `InventoryShippableStockAdapterIntegrationTest` | 실제 재고로 구한 출고 가능 수량(잔여 일수 경계, 기준 0, 요청일 기준, 할당분·리콜 LOT 제외)과 실제 할당 가능 수량의 일치 |
 | `AllocationBatchServiceTest` | 일괄 할당의 처리 순서(출고 날짜·우선순위), 부족 시 뒤 요청 대기, 건너뜀·실패 분류, 한 건 실패 시 앞 건 유지, 중복 id |
