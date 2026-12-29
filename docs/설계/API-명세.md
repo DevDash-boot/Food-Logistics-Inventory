@@ -1278,10 +1278,12 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 | GET | `/api/subscriptions/current` | 현재 조직의 구독 상태 조회 |
 | POST | `/api/subscriptions/{id}/cancel` | 구독 해지 요청(기간 종료 시 해지) |
 | POST | `/api/subscriptions/{id}/resume` | 해지 예정 구독 철회 |
+| PATCH | `/api/subscriptions/{id}/billing-key` | 갱신 실패(`PAST_DUE`) 구독의 결제수단 변경. 본문 `{ "billingKey": "..." }` |
 | GET | `/api/payments` | 결제·환불 내역 조회 |
 | POST | `/api/payments/{id}/refund` | 결제 환불 |
 | POST | `/api/payments/webhook` | 포트원 웹훅 수신(서명 검증, 로그인 인증 제외) |
 
+- 결제수단 변경은 `PAST_DUE` 구독만 할 수 있다. 다른 상태이거나 사용할 수 없는 빌링키는 `409 INVALID_STATE`, 갱신 결제가 진행 중이면 `409 DUPLICATE_REQUEST`, 다른 조직의 구독은 `404`, 포트원 조회에 실패하면 `PAYMENT_SERVICE_UNAVAILABLE`이다. 감사 로그 `SUBSCRIPTION_BILLING_KEY_CHANGED`를 남긴다.
 - 구독이 유효하지 않으면 업무 변경 API는 `403`과 에러 코드 `SUBSCRIPTION_REQUIRED`를 반환한다.
 - 환불 불가·금액 초과·이미 환불된 결제는 `409`를 반환한다.
 - 환불 결과를 받지 못한 결제는 `REFUND_PENDING`으로 남는다. 같은 환불 API를 다시 호출하면 포트원 상태를 확인해 이어서 처리한다. 포트원이 취소 실패로 응답하면 `PAID`로 되돌리고 `409`를 반환하므로 다시 신청할 수 있다.
