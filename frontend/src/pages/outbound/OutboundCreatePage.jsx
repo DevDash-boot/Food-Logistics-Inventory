@@ -8,6 +8,9 @@ import './outbound.css'
 
 const newLine = () => ({ key: crypto.randomUUID(), productId: '', quantity: '' })
 
+// 시연에서 고르는 항목을 선택 칸 맨 위에 배치
+const pinFirst = (items, isPinned) => [...items].sort((a, b) => isPinned(b) - isPinned(a))
+
 function OutboundCreatePage() {
   const navigate = useNavigate()
   const [customers, setCustomers] = useState([])
@@ -21,13 +24,14 @@ function OutboundCreatePage() {
   const [newCode, setNewCode] = useState('')
   const [newName, setNewName] = useState('')
   const [error, setError] = useState('')
+  const [customerError, setCustomerError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     Promise.all([fetchCustomers(), fetchProducts()])
       .then(([customerList, productList]) => {
-        setCustomers(customerList)
-        setProducts(productList)
+        setCustomers(pinFirst(customerList, (item) => item.code === 'DEMO-MART'))
+        setProducts(pinFirst(productList, (item) => item.sku === 'DEMO-MILK'))
       })
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false))
@@ -38,7 +42,7 @@ function OutboundCreatePage() {
   }
 
   async function addCustomer() {
-    setError('')
+    setCustomerError('')
     try {
       const created = await createCustomer({ code: newCode.trim(), name: newName.trim() })
       setCustomers([...customers, created])
@@ -47,7 +51,7 @@ function OutboundCreatePage() {
       setNewCode('')
       setNewName('')
     } catch (e) {
-      setError(errorMessage(e))
+      setCustomerError(errorMessage(e))
     }
   }
 
@@ -149,6 +153,11 @@ function OutboundCreatePage() {
                 출고처 등록
               </button>
             </div>
+          )}
+          {adding && customerError && (
+            <p className="form-error" role="alert">
+              {customerError}
+            </p>
           )}
         </div>
 

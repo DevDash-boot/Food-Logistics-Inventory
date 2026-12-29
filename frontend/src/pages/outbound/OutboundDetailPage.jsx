@@ -57,6 +57,10 @@ function OutboundDetailPage() {
   const [editing, setEditing] = useState(false)
   // 변경 양식 옆에 보여 줄 오류
   const [editError, setEditError] = useState('')
+  // 복사 버튼 아래에 보여 줄 오류
+  const [copyError, setCopyError] = useState('')
+  // 검수 영역에 보여 줄 오류
+  const [inspectError, setInspectError] = useState('')
   // 피킹 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
   const [picks, setPicks] = useState({})
 
@@ -86,6 +90,8 @@ function OutboundDetailPage() {
     setBusy(true)
     setError('')
     setEditError('')
+    setInspectError('')
+    setCopyError('')
     setPreview(null)
     let done = true
     try {
@@ -128,11 +134,11 @@ function OutboundDetailPage() {
       return
     }
     setBusy(true)
-    setError('')
+    setCopyError('')
     try {
       navigate(`/outbound/orders/${(await api.copyOrder(id)).id}`)
     } catch (e) {
-      setError(errorMessage(e))
+      setCopyError(errorMessage(e))
       setBusy(false)
     }
   }
@@ -229,6 +235,7 @@ function OutboundDetailPage() {
           {editable && !editing && button('변경', () => setEditing(true))}
         </div>
       </div>
+      <ErrorText>{copyError}</ErrorText>
 
       {status !== 'CANCELLED' && (
         <ol className="ob-steps">
@@ -382,7 +389,7 @@ function OutboundDetailPage() {
         </p>
       )}
 
-      {status !== 'INSPECTING' && <ErrorText className="ob-section">{error}</ErrorText>}
+      {status !== 'INSPECTING' && <ErrorText className="ob-section">{error || inspectError}</ErrorText>}
 
       {canWork && beforeAllocation && (
         <div className="ob-actions">
@@ -470,6 +477,7 @@ function OutboundDetailPage() {
                       run(
                         () => api.inspectOrder(id, 'FAILED', reason),
                         {
+                          showError: setInspectError,
                           confirm: '합격을 불합격으로 바꿀까요? 입력한 피킹 수량이 지워지고 다시 피킹해야 합니다.',
                           danger: true,
                           done: '검수 불합격으로 정정했습니다.',
@@ -482,11 +490,12 @@ function OutboundDetailPage() {
             ) : (
               <div className="ob-actions">
                 {failReasonInput}
-                {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason), { done: '검수 불합격을 기록했습니다.' }), 'ob-btn-danger')}
-                {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true), { done: '불합격 후 보류했습니다.' }), 'ob-btn-danger')}
-                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null), { confirm: '검수 합격으로 기록할까요?', done: '검수 합격으로 기록했습니다.' }))}
+                {button('검수 불합격', () => run(() => api.inspectOrder(id, 'FAILED', reason), { done: '검수 불합격을 기록했습니다.', showError: setInspectError }), 'ob-btn-danger')}
+                {button('불합격 후 보류', () => run(() => api.inspectOrder(id, 'FAILED', reason, true), { done: '불합격 후 보류했습니다.', showError: setInspectError }), 'ob-btn-danger')}
+                {button('검수 합격', () => run(() => api.inspectOrder(id, 'PASSED', null), { confirm: '검수 합격으로 기록할까요?', done: '검수 합격으로 기록했습니다.', showError: setInspectError }))}
               </div>
             )}
+            <ErrorText>{inspectError}</ErrorText>
           </section>
 
           <section className="ob-section">

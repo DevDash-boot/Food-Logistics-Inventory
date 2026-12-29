@@ -39,17 +39,17 @@
 }
 
 .confirm-actions button:hover {
-  background: #eff4ff;
+  background: var(--color-surface);
 }
 
 .confirm-actions .confirm-ok {
-  border-color: #00507d;
-  background: #00507d;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
   color: #ffffff;
 }
 
 .confirm-actions .confirm-ok:hover {
-  background: #0369a1;
+  background: var(--color-primary-hover);
 }
 
 .confirm-actions .confirm-ok.is-danger {

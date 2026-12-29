@@ -27,6 +27,8 @@ function BoardDetailPage({ kind }) {
   const [post, setPost] = useState(null)
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
+  // 댓글 오류, id가 없으면 입력칸 아래
+  const [commentError, setCommentError] = useState(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -42,13 +44,14 @@ function BoardDetailPage({ kind }) {
   // 화면의 권한 검사는 편의 기능이다. 실제 검사는 서버가 한다.
   const canManage = isNotice ? isAdmin : post && (isAdmin || post.writerId === user.id)
 
-  async function run(action) {
+  async function run(action, showError = setError) {
     setBusy(true)
     setError('')
+    setCommentError(null)
     try {
       await action()
     } catch (e) {
-      setError(errorMessage(e))
+      showError(errorMessage(e))
     } finally {
       setBusy(false)
     }
@@ -74,7 +77,7 @@ function BoardDetailPage({ kind }) {
       const created = await createComment(id, comment.trim())
       setPost((current) => ({ ...current, comments: [created, ...current.comments] }))
       setComment('')
-    })
+    }, (text) => setCommentError({ text }))
   }
 
   const removeComment = (commentId) =>
@@ -84,7 +87,7 @@ function BoardDetailPage({ kind }) {
         ...current,
         comments: current.comments.filter((c) => c.id !== commentId),
       }))
-    })
+    }, (text) => setCommentError({ id: commentId, text }))
 
   return (
     <div className="bd bd-narrow">
@@ -153,6 +156,7 @@ function BoardDetailPage({ kind }) {
                         <span className="bd-sub">
                           작성자 {c.writerName} {formatDateTime(c.createdAt)}
                         </span>
+                        {commentError?.id === c.id && <ErrorText>{commentError.text}</ErrorText>}
                       </div>
                       {(isAdmin || c.writerId === user.id) && (
                         <button type="button" className="bd-btn" disabled={busy} onClick={() => removeComment(c.id)}>
@@ -175,6 +179,7 @@ function BoardDetailPage({ kind }) {
                   댓글 쓰기
                 </button>
               </form>
+              {commentError && !commentError.id && <ErrorText>{commentError.text}</ErrorText>}
             </section>
           )}
           </div>

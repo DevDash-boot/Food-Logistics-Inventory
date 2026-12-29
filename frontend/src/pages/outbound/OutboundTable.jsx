@@ -1,11 +1,12 @@
 import { Link, useNavigate } from 'react-router'
+import { ErrorText } from '../../components/PageState.jsx'
 import { STATUS_LABELS, STATUS_TONES, formatDateTime } from './status.js'
 
 const quantityOf = (order) => order.lines.reduce((sum, line) => sum + line.requestedQuantity, 0)
 const to = (order) => `/outbound/orders/${order.id}`
 
 // 출고 목록 표. selected를 주면 고르는 칸, onAllocate를 주면 요청됨 옆 할당 버튼이 생긴다
-function OutboundTable({ orders, selected, onSelect, onAllocate, busy }) {
+function OutboundTable({ orders, selected, onSelect, onAllocate, busy, rowError }) {
   const navigate = useNavigate()
 
   const allSelected = selected && orders.every((order) => selected.includes(order.id))
@@ -93,6 +94,7 @@ function OutboundTable({ orders, selected, onSelect, onAllocate, busy }) {
                       할당
                     </button>
                   )}
+                  {rowError?.id === order.id && <ErrorText>{rowError.text}</ErrorText>}
                 </td>
               )}
             </tr>

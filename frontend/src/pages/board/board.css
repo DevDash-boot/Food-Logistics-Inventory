@@ -3,8 +3,6 @@
 /* 게시판 스타일. 색·간격은 index.css의 변수만 쓴다. */
 /* 게시판의 진한 남색과 둥근 모서리 */
 .bd {
-  --color-primary: var(--color-info);
-  --color-primary-hover: var(--color-primary-text);
   --color-on-primary: var(--color-card);
   --radius: 8px;
 }
@@ -96,8 +94,7 @@
 }
 
 .bd-btn-danger:hover:not(:disabled) {
-  background: var(--color-error);
-  color: var(--color-on-error);
+  background: var(--tone-error-bg);
 }
 
 .bd-search {
@@ -308,6 +305,10 @@
   font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+.bd-chips button:hover {
+  border-color: var(--color-primary-text);
 }
 
 .bd-chips button[aria-pressed='true'] {
@@ -586,6 +587,10 @@
   font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+.bd-phrases button:hover {
+  border-color: var(--color-primary-text);
 }
 
 .bd-count {

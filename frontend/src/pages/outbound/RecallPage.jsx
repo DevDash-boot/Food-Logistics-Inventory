@@ -36,6 +36,8 @@ function RecallPage() {
   // 등록 직후 알려 주는 아직 나가지 않은 요청
   const [pending, setPending] = useState(null)
   const [error, setError] = useState('')
+  // 누른 버튼 옆에 보여 줄 오류
+  const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -48,13 +50,14 @@ function RecallPage() {
     }
   }, [])
 
-  async function run(action) {
+  async function run(action, at = 'trace') {
     setBusy(true)
     setError('')
+    setFailure(null)
     try {
       await action()
     } catch (e) {
-      setError(errorMessage(e))
+      setFailure({ at, text: errorMessage(e) })
     }
     setBusy(false)
   }
@@ -72,7 +75,7 @@ function RecallPage() {
     const timer = setTimeout(() => {
       searchLots(lotNumber.trim())
         .then((lots) => !ignore && setCandidates(lots))
-        .catch((e) => !ignore && setError(errorMessage(e)))
+        .catch((e) => !ignore && setFailure({ at: 'trace', text: errorMessage(e) }))
     }, 250)
     return () => {
       ignore = true
@@ -90,7 +93,7 @@ function RecallPage() {
         const found = lot && (await traceLot(lot.lotId))
         if (!ignore && found) setTrace(found)
       })
-      .catch((e) => !ignore && setError(errorMessage(e)))
+      .catch((e) => !ignore && setFailure({ at: 'trace', text: errorMessage(e) }))
     return () => {
       ignore = true
     }
@@ -107,7 +110,7 @@ function RecallPage() {
       setTrace(null)
       setPending(null)
       if (lot) setTrace(await traceLot(lot.lotId))
-      else if (lots.length === 0) setError('일치하는 LOT가 없습니다.')
+      else if (lots.length === 0) setFailure({ at: 'trace', text: '일치하는 LOT가 없습니다.' })
     })
   }
 
@@ -126,18 +129,20 @@ function RecallPage() {
       setReason('')
       toast('리콜로 등록했습니다.')
       setRecalls(await loadRecalls())
-    })
+    }, 'register')
   }
 
-  const release = async (recall) => {
+  const release = async (recall, at) => {
     if (!await confirmDialog(`${recall.lotNumber ?? `LOT ${recall.lotId}`} 리콜을 해제할까요?`)) return
     run(async () => {
       await releaseRecall(recall.id)
       setPending(null)
       toast('리콜을 해제했습니다.')
       setRecalls(await loadRecalls())
-    })
+    }, at)
   }
+
+  const failureAt = (at) => <ErrorText>{failure?.at === at && failure.text}</ErrorText>
 
   const recalled = trace && recalls?.find((recall) => recall.lotId === trace.lotId)
 
@@ -154,6 +159,7 @@ function RecallPage() {
       <div className="rc-columns">
         <section className="ob-section ob-block">
           <h2>리콜 중인 LOT</h2>
+          {failureAt('list')}
           {!recalls ? (
             !error && <Loading />
           ) : recalls.length === 0 ? (
@@ -186,7 +192,7 @@ function RecallPage() {
                       </td>
                       {isAdmin && (
                         <td>
-                          <button type="button" className="ob-btn" disabled={busy} onClick={() => release(recall)}>
+                          <button type="button" className="ob-btn" disabled={busy} onClick={() => release(recall, 'list')}>
                             리콜 해제
                           </button>
                         </td>
@@ -210,6 +216,7 @@ function RecallPage() {
               추적
             </button>
           </form>
+          {failureAt('trace')}
 
           {candidates.length > 0 && (
             <ul className="rc-candidates" aria-label="LOT 후보">
@@ -231,7 +238,7 @@ function RecallPage() {
                 {trace.lotNumber}은(는) 리콜 중입니다. ({recalled.reason})
               </span>
               {isAdmin && (
-                <button type="button" className="ob-btn ob-btn-danger" disabled={busy} onClick={() => release(recalled)}>
+                <button type="button" className="ob-btn ob-btn-danger" disabled={busy} onClick={() => release(recalled, 'trace')}>
                   리콜 해제
                 </button>
               )}
@@ -254,6 +261,7 @@ function RecallPage() {
               </button>
             </form>
           )}
+          {failureAt('register')}
 
           {trace &&
             (trace.shipments.length === 0 ? (

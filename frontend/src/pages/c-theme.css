@@ -1,36 +1,14 @@
-/* C 파트 화면(출고, 게시판)의 틀. 상태 색(--tone-*, --color-current, --color-info)은 공통 값을 그대로 쓴다 */
-.ol,
-.bd {
-  --color-primary: #00507d;
-  --color-primary-hover: #0369a1;
-  --color-on-primary: #ffffff;
-  --color-primary-text: #00507d;
-  --color-border: #c0c7d1;
-  --color-surface: #eff4ff;
-  --radius: 8px;
-}
-
-/* 본문 색을 양옆 바탕색으로 천천히 섞는다 */
-.app-body:has(> main > .ol, > main > .bd) {
-  background: linear-gradient(90deg, var(--color-bg), #f8f9ff 25%, #f8f9ff 75%, var(--color-bg));
-}
+/* C 파트 화면(출고, 게시판)과 대시보드의 틀. 색은 공통 값을 그대로 쓴다 */
 
 /* 카드, 표, 거르기 판은 둥근 모서리를 크게 */
 .ol :is(.kpi, .ob-panel, .ob-table-wrap, .ob-actions),
-.bd .bd-card {
+.bd .bd-card,
+.cd :is(.kpi, .cd-panel) {
   border-radius: 12px;
 }
 
 .ol .ob-table-wrap {
   background: var(--color-card);
-}
-
-.ol .ob-table th {
-  color: var(--color-muted);
-}
-
-.ol .ob-table :is(th, td) {
-  padding: 14px var(--space-3);
 }
 
 .ol .ob-chip {
@@ -40,7 +18,7 @@
 .ol .kpi {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--space-2);
 }
 
@@ -58,6 +36,10 @@
   text-align: left;
   color: inherit;
   cursor: pointer;
+}
+
+.ol button.kpi:hover {
+  border-color: var(--color-primary-text);
 }
 
 .ol button.kpi[aria-pressed='true'] {

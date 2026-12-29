@@ -318,3 +318,12 @@
     padding-inline: var(--space-2);
   }
 }
+
+/* 마우스를 올린 표 줄 */
+.inbound tbody tr:hover {
+  background: var(--color-hover);
+}
+
+.receiving-actions {
+  align-items: center;
+}

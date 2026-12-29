@@ -52,6 +52,7 @@ function PickingManagePage() {
   const [data, setData] = useState(null)
   const [daily, setDaily] = useState(null)
   const [error, setError] = useState('')
+  const [dailyError, setDailyError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [newAssignee, setNewAssignee] = useState({})
   const invalidRange = Boolean(from && to && from > to)
@@ -101,11 +102,11 @@ function PickingManagePage() {
   }, [from, to, minutes, invalidRange, reloadKey])
 
   async function showDaily(worker) {
-    setError('')
+    setDailyError('')
     try {
       setDaily({ worker, rows: await fetchDailyProductivity(from, to, worker.assigneeId) })
     } catch (e) {
-      setError(errorMessage(e))
+      setDailyError(errorMessage(e))
     }
   }
 
@@ -200,6 +201,7 @@ function PickingManagePage() {
                 </table>
               </div>
             )}
+            <ErrorText>{dailyError}</ErrorText>
             {daily && (
               <div className="ob-table-wrap pk-daily">
                 <h3>{daily.worker.assigneeName} 일자별 추이</h3>

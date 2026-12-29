@@ -355,7 +355,7 @@ function HubLive() {
 
       <section className="hub-kpis" aria-label="요약">
         {live.kpis.map((kpi) => (
-          <div key={kpi.key} className="hub-card hub-kpi" data-tone={kpi.tone}>
+          <Link key={kpi.key} to={kpi.to} className="hub-card hub-kpi" data-tone={kpi.tone}>
             <span className={`hub-icon hub-${kpi.tone}`}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d={KPI_ICONS[kpi.key]} />
@@ -367,7 +367,7 @@ function HubLive() {
                 {kpi.value} <em>{kpi.unit}</em>
               </strong>
             </div>
-          </div>
+          </Link>
         ))}
       </section>
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchHandovers, fetchPinnedNotices } from '../../api/board.js'
+import { fetchHandovers, fetchNotices, fetchPinnedNotices } from '../../api/board.js'
 import {
   fetchDisposalCount,
   fetchHoldCount,
@@ -9,8 +9,9 @@ import {
   fetchStock,
   fetchSubscription,
 } from '../../api/hub.js'
+import { fetchInboundOrders } from '../../api/inbound.js'
 import { fetchLocations, fetchWarehouses } from '../../api/warehouse.js'
-import { fetchPartialAllocations, fetchShippedOn, fetchShortStocks, fetchStalledTasks, fetchSummary } from '../../api/outbound.js'
+import { fetchOrders, fetchPartialAllocations, fetchShippedOn, fetchShortStocks, fetchStalledTasks, fetchSummary } from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { toDateInput } from '../outbound/status.js'
@@ -37,6 +38,9 @@ const SOURCES = [
   ['holds', '입고 격리', fetchHoldCount],
   ['disposals', '폐기 신청', fetchDisposalCount],
   ['subscription', '구독', fetchSubscription],
+  ['recentInbound', '최근 입고', () => fetchInboundOrders({ page: 0, size: 5, sort: 'id,desc' })],
+  ['recentOutbound', '최근 출고', () => fetchOrders({ page: 0, size: 5, sort: 'id,desc' })],
+  ['notices', '공지', () => fetchNotices({ size: 4 })],
   ['pinned', '공지', fetchPinnedNotices],
   ['open', '인수인계', () => fetchHandovers({ status: 'OPEN', size: 5 })],
 ]

@@ -139,6 +139,19 @@
 
 .account-profile {
   max-width: 48rem;
+  margin-inline: auto;
+}
+
+/* 내 정보는 본문 영역의 한가운데 */
+#root main:has(.account-profile) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: var(--space-4);
+}
+
+#root main .account:has(.account-profile) {
+  width: 100%;
 }
 
 .account-profile h2 {
@@ -225,6 +238,14 @@
 
 .account .account-row {
   color: inherit;
+}
+
+.account-menus a:hover {
+  border-color: var(--color-primary-text);
+}
+
+.account .account-row:hover b {
+  text-decoration: underline;
 }
 
 .account-logout {
@@ -414,7 +435,7 @@
   padding: 10px var(--space-3);
   border: 1px solid #bcd3e2;
   border-radius: 8px;
-  background: #eff4ff;
+  background: var(--color-surface);
   font-weight: 600;
   text-align: center;
 }

@@ -100,3 +100,12 @@
   color: var(--color-muted);
   font-size: 0.75rem;
 }
+
+/* 좁은 화면에서는 작업 번호를 한 줄로 두고 출고일을 아래로 내림 */
+.pk-task-head {
+  flex-wrap: wrap;
+}
+
+.pk-task-head h2 {
+  white-space: nowrap;
+}

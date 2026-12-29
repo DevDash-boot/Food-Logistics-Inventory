@@ -122,7 +122,7 @@
 }
 
 .inv-table tbody tr:hover {
-  background: var(--color-bg);
+  background: var(--color-hover);
 }
 
 .inv-table .inv-num {
@@ -258,7 +258,7 @@
 
 .iv button.primary:hover:not(:disabled) { background: var(--color-primary-hover); }
 .iv button.danger, .iv [role="alert"] { color: var(--color-error); }
-.iv button.danger:hover:not(:disabled) { border-color: var(--color-error); background: var(--color-error); color: var(--color-on-error); }
+.iv button.danger:hover:not(:disabled) { border-color: var(--color-error); background: var(--tone-error-bg); }
 .iv :is(input,select,button):disabled, .iv fieldset:disabled button {
   cursor: default;
   background: var(--color-surface);

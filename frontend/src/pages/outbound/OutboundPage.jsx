@@ -84,6 +84,8 @@ function OutboundPage({ stage }) {
   const [summary, setSummary] = useState(null)
   const [shipped, setShipped] = useState(null)
   const [error, setError] = useState('')
+  // 할당 버튼 옆에 보여 줄 오류
+  const [rowError, setRowError] = useState(null)
   // 피킹 작업이 바뀌면 올려서 목록과 건수를 다시 읽는다.
   const [reloadKey, setReloadKey] = useState(0)
   // 일괄 할당으로 고른 요청과 결과
@@ -130,6 +132,7 @@ function OutboundPage({ stage }) {
   // 조건이나 쪽이 바뀌면 보이지 않는 요청이 남지 않게 선택을 비운다
   const movePage = (next) => {
     setSelected([])
+    setRowError(null)
     setPage(next)
   }
   const change = (setter) => (value) => {
@@ -157,14 +160,14 @@ function OutboundPage({ stage }) {
   async function allocateOne(id) {
     if (!await confirmDialog(`출고 #${id}에 재고를 할당할까요?`)) return
     setBusy(true)
-    setError('')
+    setRowError(null)
     try {
       await allocateOrder(id)
       toast(`출고 #${id} 할당을 처리했습니다.`)
       setSelected((current) => current.filter((value) => value !== id))
       setReloadKey((key) => key + 1)
     } catch (e) {
-      setError(errorMessage(e))
+      setRowError({ id, text: errorMessage(e) })
     }
     setBusy(false)
   }
@@ -349,6 +352,7 @@ function OutboundPage({ stage }) {
           onSelect={select}
           onAllocate={stage === 'allocation' && hasRole(user, OUTBOUND_WORKERS) ? allocateOne : undefined}
           busy={busy}
+          rowError={rowError}
         />
       )}
 

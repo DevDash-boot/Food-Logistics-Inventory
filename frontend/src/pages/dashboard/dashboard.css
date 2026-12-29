@@ -1,4 +1,6 @@
-/* 대시보드 스타일. 색·간격은 index.css의 변수만 쓴다. */
+/* 대시보드 스타일. 기본 색·간격은 index.css의 변수 */
+@import '../c-theme.css';
+
 .cd-head,
 .cd-panel-head {
   display: flex;
@@ -71,7 +73,6 @@
 .cd-panel-head {
   padding: 12px var(--space-3);
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
   font-size: 0.8125rem;
 }
 
@@ -218,7 +219,7 @@ a.cd-stage:hover {
   }
 }
 
-/* 차트. 한 계열은 한 색만 쓰고, 글자는 본문 색을 쓴다 */
+/* 차트 기본 모양. 글자는 본문 색 */
 .ch-title {
   margin: 0 0 var(--space-2);
   font-size: 1.125rem;
@@ -258,6 +259,11 @@ a.cd-stage:hover {
 
 .ch-periods button + button {
   border-left: 1px solid var(--color-border);
+}
+
+.ch-periods button:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
 }
 
 .ch-periods button[aria-pressed='true'] {
@@ -641,4 +647,187 @@ a.cd-stage:hover {
 
 .cd-checks {
   margin-bottom: var(--space-4);
+}
+
+/* 대시보드 색상 구분. 카드 아이콘과 차트 */
+.cd {
+  --cd-blue: #2563eb;
+  --cd-green: #059669;
+  --cd-pink: #db2777;
+  --cd-violet: #7c3aed;
+  --cd-amber: #d97706;
+  --cd-teal: #0891b2;
+}
+
+.cd-kpis .kpi:has(.cd-icon) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  column-gap: 12px;
+}
+
+.kpi:has(.cd-icon) > :not(.cd-icon) {
+  grid-column: 2;
+  margin-left: 0;
+}
+
+.cd-icon {
+  display: grid;
+  grid-row: 1 / span 3;
+  align-self: center;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hue) 14%, white);
+}
+
+.cd-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cd-icon[data-icon='stock'] {
+  --hue: var(--cd-violet);
+}
+
+.cd-icon[data-icon='inbound'] {
+  --hue: var(--cd-blue);
+}
+
+.cd-icon[data-icon='outbound'] {
+  --hue: var(--cd-pink);
+}
+
+.cd-icon[data-icon='progress'] {
+  --hue: var(--cd-teal);
+}
+
+.cd-icon[data-icon='returns'] {
+  --hue: var(--cd-amber);
+}
+
+.cd-icon[data-icon='subscription'] {
+  --hue: var(--cd-green);
+}
+
+.cd-recent {
+  overflow-x: auto;
+}
+
+.cd-recent table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.cd-recent th,
+.cd-recent td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cd-recent th {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.cd-recent .cd-recent-name {
+  white-space: normal;
+}
+
+/* 차트 색. 일별 입고는 파랑, 출고는 초록 */
+.ch-grid-2 .ch-columns i {
+  background: var(--cd-blue);
+}
+
+.ch-grid-2 > :nth-child(2) .ch-columns i {
+  background: var(--cd-green);
+}
+
+.ch-grid-2 .ch-columns span[data-on] i {
+  filter: brightness(0.75);
+}
+
+.cd .ch-bars li:nth-child(5n + 1) i {
+  background: var(--cd-blue);
+}
+
+.cd .ch-bars li:nth-child(5n + 2) i {
+  background: var(--cd-green);
+}
+
+.cd .ch-bars li:nth-child(5n + 3) i {
+  background: var(--cd-violet);
+}
+
+.cd .ch-bars li:nth-child(5n + 4) i {
+  background: var(--cd-amber);
+}
+
+.cd .ch-bars li:nth-child(5n) i {
+  background: var(--cd-pink);
+}
+
+.cd .ch-donut [data-step='0'] {
+  stroke: var(--cd-amber);
+  background: var(--cd-amber);
+}
+
+.cd .ch-donut [data-step='1'] {
+  stroke: var(--cd-blue);
+  background: var(--cd-blue);
+}
+
+.cd .ch-donut [data-step='2'] {
+  stroke: var(--cd-violet);
+  background: var(--cd-violet);
+}
+
+/* 좁은 카드에서 도넛 항목 이름의 한 글자씩 줄바꿈 방지 */
+.cd .ch-donut {
+  grid-template-columns: minmax(90px, 170px) minmax(170px, 1fr);
+  gap: var(--space-3);
+}
+
+.cd .ch-line path {
+  stroke: var(--cd-teal);
+}
+
+.cd .ch-dot {
+  background: var(--cd-teal);
+}
+
+/* 고정 공지 앞의 빨간 점 */
+.cd-pin {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-error);
+  vertical-align: middle;
+}
+
+/* 확인할 일의 제목은 본문 색, 상태 색은 건수와 왼쪽 띠 */
+.cd-checks .kpi[data-tone] small {
+  color: var(--color-text);
+}
+
+/* 수치와 단위는 한 줄 */
+.cd-kpis .kpi strong {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.cd-kpis .kpi:has(.cd-icon) {
+  column-gap: 8px;
+  padding-inline: 12px;
 }
