@@ -14,6 +14,7 @@ export default function OrderForm({ order, onClose, onSaved }) {
   const [lines, setLines] = useState(order?.lineDetailRes ?? [newLine()])
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
+  const confirmation = useRef(null)
   const [failure, setFailure] = useState('')
   const today = localNow().slice(0, 10)
   const [suppliers, products] = data ?? [[], []]
@@ -25,6 +26,11 @@ export default function OrderForm({ order, onClose, onSaved }) {
   async function submit(event) {
     event.preventDefault()
     if (submitting.current) return
+    if (!order && !confirmation.current.open) {
+      confirmation.current.showModal()
+      return
+    }
+    confirmation.current?.close()
     const form = new FormData(event.currentTarget)
     const supplierId = Number(form.get('supplierId'))
     const expectedDate = form.get('expectedDate')
@@ -107,6 +113,15 @@ export default function OrderForm({ order, onClose, onSaved }) {
             <strong>총 예정 수량 {lines.reduce((sum, line) => sum + Number(line.expectedQuantity), 0)}개</strong>
             <button type="submit" disabled={busy}>{busy ? '저장 중…' : order ? '변경 저장' : '입고 요청 등록'}</button>
           </div>
+          {!order && <dialog ref={confirmation} className="receiving-confirm"
+            aria-labelledby="receiving-confirm-title" aria-describedby="receiving-confirm-message">
+            <h2 id="receiving-confirm-title">입고 요청을 등록할까요?</h2>
+            <p id="receiving-confirm-message">등록한 요청서는 삭제할 수 없습니다. 검수 전에는 내용을 수정하거나 요청을 취소할 수 있습니다.</p>
+            <div className="inbound-toolbar">
+              <button type="button" onClick={() => confirmation.current.close()}>돌아가기</button>
+              <button type="submit">입고 요청 등록</button>
+            </div>
+          </dialog>}
         </form>}
     </div>
   )
