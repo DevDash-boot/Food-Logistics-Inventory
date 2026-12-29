@@ -28,7 +28,7 @@ export async function issueBillingKey(plan) {
   if (!storeId || !channelKey) throw new Error('포트원 테스트 채널 설정이 필요합니다.')
   const sdk = await loadSdk()
   const result = await sdk.requestIssueBillingKey({
-    storeId, channelKey, billingKeyMethod: 'CARD', issueId: `issue-${crypto.randomUUID()}`,
+    storeId, channelKey, billingKeyMethod: 'EASY_PAY', issueId: `issue-${crypto.randomUUID()}`,
     issueName: plan.name, displayAmount: Number(plan.monthlyPrice), currency: 'KRW',
   })
   if (!result || result.code || !result.billingKey) {

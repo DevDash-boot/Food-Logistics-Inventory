@@ -375,7 +375,7 @@ docs:
 
 - path: docs/테스트/자동/returnquality.md
   title: 자동 테스트 returnquality — 반품·검수
-  summary: 반품 접수와 검수 테스트 클래스와 실행 명령
+  summary: 반품 접수·검수·재입고·격리·폐기와 만료 재고 폐기의 자동 테스트 결과, MySQL 검증 및 실행 명령
   keywords:
   - 자동 테스트
   - returnquality
