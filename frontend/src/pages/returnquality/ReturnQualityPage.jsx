@@ -8,7 +8,7 @@ import { useAuth } from '../../auth/useAuth.js'
 import { hasRole, ADMIN } from '../../auth/roles.js'
 import { useRead, useAction, allPages, dateTime } from '../inventory/model.js'
 import { Dialog, Field, Notice, Paged, Result, Table } from '../inventory/Shared.jsx'
-import DashboardHeader, { DqIcon, MetricCard, StatusPill } from '../subscription/DashboardHeader.jsx'
+import { DqIcon, MetricCard, StatusPill } from '../subscription/DashboardHeader.jsx'
 import '../subscription/dq.css'
 import { confirmDialog } from '../../components/feedback.js'
 
@@ -260,12 +260,17 @@ export default function ReturnQualityPage() {
   const overview = useRead(loadReturnOverview)
   const counts = overview.data
   function refreshReturns() { read.refresh(); overview.refresh() }
-  return <div className="inv iv dq-page">
-    <DashboardHeader kind="returns" eyebrow="RETURN OPERATIONS" title="반품·품질 관리" description="반품 접수부터 검수와 재입고·격리·폐기까지 한곳에서 관리합니다.">
-      <button className="primary" onClick={() => setSelected('new')}>＋ 반품 접수</button>
-    </DashboardHeader>
+  return <div className="inv iv dq-page dq-return-page">
     <section className="dq-overview" aria-label="전체 반품 현황">
-      <div className="dq-overview-heading"><span className="dq-kicker">OPERATIONS SNAPSHOT</span><span>전체 반품 기준</span></div>
+      <div className="dq-overview-heading">
+        <div>
+          <h1 className="dq-return-heading">반품·품질</h1>
+          <p className="dq-return-description">반품 접수 목록에서 상세 보기를 눌러 검수하고 재입고·격리·폐기를 처리할 수 있습니다.</p>
+        </div>
+        <div className="dq-return-overview-actions">
+          <button type="button" className="primary" onClick={() => setSelected('new')}>＋ 반품 접수</button>
+        </div>
+      </div>
       {overview.error && <p role="alert">{overview.error} <button type="button" onClick={overview.refresh}>다시 조회</button></p>}
       <div className="dq-metric-grid">
         <MetricCard icon="box" tone="blue" label="전체 반품" value={counts?.total ?? '—'} caption="전체 상태 합계" />
@@ -276,7 +281,8 @@ export default function ReturnQualityPage() {
     </section>
     <section className="dq-section">
       <div className="dq-section-title"><span className="dq-section-icon"><DqIcon name="receipt" /></span>
-        <div><span className="dq-kicker">RETURN REGISTER</span><h2>반품 접수 목록</h2></div></div>
+        <div><span className="dq-kicker">RETURN REGISTER</span><h2>반품 접수 목록</h2></div>
+      </div>
       <div className="dq-tabs" aria-label="반품 상태 필터">{Object.entries({ '': '전체', ...statuses }).map(([v, label]) =>
         <button key={v} aria-pressed={status === v} onClick={() => { setStatus(v); setPage(0) }}>{label}</button>)}</div>
       <StableResults read={read}>
