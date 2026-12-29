@@ -189,21 +189,20 @@ function OutboundPage({ stage }) {
             ~
             <input type="date" aria-label="종료 출고일" value={to} min={from || undefined} onChange={(e) => change(setTo)(e.target.value)} />
           </label>
+          <div className="ob-chips ob-priority-chips" role="group" aria-label="우선순위">
+            {[false, true].map((value) => (
+              <button
+                key={String(value)}
+                type="button"
+                className="ob-chip"
+                aria-pressed={urgent === value}
+                onClick={() => selectUrgent(value)}
+              >
+                {value ? '긴급' : '전체'}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-
-      <div className="ob-chips ob-chips-above" role="group" aria-label="우선순위">
-        {[false, true].map((value) => (
-          <button
-            key={String(value)}
-            type="button"
-            className="ob-chip"
-            aria-pressed={urgent === value}
-            onClick={() => selectUrgent(value)}
-          >
-            {value ? '긴급' : '전체'}
-          </button>
-        ))}
       </div>
 
       <ErrorText>{invalidRange && '시작일은 종료일보다 늦을 수 없습니다.'}</ErrorText>

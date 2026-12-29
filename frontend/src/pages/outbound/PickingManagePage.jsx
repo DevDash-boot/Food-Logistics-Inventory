@@ -189,7 +189,7 @@ function PickingManagePage() {
               </div>
             )}
             {daily && (
-              <div className="ob-table-wrap">
+              <div className="ob-table-wrap pk-daily">
                 <h3>{daily.worker.assigneeName} 일자별 추이</h3>
                 <table className="ob-table">
                   <thead>

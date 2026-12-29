@@ -26,6 +26,7 @@ function PickingTaskBoard({ onChanged }) {
   const { user } = useAuth()
   const canWork = hasRole(user, OUTBOUND_WORKERS)
   const [status, setStatus] = useState('PENDING')
+  const [urgent, setUrgent] = useState(false)
   const [tasks, setTasks] = useState(null)
   const [page, setPage] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
@@ -41,14 +42,14 @@ function PickingTaskBoard({ onChanged }) {
 
   // 작업 목록과, 목록에 있는 작업이 속한 묶음을 함께 읽는다.
   const load = useCallback(async () => {
-    const result = await fetchPickingTasks({ status, page, size: 50 })
+    const result = await fetchPickingTasks({ status, priority: urgent ? 'HIGH' : '', page, size: 50 })
     const waveIds = [...new Set(result.content.map((task) => task.waveId).filter(Boolean))]
     return {
       tasks: result.content,
       totalPages: result.totalPages,
       waves: await Promise.all(waveIds.map(fetchPickingWave)),
     }
-  }, [status, page])
+  }, [status, urgent, page])
 
   const show = useCallback((result) => {
     setTasks(result.tasks)
@@ -60,12 +61,13 @@ function PickingTaskBoard({ onChanged }) {
   }, [])
 
   // 다른 목록을 읽기 전에 이전 목록 비우기
-  const changeList = (nextStatus, nextPage) => {
+  const changeList = (nextStatus, nextPage, nextUrgent = urgent) => {
     setTasks(null)
     setWaves([])
     setSelected([])
     setFailure(null)
     setStatus(nextStatus)
+    setUrgent(nextUrgent)
     setPage(nextPage)
   }
 
@@ -162,13 +164,27 @@ function PickingTaskBoard({ onChanged }) {
         ))}
       </div>
 
+      <div className="ob-chips" role="group" aria-label="피킹 우선순위">
+        {[false, true].map((value) => (
+          <button
+            key={String(value)}
+            type="button"
+            className="ob-chip"
+            aria-pressed={urgent === value}
+            onClick={() => urgent !== value && changeList(status, 0, value)}
+          >
+            {value ? '긴급' : '전체'}
+          </button>
+        ))}
+      </div>
+
       <ErrorText>{error}</ErrorText>
       {!failedCardShown && <ErrorText>{failure?.text}</ErrorText>}
 
       {!tasks ? (
         !error && <Loading />
       ) : tasks.length === 0 ? (
-        <Empty>{PICKING_STATUS_LABELS[status]} 상태의 피킹 작업이 없습니다.</Empty>
+        <Empty>{PICKING_STATUS_LABELS[status]} 상태의 {urgent && '긴급 '}피킹 작업이 없습니다.</Empty>
       ) : (
         <>
           {canWork && selected.length >= 2 && (

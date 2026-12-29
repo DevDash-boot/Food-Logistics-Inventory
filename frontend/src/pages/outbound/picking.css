@@ -33,6 +33,16 @@
   font-size: 1rem;
 }
 
+/* 생산성 표 아래 일자별 추이 */
+.pk-daily {
+  margin-top: var(--space-4);
+}
+
+.pk-daily h3 {
+  margin: var(--space-3);
+  font-size: 1rem;
+}
+
 .pk-assignee {
   width: 10rem;
 }
