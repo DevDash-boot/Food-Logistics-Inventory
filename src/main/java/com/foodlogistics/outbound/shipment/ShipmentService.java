@@ -132,6 +132,7 @@ public class ShipmentService {
                 })
                 .toList();
         return new ShipmentRes.ShipmentDto(outboundOrder.getId(), outboundOrder.getStatus(),
-                outboundOrder.getShippedAt(), confirmedById, confirmedByName, lines);
+                outboundOrder.getShippedAt(), confirmedById, confirmedByName,
+                outboundOrder.getShippedCustomerName(), outboundOrder.getShippedCustomerAddress(), lines);
     }
 }

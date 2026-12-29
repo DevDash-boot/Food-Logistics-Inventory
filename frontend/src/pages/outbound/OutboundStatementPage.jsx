@@ -12,13 +12,12 @@ async function load(id) {
   if (order.status !== 'SHIPPED') {
     return { order }
   }
-  const [shipment, task, allocations, products, customers] = await Promise.all([
+  const [shipment, task, allocations, products] = await Promise.all([
     api.fetchShipment(id),
     api.fetchPickingTask(id),
     api.fetchAllocations(id),
     // SKU 표시용, 실패해도 인쇄 가능
     api.fetchProducts().catch(() => []),
-    api.fetchAllCustomers(),
   ])
   // 확정 결과에는 상품이 없어 할당과 요청 상품을 따라가 찾는다
   const productOf = (line) => {
@@ -30,7 +29,7 @@ async function load(id) {
   const lines = (task?.lines ?? [])
     .filter((line) => line.quantity > 0)
     .map((line) => ({ ...line, product: productOf(line) }))
-  return { order, shipment, lines, customer: customers.find((item) => item.id === order.customerId) }
+  return { order, shipment, lines }
 }
 
 // 출고처에 전달하는 출고 명세서. 확정한 출고만 인쇄한다
@@ -68,7 +67,7 @@ function OutboundStatementPage() {
     )
   }
 
-  const { order, shipment, lines, customer } = data
+  const { order, shipment, lines } = data
   const total = shipment.lines.reduce((sum, line) => sum + line.quantity, 0)
 
   return (
@@ -101,11 +100,11 @@ function OutboundStatementPage() {
           </div>
           <div>
             <dt>받는 곳</dt>
-            <dd>{order.customerName}</dd>
+            <dd>{shipment.customerName}</dd>
           </div>
           <div>
             <dt>주소</dt>
-            <dd>{customer?.address || '등록된 주소 없음'}</dd>
+            <dd>{shipment.customerAddress || '등록된 주소 없음'}</dd>
           </div>
         </dl>
 
