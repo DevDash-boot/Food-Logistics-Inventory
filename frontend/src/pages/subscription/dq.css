@@ -219,6 +219,19 @@
 .dq-return-result div, .dq-return-quantities label { display: grid; gap: 5px; }
 .dq-return-result small, .dq-return-quantities small { color: #526b7d; font-weight: 500; }
 .dq-return-quantities { display: grid; gap: 12px; }
+.dq-page .dq-detail-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 7px 11px;
+  border: 1px solid #bdd2e6;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #275588;
+  font-weight: 700;
+}
+.dq-page .dq-detail-button:hover { background: #dfeeff; }
 .dq-actions, .dq-plans { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-3) 0 0; }
 .dq-plans { align-items: stretch; gap: var(--space-3); }
 .dq-plans article {

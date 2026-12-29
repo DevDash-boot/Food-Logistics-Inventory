@@ -17,6 +17,18 @@ const shippedOrders = () => allPages(fetchOrders, { status: 'SHIPPED', size: 100
 const listReturns = (page, status) => api.fetchReturns({ page, size: 20, sort: 'id,desc', status })
 const number = value => Number(value)
 
+// 목록의 페이지·상태 필터와 무관하게 전체 반품 상태를 집계한다.
+async function loadReturnOverview() {
+  const rows = await allPages(api.fetchReturns, { size: 100, sort: 'id,desc' })
+  const counts = { total: rows.length, requested: 0, inspecting: 0, finished: 0 }
+  for (const row of rows) {
+    if (row.status === 'REQUESTED') counts.requested++
+    else if (row.status === 'INSPECTING') counts.inspecting++
+    else if (['RESTOCKED', 'QUARANTINED', 'DISPOSED', 'REJECTED'].includes(row.status)) counts.finished++
+  }
+  return counts
+}
+
 // 실제 출고 LOT와 기존 반품을 기준으로 상품별 접수 가능 수량을 계산한다.
 async function returnAvailability(outboundId) {
   const [shipment, previous, products] = await Promise.all([
@@ -244,19 +256,21 @@ export default function ReturnQualityPage() {
   const [status, setStatus] = useState('')
   const [selected, setSelected] = useState(null)
   const read = useReturnList(page, status)
-  const rows = read.data?.content
-  const count = values => rows ? rows.filter(row => values.includes(row.status)).length : '—'
+  const overview = useRead(loadReturnOverview)
+  const counts = overview.data
+  function refreshReturns() { read.refresh(); overview.refresh() }
   return <div className="inv iv dq-page">
     <DashboardHeader kind="returns" eyebrow="RETURN OPERATIONS" title="반품·품질 관리" description="반품 접수부터 검수와 재입고·격리·폐기까지 한곳에서 관리합니다.">
       <button className="primary" onClick={() => setSelected('new')}>＋ 반품 접수</button>
     </DashboardHeader>
-    <section className="dq-overview" aria-label="표시된 반품 현황">
-      <div className="dq-overview-heading"><span className="dq-kicker">OPERATIONS SNAPSHOT</span><span>현재 페이지 기준</span></div>
+    <section className="dq-overview" aria-label="전체 반품 현황">
+      <div className="dq-overview-heading"><span className="dq-kicker">OPERATIONS SNAPSHOT</span><span>전체 반품 기준</span></div>
+      {overview.error && <p role="alert">{overview.error} <button type="button" onClick={overview.refresh}>다시 조회</button></p>}
       <div className="dq-metric-grid">
-        <MetricCard icon="box" tone="blue" label="표시된 반품" value={rows?.length ?? '—'} caption="현재 조회 페이지" />
-        <MetricCard icon="clock" tone="amber" label="접수 대기" value={count(['REQUESTED'])} caption="검수 전" />
-        <MetricCard icon="inspect" tone="violet" label="검수·처리 중" value={count(['INSPECTING'])} caption="판정 및 후속 처리" />
-        <MetricCard icon="check" tone="green" label="처리 종료" value={count(['RESTOCKED', 'QUARANTINED', 'DISPOSED', 'REJECTED'])} caption="종료 상태 합계" />
+        <MetricCard icon="box" tone="blue" label="전체 반품" value={counts?.total ?? '—'} caption="전체 상태 합계" />
+        <MetricCard icon="clock" tone="amber" label="접수 대기" value={counts?.requested ?? '—'} caption="검수 전" />
+        <MetricCard icon="inspect" tone="violet" label="검수·처리 중" value={counts?.inspecting ?? '—'} caption="판정 및 후속 처리" />
+        <MetricCard icon="check" tone="green" label="처리 종료" value={counts?.finished ?? '—'} caption="종료 상태 합계" />
       </div>
     </section>
     <section className="dq-section">
@@ -265,12 +279,13 @@ export default function ReturnQualityPage() {
       <div className="dq-tabs" aria-label="반품 상태 필터">{Object.entries({ '': '전체', ...statuses }).map(([v, label]) =>
         <button key={v} aria-pressed={status === v} onClick={() => { setStatus(v); setPage(0) }}>{label}</button>)}</div>
       <StableResults read={read}>
-        <Paged read={read} setPage={setPage} headers={['반품 번호', '원출고', '사유', '상태']}
-          render={r => [<button className="link" onClick={() => setSelected(r.id)}>#{r.id}</button>, `#${r.outboundOrderId}`, r.reason,
-            <StatusPill value={r.status}>{statuses[r.status] ?? r.status}</StatusPill>]} />
+        <Paged read={read} setPage={setPage} headers={['반품 번호', '원출고', '사유', '상태', '상세']}
+          render={r => [`#${r.id}`, `#${r.outboundOrderId}`, r.reason,
+            <StatusPill value={r.status}>{statuses[r.status] ?? r.status}</StatusPill>,
+            <button type="button" className="dq-detail-button" onClick={() => setSelected(r.id)} aria-label={`반품 #${r.id} 상세 보기`}>상세 보기 <span aria-hidden="true">→</span></button>]} />
       </StableResults>
     </section>
-    {selected === 'new' ? <Create close={() => setSelected(null)} done={r => { setPage(0); setStatus(''); read.refresh(); setSelected(r.id) }} />
-      : selected && <Detail id={selected} close={() => setSelected(null)} changed={read.refresh} />}
+    {selected === 'new' ? <Create close={() => setSelected(null)} done={r => { setPage(0); setStatus(''); refreshReturns(); setSelected(r.id) }} />
+      : selected && <Detail id={selected} close={() => setSelected(null)} changed={refreshReturns} />}
   </div>
 }
