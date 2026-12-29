@@ -214,6 +214,36 @@ class LotTraceApiTest {
         expectNoShipments(lotA);
     }
 
+    // ---------- LOT 후보 검색 ----------
+
+    @Test
+    void LOT_번호_일부로_찾고_출고된_LOT가_먼저_나온다() throws Exception {
+        stock(1, lotA, 30, 10);
+        ship(newOrder(customer), 10);
+
+        search("lot-")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].lotId").value(lotA))
+                .andExpect(jsonPath("$.data[0].productName").value("우유"))
+                .andExpect(jsonPath("$.data[0].shippedCount").value(1))
+                .andExpect(jsonPath("$.data[1].shippedCount").value(0));
+        search("-B").andExpect(jsonPath("$.data[0].lotId").value(lotB));
+        search("없는번호").andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void 다른_조직의_LOT는_검색되지_않는다() throws Exception {
+        Organization other = organizationRepository.save(new Organization(null, OrganizationStatus.ACTIVE, "다른 조직"));
+        saveLot(saveProduct(other), "LOT-OTHER");
+
+        search("OTHER").andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    private ResultActions search(String keyword) throws Exception {
+        return mockMvc.perform(get("/api/outbound-orders/lot-trace/lots").param("keyword", keyword));
+    }
+
     // ---------- 권한·조직·입력 ----------
 
     @Test

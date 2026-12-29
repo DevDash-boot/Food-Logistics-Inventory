@@ -344,7 +344,7 @@ class OutboundOrderServiceTest {
 
         PageResponse<OrderDto> all = outboundOrderService.search(
                 orgId,
-                new OutboundOrderReq.SearchDto(null, null, null, null, null),
+                new OutboundOrderReq.SearchDto(null, null, null, null, null, null, null),
                 PageRequest.of(0, 20)
         );
 
@@ -447,7 +447,7 @@ class OutboundOrderServiceTest {
 
         PageResponse<OrderDto> all = outboundOrderService.search(
                 orgId,
-                new OutboundOrderReq.SearchDto(null, null, null, null, null),
+                new OutboundOrderReq.SearchDto(null, null, null, null, null, null, null),
                 PageRequest.of(0, 20)
         );
 
@@ -459,7 +459,7 @@ class OutboundOrderServiceTest {
                         null,
                         null,
                         null
-                ),
+                , null, null),
                 PageRequest.of(0, 20)
         );
 
@@ -471,7 +471,7 @@ class OutboundOrderServiceTest {
                         LocalDate.now(BUSINESS_ZONE).plusDays(10),
                         null,
                         null
-                ),
+                , null, null),
                 PageRequest.of(0, 20)
         );
 

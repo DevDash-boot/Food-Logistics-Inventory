@@ -1026,7 +1026,7 @@ LOT 상세의 `data` 예시
 | Method | Path | 설명 |
 |---|---|---|
 | POST | `/api/outbound-orders` | 출고 요청 등록(출고처 `customerId` 필수, #8) |
-| GET | `/api/outbound-orders?status=&priority=&dueFilter=&from=&to=&page=&size=` | 출고 요청 목록. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. `dueFilter`(#8)는 `OVERDUE`(오늘 0시 이전), `TODAY`(오늘), `SOON`(내일부터 3일 안)이고 출고 완료·취소 요청은 빼며 `from`·`to`와 함께 쓰면 겹치는 구간만 남는다. 없는 값은 400 `INVALID_REQUEST`(#9). 정렬 값이 같은 요청은 최근 등록순(`id` 내림차순)이다 |
+| GET | `/api/outbound-orders?status=&priority=&dueFilter=&openOnly=&pickedOn=&from=&to=&page=&size=` | 출고 요청 목록. `openOnly=true`는 출고 완료·취소 요청을 빼고, `pickedOn`(날짜)은 그날 피킹을 완료한 요청만 남긴다. `priority`(`HIGH`·`NORMAL`·`LOW`)는 선택이고 생략하면 전체다. `dueFilter`(#8)는 `OVERDUE`(오늘 0시 이전), `TODAY`(오늘), `SOON`(내일부터 3일 안)이고 출고 완료·취소 요청은 빼며 `from`·`to`와 함께 쓰면 겹치는 구간만 남는다. 없는 값은 400 `INVALID_REQUEST`(#9). 정렬 값이 같은 요청은 최근 등록순(`id` 내림차순)이다 |
 | GET | `/api/outbound-orders/{id}` | 출고 요청 상세 |
 | PATCH | `/api/outbound-orders/{id}` | 출고 요청일·출고처·우선순위·상품 수량을 한 번에 변경(접수 상태만, #8) |
 | POST | `/api/outbound-orders/{id}/copy` | 지난 출고 요청 복사(`201`, #8) |
@@ -1042,6 +1042,7 @@ LOT 상세의 `data` 예시
 | POST | `/api/outbound-orders/allocate-batch` | 여러 출고 요청 일괄 할당(#6). 출고 날짜(`requestedDate`의 날짜)가 빠른 순, 같으면 우선순위가 높은 순, 같으면 출고일시가 빠른 순, 같으면 등록순으로 처리한다 |
 | POST | `/api/outbound-orders/{id}/release` | 할당 해제(해제 후 재할당, #6) |
 | GET | `/api/outbound-orders/lot-trace?lotId=` | LOT별 출고처 추적(출고 확정 건만, #8) |
+| GET | `/api/outbound-orders/lot-trace/lots?keyword=` | 추적할 LOT 후보 검색(#8). LOT 번호에 `keyword`가 들어간 같은 조직 LOT를 대소문자 구분 없이 최대 20건 준다. 출고된 적 있는 LOT가 먼저이고 그 안에서는 최근 등록순이다. `keyword`가 비면 전체에서 고른다. 응답 `[{ lotId, lotNumber, productName, shippedCount }]` |
 | GET | `/api/outbound-orders/summary` | 출고 현황 요약(#8, #9). `statusCounts`(상태별 건수), `todayScheduled`(오늘 출고 예정), `urgentPending`(우선순위 `HIGH`이고 출고 완료·취소가 아닌 요청 수, 출고일 무관), `todayPickingCompleted`(오늘 완료한 피킹 작업 수), `overdue`(납기 초과 진행 중 요청 수, #8) |
 | POST | `/api/lot-recalls` | LOT 리콜 등록(`ORG_ADMIN`, `201`, #8) |
 | POST | `/api/lot-recalls/{id}/release` | LOT 리콜 해제(`ORG_ADMIN`, `200`, #8) |
@@ -1051,7 +1052,7 @@ LOT 상세의 `data` 예시
 | PATCH | `/api/customers/{id}` | 출고처 이름·주소 수정(#8) |
 | POST | `/api/customers/{id}/deactivate` | 출고처 사용 중지(#8) |
 | POST | `/api/customers/{id}/activate` | 출고처 다시 사용(#8) |
-| GET | `/api/picking-tasks?status=&outboundOrderId=&priority=&page=&size=` | 피킹 작업 목록(#9). `priority`(`HIGH`·`NORMAL`·`LOW`, 선택)는 출고 요청의 우선순위로 거른다. 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순으로 고정되고 `sort`는 순서에 영향이 없다 |
+| GET | `/api/picking-tasks?status=&outboundOrderId=&priority=&page=&size=` | 피킹 작업 목록(#9). `priority`(`HIGH`·`NORMAL`·`LOW`, 선택)는 출고 요청의 우선순위로 거른다. 출고 날짜(`requestedDate`의 날짜) 빠른 순, 같으면 우선순위 높은 순(상→중→하), 같으면 출고일시 빠른 순, 같으면 출고 요청 등록순이고 `sort`는 순서에 영향이 없다. `byNumber=true`면 작업 번호순이며 피킹 화면의 기본값이다. 응답에는 출고 일시 `requestedDate`가 들어간다 |
 | GET | `/api/picking-tasks/productivity?from=&to=` | 작업자별 피킹 생산성(#9). 완료일 기준 기간(`yyyy-MM-dd`, 선택, `to` 포함). 응답 `assigneeId`, `assigneeName`, `completedCount`, `averageSeconds`(시작→완료 평균 초), `shortRate`(부족 라인/전체 라인, 0.0~1.0). `from`이 `to`보다 늦으면 400 |
 | GET | `/api/picking-tasks/productivity/daily?from=&to=&assigneeId=` | 생산성 일자별 추이(#9). `from`·`to`(`yyyy-MM-dd`)는 필수이고 둘 다 포함, 최대 92일. `assigneeId`는 선택(특정 작업자만). 응답 `[{ date, completedCount, averageSeconds, shortRate }]`를 날짜 오름차순으로 주며 작업이 없는 날은 0으로 채운다. 기간 누락·역전·92일 초과는 400 `VALIDATION_FAILED` |
 | GET | `/api/picking-tasks/stalled?minutes=60` | 오래 방치된 진행 중 작업(#9). 시작한 지 `minutes`분(기본 60, 1 이상)이 넘은 `IN_PROGRESS` 작업을 오래된 순으로. 응답 `[{ taskId, outboundOrderId, assigneeId, assigneeName, startedAt, elapsedMinutes }]`. 담당자 재배정(`PATCH .../assignee`)과 이어 쓴다. 기준이 1 미만이면 400 `VALIDATION_FAILED` |
@@ -1334,6 +1335,7 @@ API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목�
 | 상세 | 목록 항목, `content`, `updatedAt`, `comments`(최신순, 공지는 빈 목록). 인수인계 상세·수정·상태 변경 응답에 댓글을 담는다 |
 | 댓글 | `id`, `writerId`, `writerName`, `content`, `createdAt`, `updatedAt`(수정한 적 없으면 `null`) |
 
+- 공지 작성·수정의 `category`(`INBOUND`·`INVENTORY`·`OUTBOUND`·`QUALITY`)는 대상 파트 표시이며 생략하거나 `null`이면 전체다. 조회 권한은 바꾸지 않는다.
 - `GET /api/notices/pinned`는 오늘이 노출 기간 안인 고정 공지만 돌려준다. 시작일과 종료일 당일도 포함하며 기간이 없으면 항상 나온다. 목록과 상세에서는 기간 밖 공지도 보인다.
 
 #### 상태 코드

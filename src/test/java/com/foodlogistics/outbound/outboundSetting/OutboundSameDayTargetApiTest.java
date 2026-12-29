@@ -135,6 +135,16 @@ class OutboundSameDayTargetApiTest {
                 .containsExactly(first, sameTimeSameDay, laterSameDay);
     }
 
+    @Test
+    void 번호순을_고르면_출고일과_우선순위에_상관없이_작업_번호순이다() {
+        Long first = task(OutboundPriority.LOW, false, REQUESTED_AT.plusDays(3));
+        Long second = task(OutboundPriority.HIGH, false, REQUESTED_AT);
+
+        assertThat(pickingRepository.search(organization.getId(), null, null, null, true, PageRequest.of(0, 10)))
+                .extracting(PickingTask::getId)
+                .containsExactly(first, second);
+    }
+
     private void at(String time) {
         given(clock.getZone()).willReturn(ZONE);
         given(clock.instant()).willReturn(

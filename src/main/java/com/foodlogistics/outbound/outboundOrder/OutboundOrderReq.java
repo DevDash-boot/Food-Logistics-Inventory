@@ -41,7 +41,11 @@ public class OutboundOrderReq {
             @Schema(description = "출고 우선순위(HIGH 상, NORMAL 중, LOW 하). 생략하면 전체")
             OutboundPriority priority,
             @Schema(description = "납기 조건(OVERDUE 오늘 이전, TODAY 오늘, SOON 내일부터 3일 안). 출고 완료·취소 요청은 제외. 생략하면 전체")
-            OutboundDueFilter dueFilter) {}
+            OutboundDueFilter dueFilter,
+            @Schema(description = "true면 출고 완료·취소를 뺀 진행 중 요청만")
+            Boolean openOnly,
+            @Schema(description = "이 날짜에 피킹을 완료한 요청만. 생략하면 전체")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate pickedOn) {}
 
     // 출고 요청 상품 수량 수정
     @Schema(name = "OutboundOrderChangeQuantityDto")

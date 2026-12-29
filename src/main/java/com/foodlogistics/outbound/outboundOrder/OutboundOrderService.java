@@ -190,25 +190,29 @@ public class OutboundOrderService {
         LocalDateTime from = searchDto.from() == null ? null : searchDto.from().atStartOfDay();
         LocalDateTime toExclusive = searchDto.to() == null ? null : searchDto.to().plusDays(1).atStartOfDay();
         // 납기 조건은 날짜 범위와 겹치는 구간만 남기고 진행 중인 요청만 본다
-        boolean openOnly = searchDto.dueFilter() != null;
-        if (openOnly) {
+        boolean openOnly = searchDto.dueFilter() != null || Boolean.TRUE.equals(searchDto.openOnly());
+        if (searchDto.dueFilter() != null) {
             LocalDateTime todayStart = LocalDate.now(outboundClock).atStartOfDay();
             from = laterOf(from, dueFrom(searchDto.dueFilter(), todayStart));
             toExclusive = earlierOf(toExclusive, dueToExclusive(searchDto.dueFilter(), todayStart));
         }
+        LocalDateTime pickedFrom = searchDto.pickedOn() == null ? null : searchDto.pickedOn().atStartOfDay();
+        LocalDateTime pickedTo = pickedFrom == null ? null : pickedFrom.plusDays(1);
         Sort.Order priorityOrder = pageable.getSort().getOrderFor("priority");
         Page<OutboundOrder> pages;
         if (priorityOrder != null) {
             Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
             int sign = priorityOrder.isAscending() ? 1 : -1;
             pages = outboundOrderRepository.searchOrderedByPriority(organizationId, searchDto.status(),
-                    from, toExclusive, searchDto.priority(), sign, openOnly, unsorted);
+                    from, toExclusive, searchDto.priority(), sign, openOnly,
+                    pickedFrom, pickedTo, unsorted);
         } else {
             // 목록 순서 고정용 id 정렬
             Pageable ordered = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                     pageable.getSort().and(Sort.by(Sort.Direction.DESC, "id")));
             pages = outboundOrderRepository.search(organizationId, searchDto.status(),
-                    from, toExclusive, searchDto.priority(), openOnly, ordered);
+                    from, toExclusive, searchDto.priority(), openOnly,
+                    pickedFrom, pickedTo, ordered);
         }
         return PageResponse.from(pages.map(OutboundOrderRes.OrderDto::new));
     }

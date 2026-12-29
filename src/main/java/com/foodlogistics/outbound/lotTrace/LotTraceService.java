@@ -7,6 +7,7 @@ import com.foodlogistics.outbound.allocation.AllocationRepository;
 import com.foodlogistics.outbound.outboundOrder.OutboundOrder;
 import com.foodlogistics.outbound.picking.PickingLine;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +21,11 @@ import java.util.Map;
 // LOT별 출고처 추적 서비스
 public class LotTraceService {
     private final AllocationRepository allocationRepository;
+
+    // LOT 번호 일부로 추적 후보 20건
+    public List<LotTraceRes.LotDto> searchLots(Long organizationId, String keyword) {
+        return allocationRepository.searchLots(organizationId, keyword.strip(), PageRequest.of(0, 20));
+    }
 
     // LOT가 나간 출고처·수량·출고일 조회
     public LotTraceRes.TraceDto trace(Long organizationId, Long lotId) {
