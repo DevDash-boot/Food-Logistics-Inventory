@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @SpringBootTest(properties = {
@@ -562,7 +563,7 @@ class SubscriptionServiceTest {
                     );
                 });
 
-        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), reason))
+        given(portOnePaymentGateway.cancelPayment(eq(fixture.paymentId()), eq(reason), anyString()))
                 .willReturn(new PortOnePaymentGateway.CancellationDetails("REQUESTED"));
 
         var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
@@ -598,15 +599,8 @@ class SubscriptionServiceTest {
             assertThat(first.get(15, java.util.concurrent.TimeUnit.SECONDS).status())
                     .isEqualTo(PaymentStatus.REFUND_PENDING);
 
-            assertThatThrownBy(() -> second.get(15, java.util.concurrent.TimeUnit.SECONDS))
-                    .isInstanceOfSatisfying(
-                            java.util.concurrent.ExecutionException.class,
-                            exception -> assertThat(exception.getCause())
-                                    .isInstanceOfSatisfying(ApiException.class, apiException ->
-                                            assertThat(apiException.getErrorCode())
-                                                    .isEqualTo(ErrorCode.DUPLICATE_REQUEST)
-                                    )
-                    );
+            assertThat(second.get(15, java.util.concurrent.TimeUnit.SECONDS).status())
+                    .isEqualTo(PaymentStatus.REFUND_PENDING);
         } finally {
             releaseFirstLookup.countDown();
             executor.shutdownNow();
@@ -616,8 +610,11 @@ class SubscriptionServiceTest {
                 .orElseThrow().getStatus())
                 .isEqualTo(PaymentStatus.REFUND_PENDING);
 
-        org.mockito.Mockito.verify(portOnePaymentGateway, org.mockito.Mockito.times(1))
-                .cancelPayment(fixture.paymentId(), reason);
+        // 두 요청이 같은 멱등 키를 보내 포트원에서 한 번만 취소된다.
+        var requestKeys = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(portOnePaymentGateway, times(2))
+                .cancelPayment(eq(fixture.paymentId()), eq(reason), requestKeys.capture());
+        assertThat(requestKeys.getAllValues()).hasSize(2).containsOnly(requestKeys.getValue());
     }
 
     @Test
@@ -637,7 +634,7 @@ class SubscriptionServiceTest {
                                 fixture.paymentId(), "CANCELLED", fixture.amount(), paidAt
                         )
                 );
-        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), "테스트 환불"))
+        given(portOnePaymentGateway.cancelPayment(eq(fixture.paymentId()), eq("테스트 환불"), anyString()))
                 .willReturn(new PortOnePaymentGateway.CancellationDetails("SUCCEEDED"));
 
         PaymentRes result = paymentRefundService.refund(
@@ -653,7 +650,7 @@ class SubscriptionServiceTest {
         assertThat(fixture.subscription().getStatus())
                 .isEqualTo(SubscriptionStatus.CANCELLED);
 
-        verify(portOnePaymentGateway).cancelPayment(fixture.paymentId(), "테스트 환불");
+        verify(portOnePaymentGateway).cancelPayment(eq(fixture.paymentId()), eq("테스트 환불"), anyString());
     }
 
     @Test
@@ -673,7 +670,7 @@ class SubscriptionServiceTest {
                                 fixture.paymentId(), "CANCELLED", fixture.amount(), paidAt
                         )
                 );
-        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), "재환불 테스트"))
+        given(portOnePaymentGateway.cancelPayment(eq(fixture.paymentId()), eq("재환불 테스트"), anyString()))
                 .willReturn(new PortOnePaymentGateway.CancellationDetails("SUCCEEDED"));
 
         paymentRefundService.refund(
@@ -693,7 +690,7 @@ class SubscriptionServiceTest {
                         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.CONFLICT));
 
         verify(portOnePaymentGateway, times(1))
-                .cancelPayment(fixture.paymentId(), "재환불 테스트");
+                .cancelPayment(eq(fixture.paymentId()), eq("재환불 테스트"), anyString());
     }
 
     @Test
@@ -772,7 +769,7 @@ class SubscriptionServiceTest {
                 .willReturn(new PortOnePaymentGateway.PaymentDetails(
                         fixture.paymentId(), "PAID", fixture.amount(), paidAt
                 ));
-        given(portOnePaymentGateway.cancelPayment(fixture.paymentId(), "테스트 환불"))
+        given(portOnePaymentGateway.cancelPayment(eq(fixture.paymentId()), eq("테스트 환불"), anyString()))
                 .willReturn(new PortOnePaymentGateway.CancellationDetails("REQUESTED"));
 
         PaymentRes result = paymentRefundService.refund(
@@ -855,43 +852,145 @@ class SubscriptionServiceTest {
 
         // 포트원에서 이미 취소했으므로 재전송하지 않는다.
         verify(portOnePaymentGateway, never())
-                .cancelPayment(anyString(), anyString());
+                .cancelPayment(anyString(), anyString(), anyString());
     }
 
     @Test
-    void pendingRefundDoesNotSendDuplicateCancellation() {
-        RecoveryFixture fixture = createRecoveryFixture("refund-pending-repeat");
-        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
+    void pendingRefundIsRetriedWithTheSameRequestKey() {
+        RecoveryFixture fixture = createPaidFixture("refund-pending-repeat");
+        givenPortOnePaid(fixture);
+        given(portOnePaymentGateway.cancelPayment(anyString(), anyString(), anyString()))
+                .willThrow(new ResourceAccessException("포트원 응답 시간 초과"))
+                .willAnswer(invocation -> cancelSucceeded(fixture));
 
+        // 취소 응답을 받지 못하면 환불 대기 상태로 남는다.
+        assertThatThrownBy(() -> refund(fixture)).isInstanceOfSatisfying(ApiException.class, exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE));
+        assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+
+        assertThat(refund(fixture).status()).isEqualTo(PaymentStatus.REFUNDED);
+
+        var requestKeys = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(portOnePaymentGateway, times(2))
+                .cancelPayment(anyString(), anyString(), requestKeys.capture());
+        assertThat(requestKeys.getAllValues()).containsOnly(requestKeys.getValue());
+    }
+
+    @Test
+    void failedCancellationReturnsPaymentToPaidAndCanBeRequestedAgain() {
+        RecoveryFixture fixture = createPaidFixture("refund-failed");
+        givenPortOnePaid(fixture);
+        given(portOnePaymentGateway.cancelPayment(anyString(), anyString(), anyString()))
+                .willReturn(new PortOnePaymentGateway.CancellationDetails("FAILED"))
+                .willAnswer(invocation -> cancelSucceeded(fixture));
+
+        assertThatThrownBy(() -> refund(fixture)).isInstanceOf(ApiException.class);
+        assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(fixture.payment().getRefundRequestedAt()).isNull();
+        assertThat(fixture.subscription().getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+
+        assertThat(refund(fixture).status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(auditLogRepository
+                .searchByOrganization(fixture.organization().getId(), PageRequest.of(0, 20)).getContent())
+                .extracting(AuditLog::getAction).contains("PAYMENT_REFUND_FAILED");
+    }
+
+    private RecoveryFixture createPaidFixture(String prefix) {
+        RecoveryFixture fixture = createRecoveryFixture(prefix);
+        java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();
         fixture.payment().markPaid(fixture.amount(), paidAt);
         fixture.subscription().activate(paidAt);
+        return fixture;
+    }
 
-        fixture.payment().requestRefund(
-                "테스트 환불",
-                fixture.user().getId(),
-                paidAt
-        );
+    private void givenPortOnePaid(RecoveryFixture fixture) {
+        givenPortOneStatus(fixture, "PAID");
+    }
 
+    private void givenPortOneStatus(RecoveryFixture fixture, String status) {
+        doReturn(new PortOnePaymentGateway.PaymentDetails(
+                fixture.paymentId(), status, fixture.amount(), java.time.LocalDateTime.now()))
+                .when(portOnePaymentGateway).getPayment(fixture.paymentId());
+    }
+
+    // 취소에 성공한 뒤에는 포트원 조회도 취소 상태를 반환한다.
+    private PortOnePaymentGateway.CancellationDetails cancelSucceeded(RecoveryFixture fixture) {
+        givenPortOneStatus(fixture, "CANCELLED");
+        return new PortOnePaymentGateway.CancellationDetails("SUCCEEDED");
+    }
+
+    private PaymentRes refund(RecoveryFixture fixture) {
+        return paymentRefundService.refund(fixture.payment().getId(), fixture.organization().getId(),
+                fixture.user().getId(), "테스트 환불");
+    }
+
+    @Test
+    void newBillingKeyAfterUnknownResultCompletesWhenOldPaymentWasPaid() {
+        RecoveryFixture fixture = createRecoveryFixture("new-key-paid");
+        givenPortOnePaid(fixture);
+
+        SubscriptionRes result = subscribeWith(fixture, "new-billing-" + UUID.randomUUID());
+
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.PAID);
+        verifyNoBillingRequest();
+    }
+
+    @Test
+    void newBillingKeyAfterUnknownResultStartsNewPaymentWhenOldPaymentFailed() {
+        RecoveryFixture fixture = createRecoveryFixture("new-key-failed");
+        String newBillingKey = "new-billing-" + UUID.randomUUID();
+        given(portOnePaymentGateway.getBillingKeyDetails(newBillingKey))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("새 카드"));
+        given(portOnePaymentGateway.getPayment(anyString())).willAnswer(invocation -> {
+            String paymentId = invocation.getArgument(0);
+            boolean old = fixture.paymentId().equals(paymentId);
+            return new PortOnePaymentGateway.PaymentDetails(paymentId, old ? "FAILED" : "PAID",
+                    fixture.amount(), old ? null : java.time.LocalDateTime.now());
+        });
+
+        SubscriptionRes result = subscribeWith(fixture, newBillingKey);
+
+        assertThat(result.id()).isEqualTo(fixture.subscription().getId());
+        assertThat(result.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(paymentRepository.findById(fixture.payment().getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.FAILED);
+        verify(portOnePaymentGateway).requestBillingPayment(eq(newBillingKey), anyString(), anyString(),
+                anyString(), anyString(), any(BigDecimal.class), anyString());
+    }
+
+    @Test
+    void newBillingKeyIsChargedWithTheSamePaymentIdWhenPortOneHasNoPayment() {
+        RecoveryFixture fixture = createRecoveryFixture("new-key-missing");
+        String newBillingKey = "new-billing-" + UUID.randomUUID();
+        given(portOnePaymentGateway.getBillingKeyDetails(newBillingKey))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("새 카드"));
         given(portOnePaymentGateway.getPayment(fixture.paymentId()))
-                .willReturn(new PortOnePaymentGateway.PaymentDetails(
-                        fixture.paymentId(),
-                        "PAID",
-                        fixture.amount(),
-                        paidAt
-                ));
+                .willThrow(notFoundException())
+                .willAnswer(invocation -> {
+                    // 완료 처리는 DB를 다시 읽으므로 교체한 결제수단부터 반영
+                    subscriptionRepository.flush();
+                    return new PortOnePaymentGateway.PaymentDetails(
+                            fixture.paymentId(), "PAID", fixture.amount(), java.time.LocalDateTime.now());
+                });
 
-        assertThatThrownBy(() -> paymentRefundService.refund(
-                fixture.payment().getId(),
-                fixture.organization().getId(),
-                fixture.user().getId(),
-                "테스트 환불"
-        )).isInstanceOfSatisfying(ApiException.class, exception ->
-                assertThat(exception.getErrorCode())
-                        .isEqualTo(ErrorCode.DUPLICATE_REQUEST));
+        assertThat(subscribeWith(fixture, newBillingKey).status()).isEqualTo(SubscriptionStatus.ACTIVE);
 
-        // 취소 결과가 확정되지 않았으면 중복 요청을 보내지 않는다.
-        verify(portOnePaymentGateway, never())
-                .cancelPayment(anyString(), anyString());
+        assertThat(subscriptionRepository.findById(fixture.subscription().getId()).orElseThrow()
+                .getBillingKey().getPortoneBillingKey()).isEqualTo(newBillingKey);
+        // 같은 결제 ID라 이전 요청이 늦게 도착해도 두 번 결제되지 않는다.
+        verify(portOnePaymentGateway).requestBillingPayment(eq(newBillingKey), eq(fixture.paymentId()), anyString(),
+                anyString(), anyString(), any(BigDecimal.class), anyString());
+    }
+
+    private SubscriptionRes subscribeWith(RecoveryFixture fixture, String billingKey) {
+        return subscriptionService.subscribe(fixture.organization().getId(), fixture.user().getId(),
+                new SubscriptionReq(fixture.plan().getId(), billingKey));
+    }
+
+    private void verifyNoBillingRequest() {
+        verify(portOnePaymentGateway, never()).requestBillingPayment(anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(BigDecimal.class), anyString());
     }
 
     @Test

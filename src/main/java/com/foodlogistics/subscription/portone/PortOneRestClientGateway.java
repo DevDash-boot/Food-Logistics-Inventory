@@ -85,10 +85,10 @@ public class PortOneRestClientGateway implements PortOnePaymentGateway{
     }
 
     @Override
-    public CancellationDetails cancelPayment(String paymentId, String reason) {
-        // 같은 결제의 전액 환불 재시도에는 동일한 멱등 키를 사용한다.
+    public CancellationDetails cancelPayment(String paymentId, String reason, String requestKey) {
+        // 같은 환불 요청의 재시도에는 동일한 멱등 키를 사용한다.
         String idempotencyKey = UUID.nameUUIDFromBytes(
-                ("refund:" + paymentId).getBytes(StandardCharsets.UTF_8)
+                ("refund:" + requestKey).getBytes(StandardCharsets.UTF_8)
         ).toString();
 
         PortOneCancelPaymentResponse response = portOneRestClient.post()

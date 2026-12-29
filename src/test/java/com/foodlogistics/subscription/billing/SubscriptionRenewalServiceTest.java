@@ -100,6 +100,35 @@ class SubscriptionRenewalServiceTest {
     }
 
     @Test
+    void cancellationReservedDuringRenewalKeepsReservationAndRecordsPayment() {
+        DueFixture fixture = createDueActiveSubscription("renewal-cancel-race");
+        LocalDateTime renewalPaidAt = LocalDateTime.now();
+
+        // 포트원이 결제하는 사이 관리자가 해지를 예약한다.
+        given(portOnePaymentGateway.getPayment(fixture.renewalPaymentId()))
+                .willAnswer(invocation -> {
+                    Subscription reserved = subscriptionRepository.findById(fixture.subscriptionId()).orElseThrow();
+                    reserved.requestCancellation(LocalDateTime.now());
+                    subscriptionRepository.saveAndFlush(reserved);
+                    return new PortOnePaymentGateway.PaymentDetails(
+                            fixture.renewalPaymentId(), "PAID", fixture.amount(), renewalPaidAt);
+                });
+
+        subscriptionRenewalService.processDueRenewals();
+
+        Subscription subscription = subscriptionRepository.findById(fixture.subscriptionId()).orElseThrow();
+        assertThat(paymentRepository.findByPaymentId(fixture.renewalPaymentId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.PAID);
+        assertThat(subscription.getStatus()).isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+        assertThat(subscription.getCurrentPeriodEnd()).isEqualTo(renewalPaidAt.plusMonths(1));
+
+        // 결제한 기간이 남아 있으므로 만료 처리되지 않는다.
+        subscriptionRenewalService.expireScheduledCancellations();
+        assertThat(subscriptionRepository.findById(fixture.subscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+    }
+
+    @Test
     void failedInitialRenewalMovesSubscriptionToPastDue() {
         DueFixture fixture = createDueActiveSubscription("renewal-failed");
 

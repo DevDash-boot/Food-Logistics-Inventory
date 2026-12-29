@@ -721,7 +721,7 @@ class SwaggerResponseSchemaTest {
         given(portOnePaymentGateway.getPayment(anyString())).willAnswer(invocation ->
                 new PortOnePaymentGateway.PaymentDetails(invocation.getArgument(0),
                         cancelled.get() ? "CANCELLED" : "PAID", price, LocalDateTime.now()));
-        given(portOnePaymentGateway.cancelPayment(anyString(), anyString())).willAnswer(invocation -> {
+        given(portOnePaymentGateway.cancelPayment(anyString(), anyString(), anyString())).willAnswer(invocation -> {
             cancelled.set(true);
             return new PortOnePaymentGateway.CancellationDetails("SUCCEEDED");
         });

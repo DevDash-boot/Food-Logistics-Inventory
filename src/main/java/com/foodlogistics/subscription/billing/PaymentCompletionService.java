@@ -56,7 +56,8 @@ public class PaymentCompletionService {
                         "구독 상태: PENDING → ACTIVE"
                 ));
             } else if ((subscription.getStatus() == SubscriptionStatus.ACTIVE
-                    || subscription.getStatus() == SubscriptionStatus.PAST_DUE)
+                    || subscription.getStatus() == SubscriptionStatus.PAST_DUE
+                    || subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED)
                     && subscription.getCurrentPeriodEnd() != null
                     && !subscription.getCurrentPeriodEnd().isAfter(verifiedPayment.paidAt())) {
                 SubscriptionStatus previousStatus = subscription.getStatus();
@@ -82,8 +83,10 @@ public class PaymentCompletionService {
 
         SubscriptionStatus previousStatus = subscription.getStatus();
         boolean initialPayment = previousStatus == SubscriptionStatus.PENDING;
+        // 갱신 결제 요청 중 해지를 예약해도 이미 나간 결제는 기록한다.
         boolean renewalPayment = previousStatus == SubscriptionStatus.ACTIVE
-                || previousStatus == SubscriptionStatus.PAST_DUE;
+                || previousStatus == SubscriptionStatus.PAST_DUE
+                || previousStatus == SubscriptionStatus.CANCEL_SCHEDULED;
 
         if (!initialPayment && !renewalPayment) {
             throw new PaymentVerificationMismatchException(

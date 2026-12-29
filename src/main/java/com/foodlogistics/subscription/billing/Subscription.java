@@ -148,14 +148,18 @@ public class Subscription {
     }
 
     public void completeRenewal(LocalDateTime paidAt) {
-        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.PAST_DUE) {
+        boolean cancelScheduled = status == SubscriptionStatus.CANCEL_SCHEDULED;
+        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.PAST_DUE && !cancelScheduled) {
             throw new IllegalStateException("갱신 가능한 구독 상태가 아닙니다");
         }
         if (paidAt == null) {
             throw new IllegalArgumentException("결제 시각은 필수입니다");
         }
 
-        this.status = SubscriptionStatus.ACTIVE;
+        // 해지 예약은 유지하고 결제한 이용 기간만 연장
+        if (!cancelScheduled) {
+            this.status = SubscriptionStatus.ACTIVE;
+        }
         this.currentPeriodStart = paidAt;
         this.currentPeriodEnd = paidAt.plusMonths(1);
         this.nextBillingAt = this.currentPeriodEnd;
