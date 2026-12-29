@@ -139,6 +139,7 @@ erDiagram
     datetime next_billing_at
     datetime cancel_requested_at
     int retry_count
+    datetime last_business_mutation_at "nullable, 마지막 업무 변경 시각"
   }
   BillingKey {
     bigint id PK
@@ -157,6 +158,9 @@ erDiagram
     string failure_reason
     datetime paid_at
     datetime refunded_at
+    string refund_reason "nullable, 환불 사유"
+    bigint refund_requested_by FK "nullable, User"
+    datetime refund_requested_at "nullable"
   }
   PaymentWebhookEvent {
     bigint id PK
@@ -391,6 +395,7 @@ erDiagram
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
     boolean same_day_target "당일 대상 여부 (#9)"
+    string priority "HIGH·NORMAL·LOW, 기본 NORMAL (#9)"
   }
   Customer {
     bigint id PK
@@ -1012,6 +1017,7 @@ erDiagram
     string cancel_reason "nullable, 취소 사유 (#8)"
     string cancel_memo "nullable, 취소 메모 500자 (#8)"
     boolean same_day_target "당일 대상 여부 (#9)"
+    string priority "HIGH·NORMAL·LOW, 기본 NORMAL (#9)"
   }
   Customer {
     bigint id PK
@@ -1237,6 +1243,7 @@ erDiagram
     datetime current_period_end
     datetime next_billing_at
     int retry_count
+    datetime last_business_mutation_at
   }
   BillingKey {
     bigint id PK
@@ -1251,6 +1258,9 @@ erDiagram
     decimal amount
     decimal refunded_amount
     string status
+    string refund_reason
+    bigint refund_requested_by FK
+    datetime refund_requested_at
   }
   PaymentWebhookEvent {
     bigint id PK
@@ -1308,6 +1318,8 @@ erDiagram
 - `Role.roleCode`는 `role_tb.role_code` 컬럼에 저장한다. 화면에 보이는 역할 이름(예: 조직 관리자)은 `RoleCode` enum의 설명 문구에서 가져온다.
 - `return_processing_request_tb`는 `(return_order_id, request_key)` 조합에 UNIQUE 제약을 둔다. 같은 반품에서 같은 요청 키가 다시 처리되는 것을 막는다.
 - 아직 다른 파트 엔터티가 없는 연관은 임시로 `organizationId`·`productId` 같은 `Long` 필드로 두고, 엔터티가 생기면 `@ManyToOne`으로 바꾼다(예: `Allocation`의 재고 참조).
+
+- AI 도우미의 대화 저장 테이블(`AI_SESSION`, `AI_SESSION_EVENT`, `AI_SESSION_INDEX`)은 업무 엔터티가 아니어서 ERD에 그리지 않는다(`V20261219_1__add_ai_session_tables.sql`).
 
 ### 식품 기능 추가분 (제안)
 
