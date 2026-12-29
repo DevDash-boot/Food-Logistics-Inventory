@@ -612,6 +612,7 @@ class SwaggerResponseSchemaTest {
         get("/api/inventory/lots/{lotNumber}", "LOT-SCHEMA-INV");
         get("/api/inventory/expiring");
         get("/api/inventory/transactions");
+        get("/api/dashboard/stock-summary");
 
         long cancelledId = dataId(post("/api/stocktakes", 201, """
                 {"warehouseId":%d,"inventoryBalanceIds":[%d]}

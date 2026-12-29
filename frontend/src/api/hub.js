@@ -27,31 +27,8 @@ export const fetchDisposalCount = () => countAll('/api/inventory/disposal-reques
 export const fetchPutawayTasks = (status) => get('/api/putaway-tasks', { status, size: 20, sort: 'id' })
 export const fetchPutawayTask = (id) => get(`/api/putaway-tasks/${id}`)
 
-// 조직의 재고 수량. today보다 먼저 만료된 LOT는 가용·할당·격리에 넣지 않고 따로 센다
-export async function fetchStock(today) {
-  const stock = { total: 0, available: 0, allocated: 0, quarantined: 0, expired: 0, expiredRows: 0 }
-  const add = (page) =>
-    page.content.forEach((item) => {
-      stock.total += item.totalQuantity
-      if (item.expirationDate < today) {
-        stock.expired += item.totalQuantity
-        stock.expiredRows += item.totalQuantity > 0 ? 1 : 0
-        return
-      }
-      stock.available += item.availableQuantity
-      stock.allocated += item.allocatedQuantity
-      stock.quarantined += item.quarantinedQuantity
-    })
-  const first = await get('/api/inventory', { page: 0 })
-  add(first)
-  // 한꺼번에 요청이 몰리지 않게 네 쪽씩 읽는다
-  for (let start = 1; start < first.totalPages; start += 4) {
-    const pages = Array.from({ length: Math.min(4, first.totalPages - start) }, (_, index) => start + index)
-    const results = await Promise.all(pages.map((page) => get('/api/inventory', { page })))
-    results.forEach(add)
-  }
-  return stock
-}
+// 조직의 재고 수량. 만료된 LOT는 가용·할당·격리에 넣지 않고 따로 센다
+export const fetchStock = () => get('/api/dashboard/stock-summary')
 
 const dateOf = (item) => item.createdAt.slice(0, 10)
 

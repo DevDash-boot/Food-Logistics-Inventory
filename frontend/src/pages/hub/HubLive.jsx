@@ -25,8 +25,6 @@ const BOUNDS = { x0: -36, x1: 36, z0: -24, z1: 34 }
 
 // 서버 값을 다시 읽는 간격
 const REFRESH_MS = 30000
-// 전체 재고는 여러 쪽을 읽어야 해서 다섯 분마다 센다
-const STOCK_EVERY = 10
 // 지게차가 따라가는 작업은 더 자주 읽는다
 const JOB_REFRESH_MS = 10000
 
@@ -217,12 +215,8 @@ function HubLive() {
   // 서버 값을 읽어 오고, 하나도 읽지 못하면 비워 둔다
   useEffect(() => {
     let ignore = false
-    let turn = 0
-    let stock = null
     async function load() {
       const today = toDateInput(new Date())
-      const countStock = stock === null || turn % STOCK_EVERY === 0
-      turn += 1
       const [warehouses, summary, outbound, inbound, picking, inspecting, shipped, putaway, counted, inboundCounts] = await Promise.allSettled([
         fetchWarehouses(),
         fetchSummary(),
@@ -233,7 +227,7 @@ function HubLive() {
         fetchOrders({ size: 2, sort: 'id,desc', status: 'INSPECTING' }),
         fetchShippedOn(today),
         fetchReceivedOn(today),
-        countStock ? fetchStock(today).then(({ total }) => total) : stock,
+        fetchStock(),
         fetchInboundCounts(),
       ])
       let locations = null
@@ -245,7 +239,6 @@ function HubLive() {
         return
       }
       const value = (result) => (result.status === 'fulfilled' ? result.value : null)
-      stock = value(counted) ?? stock
       const data = {
         locations,
         summary: value(summary),
@@ -255,7 +248,7 @@ function HubLive() {
         ],
         inbound: value(inbound)?.content ?? null,
         inboundCounts: value(inboundCounts),
-        stock,
+        stock: value(counted)?.total ?? null,
         shipped: value(shipped),
         received: value(putaway),
       }
