@@ -62,12 +62,6 @@ class AccountAuthenticationTest {
     @Value("${jwt.issuer}")
     String jwtIssuer;
 
-    @Test
-    void 로그인_화면은_인증_없이_열린다() throws Exception {
-        mockMvc.perform(get("/login").accept(MediaType.TEXT_HTML))
-                .andExpect(status().isOk());
-    }
-
     @ParameterizedTest
     @ValueSource(ints = {8, 72})
     void 가입한_관리자가_비밀번호_경계값으로_로그인해_토큰으로_인증한다(int passwordLength) throws Exception {

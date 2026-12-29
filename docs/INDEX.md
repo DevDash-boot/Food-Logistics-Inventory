@@ -121,7 +121,7 @@ docs:
 
 - path: docs/설계/기술-스택.md
   title: 기술 스택·아키텍처와 프로필, 기술 선택 이유
-  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·Mustache·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식, 화면 SPA 전환 요약을 정리한다
+  summary: Java 21·Spring Boot·Spring Security·MySQL·H2·springdoc·Docker 등 사용 기술 표, 화면과 /api 요청 처리 흐름도, 기본·local·docker 프로필별 DB와 Swagger 노출, JWT 인증을 포함한 기술 선택 이유, 동시성·정합성 방식, 화면 SPA 전환 요약을 정리한다
   keywords:
   - 기술 스택
   - 아키텍처
@@ -129,7 +129,6 @@ docs:
   - Java 21
   - MySQL
   - H2
-  - Mustache
   - SPA 전환
   - React
   - 프로필

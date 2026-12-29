@@ -103,9 +103,7 @@ public class SecurityConfig {
                                         "/api/auth/refresh" , "/api/auth/logout")
                                 .permitAll()
 
-                                .requestMatchers("/", "/login", "/inbound", "/inbound/putaway", "/inventory",
-                                        "/returns", "/subscription", "/error", "/css/**", "/js/**",
-                                        "/favicon.ico")
+                                .requestMatchers("/error", "/favicon.ico")
                                 .permitAll()
 
                                 .requestMatchers(HttpMethod.POST, "/api/product-categories")

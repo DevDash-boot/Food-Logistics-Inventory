@@ -16,7 +16,7 @@
 |---|---|
 | `GlobalExceptionHandlerTest` | 성공 응답 형식, 예외별 상태 코드와 `code`(`400`·`401`·`403`·`404`·`405`·`406`·`409`·`415`·`500`), 검증 오류의 `field` |
 | `DataIntegrityResponseTest` | 실제 DB 제약 위반의 구분: 길이 초과 `400`, 유니크 키 중복 `409` |
-| `ErrorPageAndLocaleTest` | 화면 요청의 에러 화면, 검증 메시지의 한국어 고정 |
+| `ValidationLocaleTest` | 검증 메시지의 한국어 고정 |
 | `NotFoundPathResponseTest` | 없는 경로의 `404` 응답 형식 |
 | `SwaggerExposureTest` | 기본 프로필에서 Swagger 비노출, `local` 프로필에서 노출 |
 | `ErrorCodeDocTest` | `ErrorCode` 전체 값과 API 명세 공통 에러 코드표가 양방향으로 같은지, HTTP 상태가 같은지 |

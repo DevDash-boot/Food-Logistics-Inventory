@@ -37,7 +37,6 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-restclient'
     // 포트원 웹훅 서명 검증용
     implementation 'com.standardwebhooks:standardwebhooks:1.2.0'
-    implementation 'org.springframework.boot:spring-boot-starter-mustache'
     compileOnly 'org.projectlombok:lombok'
     developmentOnly 'org.springframework.boot:spring-boot-devtools'
     developmentOnly 'com.h2database:h2'
