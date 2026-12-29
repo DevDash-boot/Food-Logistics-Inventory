@@ -261,7 +261,12 @@ public class InboundOrderService {
     public void startInspection(JwtPrincipal principal, Long orderId) {
         InboundOrder order = inboundRepository.findWithLockByIdAndOrganizationId(orderId, principal.organizationId())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+        List<InboundLine> lines = inboundLineRepository.findWithLockByIdWithProducts(orderId);
+
+        validateNotDeletedProducts(lines);
         order.startInspection();
+
         publishAudit(principal, "INBOUND_INSPECTION_STARTED", orderId, "상품 도착 확인 및 입고 검수 시작");
     }
 
@@ -287,6 +292,8 @@ public class InboundOrderService {
         inboundOrder.requireInspecting();
 
         List<InboundLine> inboundLines = inboundLineRepository.findWithLockByIdWithProducts(inboundOrderId);
+
+        validateNotDeletedProducts(inboundLines);
 
         Map<Long, InboundLine> inboundLineMap = inboundLines.stream()
                 .collect(Collectors.toMap(InboundLine::getId, Function.identity()));
@@ -449,6 +456,18 @@ public class InboundOrderService {
     // (제조일 , 소비기한) 함께 묶어서 Lot 생성. 서로 다른 두 객체의 (제조일 , 소비기한)이 동일하다면 equals 기준으로
     // record에서는 class와 달리 동일하다고 판단. --> 중복제거가 됨. 따라서 record는 size로 비교했을때 중복 비교가 가능.
     private record LotKey(LocalDate manufactureDate, LocalDate expirationDate) {
+    }
+
+    // 포함된 상품들 중 삭제 상품이 있는지 검증.
+    private void validateNotDeletedProducts(List<InboundLine> lines) {
+        for (InboundLine line : lines) {
+            Product product = line.getProduct();
+
+            if (product.getStatus() == InventoryStatus.DELETED) {
+                throw new ApiException(ErrorCode.INVALID_STATE ,
+                        "삭제된 상품이 포함되어 검수를 진행할 수 없습니다. 상품 코드: " + product.getSku());
+            }
+        }
     }
 
     // 동일 입고라인 내부의 LOT 중복검증.

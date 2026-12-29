@@ -29,6 +29,22 @@ node --test test/*.test.js
 
 별도 MySQL 8.0.46에서 `mysqlMigrationTest`가 통과했다. 통합 전 작업본에서 사유 컬럼을 확인했다. 통합 브랜치는 기존 출고 SQL과의 버전 중복을 피하려고 미도착 사유 마이그레이션에 `20261229.2`를 사용한다. 실제 화면·API·DB 대조는 [A파트 수동 검증](../수동/A-입고-사용자.md#일부-품목-미도착-시연-순서-174)에 기록했다.
 
+### 입고 중 상품 삭제 회귀 검증
+
+입고·기준정보 담당자와 리뷰어가 2026-12-29 작업본에서 상품 삭제 제한과 검수 보호를 다시 확인하는 절차다. 아래 명령을 프로젝트 루트에서 실행한다.
+
+```powershell
+.\gradlew.bat --offline test --tests "*ProductServiceTest" --tests "*InboundOrderQueryTest" --tests "*InboundQuarantineTest" --no-daemon --console=plain
+```
+
+- `ProductServiceTest`는 입고 상세와 격리 저장소를 테스트 대역으로 주입해 기존 상품 삭제·재활성화 차단을 확인한다.
+- `InboundOrderQueryTest`는 기존 요청의 상품을 삭제 상태로 바꿔 검수 시작과 결과 저장을 각각 호출한다. `409 INVALID_STATE`와 SKU, 원래 주문 상태, 미기록 실수량·검수 ID·LOT ID를 확인한다.
+- `InboundQuarantineTest`는 입고 요청부터 적치 대기까지 삭제 거부와 취소 후 삭제 성공을 확인한다. 전량 불합격 후 격리 100개에서 99개와 마지막 1개를 차례대로 반송하며 삭제 차단 해제를 확인한다. 동시 등록·삭제는 서로 다른 트랜잭션의 응답과 DB에서 상품 상태·입고 상세 수를 대조한다.
+
+관련 세 클래스에서 50건이 통과했다. [MySQL 수동 검증](../수동/A-입고-사용자.md#입고-진행-중-상품-삭제)에는 검수 시작 전 품목 교체와 적치 후 잔여 재고도 포함한다.
+
+같은 날 `.\gradlew.bat --offline test --no-daemon --console=plain`으로 기본 백엔드 테스트를 실행했다. JUnit XML 집계 1,526건 중 통과 1,492건, 건너뜀 34건(재고 32건, 도우미 2건), 실패·오류 0건이었다. 입고 89건은 모두 통과했다. MySQL 전용 Gradle 작업은 기본 테스트와 별도로 실행한다.
+
 ### 적치 검증 (#27)
 
 2026-12-22에 `.\gradlew.bat build --offline`의 H2 결과에서 입고 77건(적치 8건 포함)과 `MigrationVersionTest` 5건이 모두 통과했다. 적치만 실행하려면 `.\gradlew.bat test --offline --tests "*InboundPutawayTest"`를 사용한다.

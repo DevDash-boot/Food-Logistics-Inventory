@@ -608,7 +608,7 @@ erDiagram
 
 ### 입고 ERD
 
-입고 개발자와 리뷰어를 위한 #2·#3·#27 구현 기준이다(2026-12-22 확인). 검수 시 LOT와 불합격 격리를 생성하고 별도 요청으로 합격분만 확정한다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)와 [적치 API](API-명세.md#적치)를 참고한다.
+입고 개발자와 리뷰어를 위한 #2·#3·#27 구현 기준이다(2026-12-29 확인). 검수 시 LOT와 불합격 격리를 생성하고 별도 요청으로 합격분만 확정한다. 요청과 응답 예시는 [입고·검수 API](API-명세.md#입고검수)와 [적치 API](API-명세.md#적치)를 참고한다.
 
 | 테이블 | 관계와 수량 규칙 |
 |---|---|
@@ -626,6 +626,27 @@ erDiagram
 도착한 LOT의 검수 수량은 `received_quantity = pass_quantity + fail_quantity`를 만족한다. LOT별 실입고 수량은 양수이고 합격·불합격 수량은 각각 0 이상이다. 전량 불합격도 LOT를 생성한다. 부분 합격 LOT에서는 불합격 수량만 격리한다. 각 위치에 적치한 수량만 즉시 가용 재고가 된다.
 
 작업별 누적 완료 수량은 `planned_quantity - remaining_quantity`로 계산하며 해당 작업의 상세 `quantity` 합과 같다. 작업 시작 전에는 담당자가 없고 첫 적치 전에는 상세가 없다. `assignee_id`는 최근 시작·재개한 사용자다. `held_by`, `hold_reason`, `held_at`은 최근 보류 기록이며 재개 후에도 유지한다.
+
+**상품 논리 삭제 판정 경로**
+
+상품 삭제와 입고 등록·품목 추가는 같은 조직의 상품 행을 잠근다. 입고에서 한 번에 여러 상품을 조회할 때는 상품 ID 오름차순으로 조회한다. 아래는 기존 관계를 따라 삭제 가능 여부를 판정하는 경로다. 이번 변경은 기존 테이블과 외래 키를 그대로 사용한다.
+
+```mermaid
+erDiagram
+  Product ||--o{ InboundLine : product_id
+  InboundOrder ||--|{ InboundLine : inbound_order_id
+  Product ||--o{ InventoryLot : product_id
+  InventoryLot ||--o{ QualityHold : inventory_lot_id
+  InventoryLot ||--o{ InventoryBalance : inventory_lot_id
+```
+
+| 검사 경로 | 상품 삭제를 막는 조건 |
+|---|---|
+| 상품 → 입고 상세 → 입고 요청 | 주문이 `REQUESTED`, `INSPECTING`, `PASSED`, `PARTIAL_PASSED`, `PUTAWAY_PENDING` 중 하나다. 품목별 수량과 무관하게 주문 상태로 확인한다. |
+| 상품 → LOT → 격리 | `HELD`이고 `remaining_quantity > 0`인 행이 있다. 전량 불합격 시에도 반송이 끝날 때까지 남는다. |
+| 상품 → LOT → 위치 재고 | 가용·할당·격리 중 하나라도 양수인 행이 있다. 적치가 끝나도 재고가 남으면 삭제를 거부한다. |
+
+검수 시작과 결과 저장 시에는 입고 상세에서 참조한 상품의 `status`를 다시 확인한다. 기존 `DELETED` 상품이 있으면 상태 변경과 검수·LOT 생성을 중단한다. [MySQL 검증 결과](../테스트/수동/A-입고-사용자.md#입고-진행-중-상품-삭제)
 
 `V20261222_2__add_putaway_task_and_line.sql`은 기존 `PUTAWAY_PENDING` 주문 중 합격 수량이 있는 LOT만 대기 작업으로 이관한다. 이관 시점에 작업 생성 시각을 기록하며 위치 재고와 거래는 생성하지 않는다.
 
@@ -771,7 +792,7 @@ erDiagram
 **상품·보관 위치 삭제 기준 (#161)**
 
 - 상품은 `inventory_lot_tb.product_id`를 통해 연결된 모든 재고를, 보관 위치는 `inventory_balance_tb.storage_location_id`로 연결된 모든 재고를 확인한다.
-- 삭제 대상 행을 잠근 뒤 가용·할당·격리 수량 중 하나라도 양수인 재고 행이 있는지 잠금 조회한다. 해당 행이 없을 때만 `DELETED`로 변경한다. 수량이 모두 0인 재고 행은 유지한다.
+- 삭제 대상 행을 잠근 뒤 가용·할당·격리 수량 중 하나라도 양수인 재고 행이 있는지 잠금 조회한다. 상품은 [입고 ERD](#입고-erd)의 진행 중 입고와 미처리 격리 잔량도 확인한다. 모든 차단 조건이 해소되면 `DELETED`로 변경한다. 수량이 모두 0인 재고 행은 유지한다.
 
 **실사·조정 저장 기준 (#7, #161)**
 

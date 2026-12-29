@@ -15,9 +15,11 @@ import java.util.Optional;
 
 public interface InboundRepository extends JpaRepository<InboundOrder , Long> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select p from Product p
         where p.id in (:productIds) and p.organization.id = :orgId
+        order by p.id
 """)
    List<Product> findProductsByProductIds(@Param("productIds") List<Long> productIds , @Param("orgId") Long orgId);
 

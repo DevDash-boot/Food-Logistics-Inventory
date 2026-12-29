@@ -438,7 +438,15 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 - 보관 위치는 등록·조회·수정 응답에 `active`를 제공하고, PATCH에서 `{"active":false}` 또는 `{"active":true}`로 사용 여부를 바꾼다. 신규 보관 위치의 `active`는 `true`다.
 - 상품·거래처·창고·보관 위치의 DELETE는 요청 본문 없이 호출한다. 성공하면 저장된 행의 상태를 `DELETED`로 바꾸고 `204 No Content`를 반환한다. 보관 위치 삭제의 `warehouseId` 쿼리 파라미터는 필수다.
 - 일반 목록은 `DELETED`를 제외하고 `INACTIVE`는 포함한다. 삭제된 대상의 재삭제·수정, 삭제된 상품의 상세 조회, 삭제된 창고의 보관 위치 목록·등록은 `404`다.
-- 상품 삭제 시 해당 상품의 모든 LOT·보관 위치를, 보관 위치 삭제 시 해당 위치의 모든 LOT를 검사한다. 가용·할당·격리 수량 중 하나라도 양수이면 `409 CONFLICT`를 반환하고 상태를 유지한다. 재고 행이 없거나 모든 수량이 0이면 삭제할 수 있다. (#161)
+- 상품 삭제 시 해당 상품의 모든 LOT·보관 위치를, 보관 위치 삭제 시 해당 위치의 모든 LOT를 검사한다. 가용·할당·격리 수량 중 하나라도 양수이면 `409 CONFLICT`를 반환하고 상태를 유지한다. (#161)
+- `DELETE /api/products/{id}`는 위치 재고가 0이어도 아래 두 조건을 추가로 확인한다. 상품의 진행 중 입고, 미처리 격리, 위치 재고를 순서대로 검사해 처음 걸린 사유를 반환한다. (2026-12-29 확인)
+
+  | 삭제 차단 조건 | 응답 |
+  |---|---|
+  | 같은 조직의 입고 상세에 해당 상품이 있고 주문 상태가 `REQUESTED`, `INSPECTING`, `PASSED`, `PARTIAL_PASSED`, `PUTAWAY_PENDING` 중 하나 | `409 CONFLICT` · 입고가 진행 중인 상품은 삭제할 수 없습니다. |
+  | 해당 상품의 LOT에 `HELD` 상태이고 `remainingQuantity > 0`인 격리 건이 있음 | `409 CONFLICT` · 격리 재고가 남아 있는 상품은 삭제할 수 없습니다. |
+
+  입고 요청 취소나 품목 교체 후에는 남은 입고 건을 다시 확인한다. 전량 불합격 후에도 격리 잔량이 있으면 삭제를 거부한다. 진행 중 입고, 격리 잔량, 위치별 잔여 재고가 모두 없으면 `204`이며 이후 상품 상세 조회는 `404`다.
 - 삭제되지 않은 보관 위치가 하나라도 있으면 창고 삭제는 `409`다. 논리 삭제한 행도 SKU·코드의 기존 중복 검사에 포함된다.
 
 #### 상품 카테고리 (#4)
@@ -530,6 +538,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 - 대기 목록은 `GET /api/inbound-orders?status=REQUESTED`, 진행 목록은 `GET /api/inbound-orders?status=INSPECTING`으로 조회한다. 화면을 닫아도 결과 저장 전까지 검수 중 상태를 유지한다.
 - 결과 저장은 `INSPECTING`에서만 가능하다. 시작 전 저장, 중복 시작·저장은 `409 INVALID_STATE`다. 결과 검증 실패 시 검수 중 상태를 유지한다.
 - 잘못 시작했거나 상품이 도착하지 않았으면 `POST /api/inbound-orders/{id}/inspection/cancel`로 되돌린다. `INSPECTING`에서만 가능하고 `REQUESTED`로 돌아가 수정·취소할 수 있다. 결과를 저장한 뒤에는 `409 INVALID_STATE`다.
+- 기존 입고에 이미 삭제된 상품이 있으면 검수 시작과 결과 저장 모두 `409 INVALID_STATE`로 거부하며 `message`에 해당 상품 코드(SKU)를 표시한다. 시작 실패 시 `REQUESTED`, 저장 실패 시 `INSPECTING`을 유지한다. 검수·LOT는 생성되지 않는다. 이미 검수 중이면 `POST /api/inbound-orders/{id}/inspection/cancel`로 검수 시작을 취소한다. `REQUESTED` 상태에서 해당 품목을 교체하거나 입고 요청을 취소할 수 있다.
 
 아래는 2번 입고의 상세항목 3번과 4번을 검수하는 요청 예시다. 한 주문의 현재 상세항목을 중복 없이 한 번씩 모두 보낸다. 상품 교체 전 ID가 포함되거나 추가된 품목이 누락되면 `400 VALIDATION_FAILED`로 거부된다. 상세를 다시 조회해 상품과 검수값을 확인한 후 재요청한다.
 

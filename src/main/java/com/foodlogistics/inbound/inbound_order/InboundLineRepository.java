@@ -32,4 +32,9 @@ public interface InboundLineRepository extends JpaRepository<InboundLine , Long>
 """ )
     List<InboundOrderRes.InboundLineDetailRes> findLineDetails(@Param("orderId") Long orderId);
 
+    // 메서드명 기반 쿼리.
+    boolean existsByProduct_IdAndInboundOrder_Organization_IdAndInboundOrder_StatusIn(
+            Long productId , Long organizationId , List<InboundStatus> statuses
+    );
+
 }
