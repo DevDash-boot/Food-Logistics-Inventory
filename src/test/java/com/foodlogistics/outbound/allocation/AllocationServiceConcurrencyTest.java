@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.allocation;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.inventory.domain.product.Product;
 import com.foodlogistics.inventory.domain.product.ProductRepository;
 import com.foodlogistics.inventory.domain.storageLocation.StorageType;
@@ -46,7 +45,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 //       실제 MySQL의 잠금 동작은 확인하지 못한다. B의 재고 API를 쓰는 실제 어댑터(작업 3/4)가 붙으면 Testcontainers(MySQL)로 다시 돌린다.
 @SpringBootTest
 @Import(AllocationTestConfig.class)
-@DisableForeignKeys
 class AllocationServiceConcurrencyTest {
 
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2030, 1, 10, 9, 0);
@@ -120,6 +118,7 @@ class AllocationServiceConcurrencyTest {
         auditLogRepository.deleteAll(auditLogRepository.searchByOrganization(org.getId(), Pageable.unpaged()).getContent());
         userRepository.deleteById(userId);
         customerRepository.deleteById(customer.getId());
+        stock.removeRowsOf(org.getId());
         productRepository.deleteById(product.getId());
         organizationRepository.deleteById(org.getId());
         stock.reset();

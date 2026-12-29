@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.lotTrace;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -57,7 +56,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
-@DisableForeignKeys
 class LotTraceApiTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";

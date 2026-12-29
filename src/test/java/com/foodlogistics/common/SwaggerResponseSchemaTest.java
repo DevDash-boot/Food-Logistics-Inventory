@@ -94,6 +94,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
+        // local 프로필의 시작 문장은 MySQL 전용이라 H2에서는 바꾼다
+        "spring.datasource.hikari.connection-init-sql=SELECT 1",
         "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "JWT_SECRET=0123456789012345678901234567890123456789012345678901234567890123",
@@ -101,7 +103,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({AllocationTestConfig.class, ShipmentTestConfig.class})
 @Transactional
-@DisableForeignKeys
 class SwaggerResponseSchemaTest {
 
     private static final String SCHEMA_PREFIX = "#/components/schemas/";
@@ -611,8 +612,8 @@ class SwaggerResponseSchemaTest {
         get("/api/inventory");
         get("/api/inventory/lots/{lotNumber}", "LOT-SCHEMA-INV");
         get("/api/inventory/expiring");
-        get("/api/inventory/transactions");
         get("/api/dashboard/stock-summary");
+        get("/api/inventory/transactions");
 
         long cancelledId = dataId(post("/api/stocktakes", 201, """
                 {"warehouseId":%d,"inventoryBalanceIds":[%d]}

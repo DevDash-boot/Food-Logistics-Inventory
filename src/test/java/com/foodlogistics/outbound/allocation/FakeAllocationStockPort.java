@@ -59,6 +59,7 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     private static final String DEFAULT_WAREHOUSE = "테스트 창고";
     private static final long LOCK_WAIT_SECONDS = 10;
 
+    private final StockRows stockRows;
     private final Map<Long, Balance> balances = new LinkedHashMap<>();
     private final Map<Long, Integer> minShippableDaysByProduct = new HashMap<>();
     private final Map<Long, StockLocation> locations = new HashMap<>();
@@ -67,6 +68,10 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     private int failAtCall = -1;
     private int locationCalls;
     private Map<Long, int[]> snapshot = Map.of();
+
+    FakeAllocationStockPort(StockRows stockRows) {
+        this.stockRows = stockRows;
+    }
 
     // ---------- 테스트에서 쓰는 준비·확인 메서드 ----------
 
@@ -85,7 +90,13 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     }
 
     public void addLot(long balanceId, long lotId, long productId, LocalDate expirationDate, int available) {
+        stockRows.add(balanceId, lotId, productId, expirationDate, available);
         balances.put(balanceId, new Balance(balanceId, lotId, productId, expirationDate, available));
+    }
+
+    // 커밋하는 테스트가 만든 실제 재고 행 삭제
+    public void removeRowsOf(long organizationId) {
+        stockRows.removeOf(organizationId);
     }
 
     public void minShippableDays(long productId, int days) {
@@ -201,6 +212,11 @@ public class FakeAllocationStockPort implements AllocationStockPort {
 
     // ---------- 내부 ----------
 
+    private String locationCodeOf(Long balanceId) {
+        StockLocation location = locations.get(balanceId);
+        return location == null ? null : location.locationCode();
+    }
+
     private Balance find(Long balanceId) {
         Balance b = balances.get(balanceId);
         if (b == null) {
@@ -212,11 +228,6 @@ public class FakeAllocationStockPort implements AllocationStockPort {
     // 트랜잭션이 끝날 때까지 재고를 잠근다. 롤백되면 잠그기 전 수량으로 되돌린다.
     private void lockUntilTransactionEnd() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-    private String locationCodeOf(Long balanceId) {
-        StockLocation location = locations.get(balanceId);
-        return location == null ? null : location.locationCode();
-    }
-
             throw new IllegalStateException("재고 변경은 트랜잭션 안에서만 할 수 있습니다.");
         }
         if (stockLock.isHeldByCurrentThread()) {

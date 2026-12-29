@@ -1,6 +1,5 @@
 package com.foodlogistics.outbound.picking;
 
-import com.foodlogistics.common.DisableForeignKeys;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -56,7 +55,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(AllocationTestConfig.class)
 @Transactional
-@DisableForeignKeys
 class PickingWaveApiTest {
 
     private static final String ORDER = "/api/outbound-orders/{id}";
@@ -139,6 +137,8 @@ class PickingWaveApiTest {
         List<String> locations = JsonPath.read(body, "$.data.walkLines[*].locationCode");
         assertThat(locations).containsExactly("A-01-01", "B-01-01");
         assertThat(JsonPath.<List<Integer>>read(body, "$.data.walkLines[*].pickSequence")).containsExactly(1, 2);
+    }
+
     @Test
     void 위치_코드와_LOT가_같아도_창고가_다르면_줄을_나눈다() throws Exception {
         stock.addLot(1, 1, product.getId(), REQUESTED_AT.toLocalDate().plusDays(30), 10);
@@ -157,8 +157,6 @@ class PickingWaveApiTest {
                 .containsOnly("테스트 상품");
         assertThat(JsonPath.<List<String>>read(body, "$.data.tasks[*].lines[*].warehouseName"))
                 .containsExactly("제1창고", "제2창고");
-    }
-
     }
 
     @Test
