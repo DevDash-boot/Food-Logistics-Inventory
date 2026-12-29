@@ -265,6 +265,15 @@ public class InboundOrderService {
         publishAudit(principal, "INBOUND_INSPECTION_STARTED", orderId, "상품 도착 확인 및 입고 검수 시작");
     }
 
+    /// 검수 시작 취소. (검수 결과 저장 전까지만 허용)
+    @Transactional
+    public void cancelInspection(JwtPrincipal principal, Long orderId) {
+        InboundOrder order = inboundRepository.findWithLockByIdAndOrganizationId(orderId, principal.organizationId())
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        order.cancelInspection();
+        publishAudit(principal, "INBOUND_INSPECTION_CANCELLED", orderId, "입고 검수 시작 취소");
+    }
+
     /// 검수 + 확정/거절/부분 확정.
     @Transactional
     public InboundOrderRes.ReceivingInspectionRes inspection(JwtPrincipal jwtPrincipal,
@@ -328,6 +337,10 @@ public class InboundOrderService {
             line.recordReceivedQuantity((int) totalReceivedQuantity);
         }
 
+        if (receivingInspections.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "도착한 품목이 없습니다. 검수 시작을 취소해 주세요");
+        }
+
         receivingInspectionRepository.saveAll(receivingInspections);
 
         // LOT번호는 PK를 사용하여 생성하므로 DB반영 후 LOT번호 생성.
@@ -336,6 +349,7 @@ public class InboundOrderService {
             if (inspection.getFailQuantity() >= 1) qualityHoldService.holdFromInbound(inspection);
         }
 
+        // 미도착 품목을 뺀 도착 품목만의 판정
         boolean allPassed = receivingInspections.stream()
                 .allMatch(r -> r.getResult() == InboundInspectionResult.PASSED);
 

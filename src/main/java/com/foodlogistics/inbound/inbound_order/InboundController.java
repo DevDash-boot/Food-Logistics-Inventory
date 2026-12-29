@@ -40,6 +40,14 @@ public class InboundController {
         return ApiResponse.ok();
     }
 
+    /// 검수 시작 취소
+    @PostMapping("/{id}/inspection/cancel")
+    public ResponseEntity<ApiResponse<Void>> cancelInspection(
+            @PathVariable("id") Long id, @AuthenticationPrincipal JwtPrincipal principal) {
+        inboundOrderService.cancelInspection(principal, id);
+        return ApiResponse.ok();
+    }
+
     /// 검수
     @PostMapping("/{id}/inspection")
     public ResponseEntity<ApiResponse<InboundOrderRes.ReceivingInspectionRes>> inspection(

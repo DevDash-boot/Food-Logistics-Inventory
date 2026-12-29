@@ -534,6 +534,8 @@ class SwaggerResponseSchemaTest {
         long inboundLineId = get("/api/inbound-orders/{id}", inboundId)
                 .path("data").path("lineDetailRes").get(0).path("inboundLineId").asLong();
         post("/api/inbound-orders/{id}/inspection/start", 200, null, inboundId);
+        post("/api/inbound-orders/{id}/inspection/cancel", 200, null, inboundId);
+        post("/api/inbound-orders/{id}/inspection/start", 200, null, inboundId);
         post("/api/inbound-orders/{id}/inspection", 200, "{\"inspectionLines\":[{\"inboundLineId\":" + inboundLineId
                 + ",\"lots\":[{\"receivedQuantity\":10,\"manufactureDate\":\"" + LocalDate.now().minusDays(1) + "T00:00:00"
                 + "\",\"expirationDate\":\"" + LocalDate.now().plusDays(30) + "T00:00:00"

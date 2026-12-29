@@ -20,7 +20,7 @@ export default function InspectionAction({ order, reload, disabled = false }) {
     if (submitting.current || disabled) return
     if (!window.confirm(
       '입고 #' + order.inboundOrderId + ' · ' + order.supplierName +
-      '\n상품이 실제로 도착했습니까? 검수를 시작하면 요청을 수정하거나 취소할 수 없습니다.',
+      '\n상품이 실제로 도착했습니까? 검수를 시작하면 요청을 수정하거나 취소할 수 없습니다. 잘못 시작했다면 상세 화면에서 검수 시작을 취소하세요.',
     )) return
     submitting.current = true
     setBusy(true)

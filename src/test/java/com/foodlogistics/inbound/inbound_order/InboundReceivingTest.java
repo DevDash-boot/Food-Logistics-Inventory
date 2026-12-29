@@ -205,6 +205,61 @@ class InboundReceivingTest {
     }
 
     @Test
+    void 검수_시작을_취소하면_수정과_취소가_다시_가능하다() throws Exception {
+        var order = order(product);
+        var id = order.inboundOrderId();
+        mvc.perform(post(BASE + "/{id}/inspection/cancel", id).with(staff())).andExpect(status().isConflict());
+        service.startInspection(principal, id);
+        mvc.perform(post(BASE + "/{id}/inspection/cancel", id).with(staff())).andExpect(status().isOk());
+        em.flush();
+        em.clear();
+        assertThat(em.find(InboundOrder.class, id).getStatus()).isEqualTo(InboundStatus.REQUESTED);
+        assertThat(auditCount(id, "INBOUND_INSPECTION_CANCELLED")).isEqualTo(1);
+        service.cancel(principal, id);
+
+        // 결과를 저장한 검수는 취소 불가
+        var inspected = order(product);
+        service.startInspection(principal, inspected.inboundOrderId());
+        service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(
+                line(inspected.lines().getFirst().inboundLineId(), 100, 0, "4"))), inspected.inboundOrderId());
+        assertThatThrownBy(() -> service.cancelInspection(principal, inspected.inboundOrderId()))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.INVALID_STATE);
+    }
+
+    @Test
+    void 미도착_품목은_LOT_없이_실입고_0개로_기록하고_도착분만_확정한다() {
+        var order = order(product, product("미도착", StorageType.CHILLED));
+        var id = order.inboundOrderId();
+        var missingId = order.lines().get(1).inboundLineId();
+        service.startInspection(principal, id);
+        var result = service.inspection(principal, new InboundOrderReq.OrderInspectionReq(List.of(
+                line(order.lines().getFirst().inboundLineId(), 100, 0, "4"),
+                new InboundOrderReq.InspectionReq(missingId, List.of()))), id);
+        assertThat(result.status()).isEqualTo(InboundStatus.PASSED);
+        em.flush();
+        em.clear();
+        assertThat(service.inboundDetailList(principal, id).lineDetailRes())
+                .filteredOn(row -> row.inboundLineId().equals(missingId)).singleElement().satisfies(row -> {
+                    assertThat(row.receivedQuantity()).isZero();
+                    assertThat(row.lotId()).isNull();
+                });
+        assertThat(service.confirm(principal, id).lots()).singleElement()
+                .satisfies(lot -> assertThat(lot.confirmQuantity()).isEqualTo(100));
+    }
+
+    @Test
+    void 모든_품목이_미도착이면_검수를_저장하지_않는다() throws Exception {
+        var order = order(product);
+        service.startInspection(principal, order.inboundOrderId());
+        mvc.perform(post(BASE + "/{id}/inspection", order.inboundOrderId()).with(staff())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                {"inspectionLines":[{"inboundLineId":%d,"lots":[]}]}
+                """.formatted(order.lines().getFirst().inboundLineId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("도착한 품목이 없습니다. 검수 시작을 취소해 주세요"));
+    }
+
+    @Test
     void 부분합격_검수_응답에_검수자_엔터티를_노출하지_않는다() throws Exception {
         var order = order(product);
         service.startInspection(principal, order.inboundOrderId());
