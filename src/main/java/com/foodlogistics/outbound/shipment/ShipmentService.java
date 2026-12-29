@@ -1,7 +1,6 @@
 package com.foodlogistics.outbound.shipment;
 
 import com.foodlogistics.common.audit.AuditLog;
-import com.foodlogistics.common.audit.AuditLog;
 import com.foodlogistics.common.audit.AuditLogEvent;
 import com.foodlogistics.common.audit.AuditLogRepository;
 import com.foodlogistics.common.exception.ApiException;
@@ -131,8 +130,12 @@ public class ShipmentService {
                             allocation.getQuantity(), line.getQuantity());
                 })
                 .toList();
+        // 컬럼 추가 전 버전의 서버가 확정한 요청은 확정 당시 값이 없어 현재 출고처로 표시
+        boolean recorded = outboundOrder.getShippedCustomerName() != null;
         return new ShipmentRes.ShipmentDto(outboundOrder.getId(), outboundOrder.getStatus(),
                 outboundOrder.getShippedAt(), confirmedById, confirmedByName,
-                outboundOrder.getShippedCustomerName(), outboundOrder.getShippedCustomerAddress(), lines);
+                recorded ? outboundOrder.getShippedCustomerName() : outboundOrder.getCustomer().getName(),
+                recorded ? outboundOrder.getShippedCustomerAddress() : outboundOrder.getCustomer().getAddress(),
+                lines);
     }
 }

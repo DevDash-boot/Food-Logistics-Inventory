@@ -151,6 +151,19 @@ class ShipmentDetailApiTest {
     }
 
     @Test
+    void 확정_당시_출고처가_없는_요청은_현재_출고처가_나온다() throws Exception {
+        editCustomer("현재 출고처", "서울시 강남구 1");
+        confirm();
+        tx.executeWithoutResult(status -> em.createQuery("""
+                update OutboundOrder o set o.shippedCustomerName = null, o.shippedCustomerAddress = null
+                where o.id = :id""").setParameter("id", orderId).executeUpdate());
+
+        shipment()
+                .andExpect(jsonPath("$.data.customerName").value("현재 출고처"))
+                .andExpect(jsonPath("$.data.customerAddress").value("서울시 강남구 1"));
+    }
+
+    @Test
     void 출고_담당이_아니어도_같은_조직이면_조회할_수_있다() throws Exception {
         confirm();
         login(orgId, "ROLE_INBOUND_STAFF");
