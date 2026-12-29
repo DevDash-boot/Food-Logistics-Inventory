@@ -15,7 +15,6 @@ import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,7 +30,6 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class SubscriptionService {
 
     private final UserRepository userRepository;
@@ -44,6 +42,7 @@ public class SubscriptionService {
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentCompletionService paymentCompletionService;
+    private final PaymentRefundService paymentRefundService;
     private final Clock clock;
 
     private String createPaymentId() {
@@ -360,6 +359,11 @@ public class SubscriptionService {
             markPaymentFailed(existing.paymentId(), "포트원 결제 실패");
             return null;
         }
+        // 금액 불일치로 취소한 뒤 기록하지 못했거나 포트원 콘솔에서 직접 취소한 결제
+        if ("CANCELLED".equals(payment.status())) {
+            markPaymentFailed(existing.paymentId(), "포트원에서 취소된 결제");
+            return null;
+        }
 
         throw new ApiException(
                 ErrorCode.DUPLICATE_REQUEST,
@@ -568,15 +572,19 @@ public class SubscriptionService {
             throw new ApiException(ErrorCode.INVALID_STATE, "포트원 결제 금액 또는 시각 검증에 실패했습니다");
         }
         if (expectedAmount.compareTo(payment.amount()) != 0) {
-            // 포트원에서는 이미 결제된 건이라 운영자의 취소 확인 필요
-            log.error("구독 결제 금액 불일치. paymentId={}, expected={}, actual={}",
-                    paymentId, expectedAmount, payment.amount());
+            boolean cancelled = paymentRefundService.cancelMismatchedPayment(
+                    paymentId, expectedAmount, payment.amount()
+            );
             // 대기로 남기면 다른 결제수단으로도 재신청할 수 없어 실패로 확정
             markPaymentFailed(paymentId, "결제 금액 불일치, 플랜 " + expectedAmount.toPlainString()
-                    + "원, 포트원 " + payment.amount().toPlainString() + "원");
+                    + "원, 포트원 " + payment.amount().toPlainString()
+                    + (cancelled ? "원, 포트원 취소 완료" : "원, 포트원 취소 확인 필요"));
             throw new ApiException(
                     ErrorCode.INVALID_STATE,
-                    "결제 금액이 플랜 가격과 달라 구독을 시작하지 않았습니다. 다시 신청해 주세요"
+                    cancelled
+                            ? "결제 금액이 플랜 가격과 달라 결제를 취소했습니다. 다시 신청해 주세요"
+                            : "결제 금액이 플랜 가격과 달라 구독을 시작하지 않았습니다. "
+                            + "결제 취소를 확인하지 못했으니 운영자에게 문의해 주세요"
             );
         }
     }

@@ -5,6 +5,7 @@ import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
 import com.foodlogistics.subscription.portone.PortOnePaymentGateway;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class PaymentRefundService {
 
     private final PaymentRepository paymentRepository;
@@ -102,6 +104,28 @@ public class PaymentRefundService {
             // 취소 결과가 불확실하면 REFUND_PENDING을 유지한다.
             throw new ApiException(ErrorCode.PAYMENT_SERVICE_UNAVAILABLE);
         }
+    }
+
+    // 금액이 다른 결제를 포트원에서 취소. 취소 완료가 확인되면 true
+    boolean cancelMismatchedPayment(
+            String paymentId,
+            BigDecimal expectedAmount,
+            BigDecimal actualAmount
+    ) {
+        String result;
+        try {
+            // 고정된 멱등 키로 재시도 때 중복 취소 방지
+            result = portOnePaymentGateway.cancelPayment(
+                    paymentId, "결제 금액 불일치", paymentId + ":amount-mismatch"
+            ).status();
+        } catch (RestClientException e) {
+            result = e.getClass().getSimpleName();
+        }
+
+        boolean cancelled = "SUCCEEDED".equals(result);
+        log.error("구독 결제 금액 불일치. paymentId={}, expected={}, actual={}, cancelled={}, result={}",
+                paymentId, expectedAmount, actualAmount, cancelled, result);
+        return cancelled;
     }
 
     // 결제와 구독을 잠그고 환불 가능 여부를 확인한 뒤 요청을 저장한다.

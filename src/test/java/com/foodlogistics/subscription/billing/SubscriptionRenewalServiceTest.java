@@ -129,6 +129,55 @@ class SubscriptionRenewalServiceTest {
     }
 
     @Test
+    void amountMismatchOnRenewalCancelsPaymentAndMovesSubscriptionToPastDue() {
+        DueFixture fixture = createDueActiveSubscription("renewal-mismatch");
+        givenMismatchedRenewal(fixture);
+        given(portOnePaymentGateway.cancelPayment(eq(fixture.renewalPaymentId()), anyString(), anyString()))
+                .willReturn(new PortOnePaymentGateway.CancellationDetails("SUCCEEDED"));
+
+        subscriptionRenewalService.processDueRenewals();
+
+        Payment payment = paymentRepository.findByPaymentId(fixture.renewalPaymentId()).orElseThrow();
+        Subscription subscription = subscriptionRepository.findById(fixture.subscriptionId()).orElseThrow();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(payment.getFailureReason()).contains("금액 불일치", "취소 완료");
+        assertThat(subscription.getStatus()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(subscription.getNextBillingAt()).isAfter(LocalDateTime.now());
+    }
+
+    @Test
+    void unconfirmedCancellationKeepsRenewalReadyUntilPortOneReportsCancelled() {
+        DueFixture fixture = createDueActiveSubscription("renewal-mismatch-pending");
+        givenMismatchedRenewal(fixture);
+        given(portOnePaymentGateway.cancelPayment(eq(fixture.renewalPaymentId()), anyString(), anyString()))
+                .willThrow(new org.springframework.web.client.ResourceAccessException("timeout"));
+
+        subscriptionRenewalService.processDueRenewals();
+
+        // 취소 확인 전에 실패로 바꾸면 다음 재시도에서 다시 청구된다.
+        assertThat(paymentRepository.findByPaymentId(fixture.renewalPaymentId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.READY);
+        assertThat(subscriptionRepository.findById(fixture.subscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.ACTIVE);
+
+        given(portOnePaymentGateway.getPayment(fixture.renewalPaymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(fixture.renewalPaymentId(), "CANCELLED",
+                        fixture.amount().add(BigDecimal.ONE), LocalDateTime.now()));
+        subscriptionRenewalService.processDueRenewals();
+
+        assertThat(paymentRepository.findByPaymentId(fixture.renewalPaymentId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.FAILED);
+        assertThat(subscriptionRepository.findById(fixture.subscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.PAST_DUE);
+    }
+
+    private void givenMismatchedRenewal(DueFixture fixture) {
+        given(portOnePaymentGateway.getPayment(fixture.renewalPaymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(fixture.renewalPaymentId(), "PAID",
+                        fixture.amount().add(BigDecimal.ONE), LocalDateTime.now()));
+    }
+
+    @Test
     void failedInitialRenewalMovesSubscriptionToPastDue() {
         DueFixture fixture = createDueActiveSubscription("renewal-failed");
 

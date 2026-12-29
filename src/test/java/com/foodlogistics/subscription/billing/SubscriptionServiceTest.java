@@ -995,15 +995,18 @@ class SubscriptionServiceTest {
                         invocation.getArgument(0), "PAID", wrongAmount, java.time.LocalDateTime.now()))
                 .willAnswer(invocation -> new PortOnePaymentGateway.PaymentDetails(
                         invocation.getArgument(0), "PAID", fixture.amount(), java.time.LocalDateTime.now()));
+        given(portOnePaymentGateway.cancelPayment(anyString(), anyString(), anyString()))
+                .willReturn(new PortOnePaymentGateway.CancellationDetails("SUCCEEDED"));
 
         assertThatThrownBy(() -> subscribeWith(fixture, fixture.billingKey()))
                 .isInstanceOfSatisfying(ApiException.class, error ->
-                        assertThat(error.getErrorCode()).isEqualTo(ErrorCode.INVALID_STATE));
+                        assertThat(error.getErrorCode()).isEqualTo(ErrorCode.INVALID_STATE))
+                .hasMessageContaining("결제를 취소했습니다");
         Payment mismatched = paymentRepository
                 .findFirstBySubscription_IdOrderByIdDesc(fixture.subscription().getId()).orElseThrow();
         assertThat(mismatched.getId()).isNotEqualTo(fixture.payment().getId());
         assertThat(mismatched.getStatus()).isEqualTo(PaymentStatus.FAILED);
-        assertThat(mismatched.getFailureReason()).contains("금액 불일치");
+        assertThat(mismatched.getFailureReason()).contains("금액 불일치", "취소 완료");
         assertThat(fixture.subscription().getStatus()).isEqualTo(SubscriptionStatus.PENDING);
 
         assertThat(subscribeWith(fixture, "new-billing-" + UUID.randomUUID()).status())
@@ -1016,9 +1019,14 @@ class SubscriptionServiceTest {
         given(portOnePaymentGateway.getPayment(fixture.paymentId()))
                 .willReturn(new PortOnePaymentGateway.PaymentDetails(fixture.paymentId(), "PAID",
                         fixture.amount().add(BigDecimal.ONE), java.time.LocalDateTime.now()));
+        given(portOnePaymentGateway.cancelPayment(anyString(), anyString(), anyString()))
+                .willThrow(new org.springframework.web.client.ResourceAccessException("timeout"));
 
+        // 취소 결과를 몰라도 결제는 실패로 확정하고 운영자 확인을 안내한다.
         assertThatThrownBy(() -> subscribeWith(fixture, "new-billing-" + UUID.randomUUID()))
-                .isInstanceOf(ApiException.class);
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("운영자");
+        assertThat(fixture.payment().getFailureReason()).contains("취소 확인 필요");
 
         assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.FAILED);
         // 이미 결제된 건이 있으므로 같은 요청에서 새 결제를 만들지 않는다.
@@ -1026,6 +1034,21 @@ class SubscriptionServiceTest {
         assertThat(auditLogRepository
                 .searchByOrganization(fixture.organization().getId(), PageRequest.of(0, 20)).getContent())
                 .extracting(AuditLog::getAction).containsExactly("PAYMENT_FAILED");
+    }
+
+    @Test
+    void cancelledReadyPaymentIsClosedAndNewPaymentStarts() {
+        RecoveryFixture fixture = createRecoveryFixture("cancelled-ready");
+        given(portOnePaymentGateway.getBillingKeyDetails(anyString()))
+                .willReturn(new PortOnePaymentGateway.BillingKeyDetails("카드"));
+        given(portOnePaymentGateway.getPayment(anyString()))
+                .willAnswer(invocation -> new PortOnePaymentGateway.PaymentDetails(
+                        invocation.getArgument(0),
+                        fixture.paymentId().equals(invocation.getArgument(0)) ? "CANCELLED" : "PAID",
+                        fixture.amount(), java.time.LocalDateTime.now()));
+
+        assertThat(subscribeWith(fixture, fixture.billingKey()).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.FAILED);
     }
 
     @Test
