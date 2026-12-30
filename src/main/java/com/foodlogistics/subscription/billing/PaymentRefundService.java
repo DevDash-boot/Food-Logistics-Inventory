@@ -359,7 +359,11 @@ public class PaymentRefundService {
             }
         }
 
-        if (subscription.getStatus() != SubscriptionStatus.ACTIVE
+        boolean endedWhileRefundPending = payment.getStatus() == PaymentStatus.REFUND_PENDING
+                && subscription.getStatus() == SubscriptionStatus.CANCELLED;
+
+        if (!endedWhileRefundPending
+                && subscription.getStatus() != SubscriptionStatus.ACTIVE
                 && subscription.getStatus() != SubscriptionStatus.CANCEL_SCHEDULED) {
             throw new PaymentVerificationMismatchException(
                     "현재 구독 상태에서 환불 반영을 확인해야 합니다"

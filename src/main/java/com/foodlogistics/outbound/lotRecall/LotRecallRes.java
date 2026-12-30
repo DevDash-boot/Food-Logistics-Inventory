@@ -9,9 +9,9 @@ import java.util.List;
 public class LotRecallRes {
 
     // 리콜 1건 응답
-    public record RecallDto(Long id, Long lotId, String reason, boolean active, LocalDateTime createdAt) {
+    public record RecallDto(Long id, Long lotId, String lotNumber, String reason, boolean active, LocalDateTime createdAt) {
         public RecallDto(LotRecall recall) {
-            this(recall.getId(), recall.getInventoryLot().getId(), recall.getReason(),
+            this(recall.getId(), recall.getInventoryLot().getId(), recall.getInventoryLot().getLotNumber(), recall.getReason(),
                     recall.isActive(), recall.getCreatedAt());
         }
     }

@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.supplier;
 
+import com.foodlogistics.inventory.common.InventoryAuditor;
 import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class SupplierService {
 
+    private final InventoryAuditor auditor;
+
     private final SupplierRepository supplierRepository;
     private final OrganizationRepository organizationRepository;
 
@@ -40,7 +43,9 @@ public class SupplierService {
             throw new ApiException(ErrorCode.CONFLICT, "이미 등록된 거래처 코드입니다.");
         }
 
-        return supplierRepository.save(addSupplier.toEntity(organization, code));
+        Supplier saved = supplierRepository.save(addSupplier.toEntity(organization, code));
+        auditor.record(organizationId, "SUPPLIER_CREATED", "Supplier", saved.getId(), code);
+        return saved;
     }
 
     public PageResponse<SupplierResponse.ListSuppliers> getSuppliers(
@@ -98,6 +103,7 @@ public class SupplierService {
             supplier.changeStatus(updateSupplier.status());
         }
 
+        auditor.record(organizationId, "SUPPLIER_UPDATED", "Supplier", supplier.getId(), supplier.getName() + ", " + supplier.getStatus());
         return supplier;
     }
 
@@ -112,6 +118,7 @@ public class SupplierService {
         }
 
         supplier.changeStatus(InventoryStatus.DELETED);
+        auditor.record(organizationId, "SUPPLIER_DELETED", "Supplier", supplier.getId(), supplier.getName());
     }
 
 }

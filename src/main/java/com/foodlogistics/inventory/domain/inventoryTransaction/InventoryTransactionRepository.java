@@ -35,6 +35,19 @@ public interface InventoryTransactionRepository extends JpaRepository<InventoryT
             Pageable pageable
     );
 
+    // 해당 반품이 한 재고에 남긴 격리 수량
+    @Query("""
+        SELECT COALESCE(SUM(t.quarantinedDelta), 0)
+        FROM InventoryTransaction t
+        WHERE t.referenceType = 'RETURN_ORDER'
+          AND t.referenceId = :returnOrderId
+          AND t.inventoryBalance.id = :balanceId
+        """)
+    long sumReturnQuarantinedAt(
+            @Param("returnOrderId") Long returnOrderId,
+            @Param("balanceId") Long balanceId
+    );
+
     @Query("""
         SELECT COALESCE(SUM(t.availableDelta), 0)
         FROM InventoryTransaction t

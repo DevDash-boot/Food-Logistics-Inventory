@@ -418,7 +418,7 @@ LOT별 출고처 추적(`GET /api/outbound-orders/lot-trace?lotId=`, #8)은 구�
 | PATCH | `/api/products/{id}` | 상품 이름·상태·카테고리·유통기한 정책 수정 |
 | DELETE | `/api/products/{id}` | 상품 논리 삭제 |
 | POST | `/api/warehouses` | 물류센터 등록 |
-| GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 20건 |
+| GET | `/api/warehouses?page=0` | 창고 코드 오름차순 목록, 페이지당 기본 20건(`size` 1~100) |
 | PATCH | `/api/warehouses/{id}` | 창고 이름·상태 수정 (`{"name":"새 창고명"}`) |
 | DELETE | `/api/warehouses/{id}` | 창고 논리 삭제 |
 | GET | `/api/warehouses/{id}/locations` | 보관 위치 목록 |
@@ -782,7 +782,7 @@ LOT 번호는 `LOT-제조일(yyyyMMdd)-검수ID` 형식이다. 상세항목 3번
 #### 재고 조회 기준 (#5)
 
 - 로그인한 사용자는 자기 조직의 재고를 조회한다. 상품과 창고가 모두 로그인 조직에 속해야 하고, 거래 이력은 처리자도 같은 조직이어야 한다. 목록과 전체 건수에 같은 조건을 적용한다.
-- 재고·임박·거래 이력 목록은 공통 페이징 응답을 사용한다. `page`는 0부터 시작하며 기본값은 0이다. 음수이면 `400 INVALID_REQUEST`다. 세 목록 모두 페이지당 20건으로 고정하고 `size`와 `sort`는 받지 않는다. LOT 상세는 페이징하지 않는다.
+- 재고·임박·거래 이력 목록은 공통 페이징 응답을 사용한다. `page`는 0부터 시작하며 기본값은 0이다. 음수이면 `400 VALIDATION_FAILED`다. 세 목록 모두 `size`는 1~100(기본 20)이며 `sort`는 받지 않는다. 범위를 벗어난 `size`나 `sort`를 보내면 `400 VALIDATION_FAILED`다. LOT 상세는 페이징하지 않는다.
 - 날짜는 서울 시간(`Asia/Seoul`) 기준이다. 임박·만료 조회는 가용·할당·격리 중 하나라도 수량이 양수인 위치만 포함한다.
 
 | 요청 예시 | 조회 조건 | 정렬 |
@@ -853,7 +853,7 @@ LOT 상세의 `data` 예시
 | `GET /api/inventory/movements?requestedFrom=2026-12-24&requestedTo=2026-12-24&productId=3&lotNumber=LOT-001&status=COMPLETED&userId=2` | 요청일·상품 ID·LOT 번호·상태·처리자로 검색한다. 요청·시작·완료·취소 중 한 단계라도 해당 사용자가 처리한 건을 반환한다. 요청 시각과 이동 ID 내림차순이다. |
 
 - 위치 검색은 `id`, `warehouseId`, `warehouseCode`, `warehouseName`, `code`, `storageType`, `capacity`, `usedCapacity`, `remainingCapacity`, `status`를 반환한다. 잔여 용량은 최대 용량에서 사용량을 뺀 값이다.
-- 위치별 LOT와 이동 이력은 `page` 기본값 0, 페이지당 20건이다. 음수 페이지는 400이다. LOT 번호는 앞뒤 공백을 제거하고 빈 값이면 필터를 적용하지 않는다.
+- 위치별 LOT와 이동 이력은 `page` 기본값 0, `size`는 1~100(기본 20)이다. 음수 페이지와 범위를 벗어난 `size`, `sort` 지정은 `400 VALIDATION_FAILED`다. LOT 번호는 앞뒤 공백을 제거하고 빈 값이면 필터를 적용하지 않는다.
 - 위치별 LOT는 `inventoryBalanceId`, `inventoryLotId`, 상품 ID·SKU·상품명, LOT 번호·유통기한·보관 유형, 창고 ID·이름, 위치 ID·코드, 가용·할당·격리 수량과 합계를 제공한다. 세 수량이 모두 0인 행은 제외한다. 만료·격리 재고도 조회할 수 있다. 재고가 없는 위치는 200과 빈 목록, 존재하지 않거나 삭제된 위치·창고 또는 다른 조직의 위치는 404다.
 - 이동 이력은 이동 ID, LOT·상품, 창고, 출발·도착 위치 ID와 코드, 이동 수량·사유·상태·취소 사유, 단계별 처리자 ID·이름과 시각을 제공한다. 아직 처리하지 않은 단계의 값은 null이다.
 
@@ -939,7 +939,7 @@ LOT 상세의 `data` 예시
 
 | 요청 | 응답(`200`) |
 |---|---|
-| `GET /api/stocktakes?page=0` | 로그인 조직의 실사를 ID 내림차순으로 조회한다. 페이지는 0부터 시작하며 기본값은 0, 페이지당 20건이다. `data.content[]`는 등록 응답 필드에 `completedAt`을 추가한다. |
+| `GET /api/stocktakes?page=0` | 로그인 조직의 실사를 ID 내림차순으로 조회한다. 페이지는 0부터 시작하며 기본값은 0, `size`는 1~100(기본 20)이다. `data.content[]`는 등록 응답 필드에 `completedAt`을 추가한다. |
 | `GET /api/stocktakes/8` | 목록 한 건에 `lines`를 추가한다. 실사 상세 ID 오름차순이며, 실측 전에는 `completedAt`, `countedQuantity`, `remainingQuantity`가 `null`이다. |
 
 **실사 완료** `POST /api/stocktakes/8/complete` 요청 예시
@@ -972,6 +972,12 @@ LOT 상세의 `data` 예시
   ]
 }
 ```
+
+**실사 마감** `POST /api/stocktakes/9/close`
+
+- 요청 본문 없이 호출한다. `ORG_ADMIN`만 마감할 수 있다.
+- `COMPLETED` 상태이고 조정 승인 이력이 한 건 이상이어야 한다. 남은 차이는 조정하지 않는다.
+- 마감하면 `CLOSED`로 변경하고 감사 로그를 남긴다. 재고 수량은 바뀌지 않는다. 조건에 맞지 않으면 `409 INVALID_STATE`다.
 
 **실사 취소** `POST /api/stocktakes/9/cancel` (#161)
 
@@ -1157,7 +1163,7 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 
 ```json
 {
-  "recall": { "id": 1, "lotId": 3, "reason": "세균 검출", "active": true, "createdAt": "2026-12-17T15:00:00" },
+  "recall": { "id": 1, "lotId": 3, "lotNumber": "LOT-20261201-4", "reason": "세균 검출", "active": true, "createdAt": "2026-12-17T15:00:00" },
   "shipments": [
     { "outboundOrderId": 12, "customerId": 5, "customerName": "가나마트", "quantity": 20, "shippedAt": "2026-12-15T10:30:00" }
   ],
@@ -1259,6 +1265,7 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 - 폐기 요청 `POST /api/returns/{id}/dispose`:
   `{"quantity": 3, "reason": "폐기 대상"}`
 - 재입고·격리는 `QUALITY_STAFF`, `ORG_ADMIN`이 가능하고 폐기는 `ORG_ADMIN`만 가능하다.
+- 격리분 폐기 `POST /api/returns/{id}/dispose-quarantine`은 `ORG_ADMIN`만 가능하다. 요청 본문과 `Idempotency-Key`는 격리와 같고, 지정한 LOT·위치에 그 반품이 격리해 둔 남은 수량까지 폐기한다. 재고·위치 사용량을 줄이고 거래 이력과 감사 로그를 남긴다.
 - 요청 수량은 1 이상이어야 하고, 해당 반품의 상품별·전체 누계를 넘을 수 없다. 재입고는 만료되지 않은 LOT만 허용한다.
 - 부분 처리 중에는 반품 상태가 `INSPECTING`으로 유지되고, 전체 반품 수량 처리가 끝나면 각각 `RESTOCKED`, `QUARANTINED`, `DISPOSED`로 바뀐다.
 - 검수 결과가 처리 종류와 맞지 않거나 현재 상태에서 처리할 수 없으면 `409 INVALID_STATE`다. 수량·요청값 검증 실패는 `400 VALIDATION_FAILED`, 권한 부족은 `403 FORBIDDEN`, 없는 반품·다른 조직 데이터는 `404 NOT_FOUND`다.
@@ -1438,8 +1445,10 @@ API와 React 화면(공지, 인수인계)을 모두 구현했다. 요청 항목�
 | 입고 | `INBOUND_CREATED`, `INBOUND_UPDATED`, `INBOUND_CANCELLED`, `INBOUND_INSPECTION_STARTED`, `INBOUND_INSPECTION_CANCELLED`, `INBOUND_INSPECTED`, `INBOUND_CONFIRMED`, `RETURNED_TO_SUPPLIER` |
 | 출고처 | `CUSTOMER_CREATED`, `CUSTOMER_UPDATED`, `CUSTOMER_DEACTIVATED`, `CUSTOMER_ACTIVATED` |
 | 적치 | `PUTAWAY_STARTED`, `PUTAWAY_PROCESSED`, `PUTAWAY_HELD` |
-| 재고 | `INVENTORY_PUTAWAY`, `INVENTORY_RETURN_RESTOCKED`, `INVENTORY_RETURN_QUARANTINED`, `INVENTORY_EXPIRED_QUARANTINED`, `INVENTORY_EXPIRED_DISPOSED` |
-| 반품 | `RETURN_REGISTERED`, `RETURN_INSPECTION_RECORDED`, `RETURN_RESTOCKED`, `RETURN_DISPOSED`, `RETURN_QUARANTINED` |
+| 재고 | `INVENTORY_PUTAWAY`, `INVENTORY_RETURN_RESTOCKED`, `INVENTORY_RETURN_QUARANTINED`, `INVENTORY_EXPIRED_QUARANTINED`, `INVENTORY_EXPIRED_DISPOSED`, `INVENTORY_RETURN_QUARANTINE_DISPOSED` |
+| 반품 | `RETURN_REGISTERED`, `RETURN_INSPECTION_RECORDED`, `RETURN_RESTOCKED`, `RETURN_DISPOSED`, `RETURN_QUARANTINED`, `RETURN_QUARANTINE_DISPOSED` |
+| 실사 | `STOCKTAKE_CLOSED`, `STOCKTAKE_CANCELLED` |
+| 기준정보 | `PRODUCT_CATEGORY_CREATED`, `PRODUCT_CATEGORY_UPDATED`, `PRODUCT_CATEGORY_DELETED`, `PRODUCT_CREATED`, `PRODUCT_UPDATED`, `PRODUCT_DELETED`, `STORAGE_LOCATION_CREATED`, `STORAGE_LOCATION_UPDATED`, `STORAGE_LOCATION_DELETED`, `SUPPLIER_CREATED`, `SUPPLIER_UPDATED`, `SUPPLIER_DELETED`, `WAREHOUSE_CREATED`, `WAREHOUSE_UPDATED`, `WAREHOUSE_DELETED` |
 | 폐기 신청 | `INVENTORY_DISPOSAL_REQUESTED`, `INVENTORY_DISPOSAL_APPROVED`, `INVENTORY_DISPOSAL_REJECTED`, `INVENTORY_DISPOSAL_PROCESSED` |
 | 구독·결제 | `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_RENEWED`, `SUBSCRIPTION_RENEWAL_FAILED`, `SUBSCRIPTION_CANCEL_SCHEDULED`, `SUBSCRIPTION_CANCEL_RESUMED`, `SUBSCRIPTION_CANCELLED`, `SUBSCRIPTION_BILLING_KEY_CHANGED`, `PAYMENT_PAID`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REFUND_FAILED` |
 

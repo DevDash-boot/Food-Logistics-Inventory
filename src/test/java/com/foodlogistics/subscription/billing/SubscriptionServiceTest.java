@@ -895,6 +895,32 @@ class SubscriptionServiceTest {
                 .extracting(AuditLog::getAction).contains("PAYMENT_REFUND_FAILED");
     }
 
+    @Test
+    void pendingRefundCompletesAfterSubscriptionAlreadyEnded() {
+        RecoveryFixture fixture = createPaidFixture("refund-ended");
+        fixture.payment().requestRefund("테스트 환불", fixture.user().getId(), java.time.LocalDateTime.now());
+        fixture.subscription().cancelByRefund();
+        given(portOnePaymentGateway.getPayment(fixture.paymentId()))
+                .willReturn(new PortOnePaymentGateway.PaymentDetails(
+                        fixture.paymentId(), "CANCELLED", fixture.amount(), java.time.LocalDateTime.now()));
+
+        assertThat(refund(fixture).status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(fixture.subscription().getStatus()).isEqualTo(SubscriptionStatus.CANCELLED);
+    }
+
+    @Test
+    void cancellationWebhookCompletesRefundOfEndedSubscription() {
+        RecoveryFixture fixture = createPaidFixture("refund-ended-webhook");
+        fixture.payment().requestRefund("테스트 환불", fixture.user().getId(), java.time.LocalDateTime.now());
+        fixture.subscription().cancelByRefund();
+
+        paymentRefundService.completePendingRefund(fixture.paymentId(),
+                new PortOnePaymentGateway.PaymentDetails(
+                        fixture.paymentId(), "CANCELLED", fixture.amount(), java.time.LocalDateTime.now()));
+
+        assertThat(fixture.payment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+    }
+
     private RecoveryFixture createPaidFixture(String prefix) {
         RecoveryFixture fixture = createRecoveryFixture(prefix);
         java.time.LocalDateTime paidAt = java.time.LocalDateTime.now();

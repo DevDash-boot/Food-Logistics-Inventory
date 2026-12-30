@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.warehouse;
 
+import com.foodlogistics.inventory.common.InventoryAuditor;
 import com.foodlogistics.inventory.common.InventoryPagination;
 import com.foodlogistics.inventory.domain.storageLocation.StorageLocalRepository;
 import com.foodlogistics.inventory.domain.InventoryStatus;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class WarehouseService {
+
+    private final InventoryAuditor auditor;
     private final WarehouseRepository warehouseRepository;
     private final StorageLocalRepository storageLocalRepository;
     private final OrganizationRepository organizationRepository;
@@ -41,11 +44,24 @@ public class WarehouseService {
             throw new ApiException(ErrorCode.CONFLICT, "이미 등록된 창고 코드입니다.");
         }
 
-        return warehouseRepository.save(addWarehouse.toEntity(organization, code));
+        Warehouse saved = warehouseRepository.save(addWarehouse.toEntity(organization, code));
+        auditor.record(organizationId, "WAREHOUSE_CREATED", "Warehouse", saved.getId(), code);
+        return saved;
     }
 
-    public PageResponse<WarehouseResponse.ListItem> getWarehouses(Long organizationId, int page) {
-        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, Sort.by("code"));
+    public PageResponse<WarehouseResponse.ListItem> getWarehouses(
+            Long organizationId,
+            int page
+    ) {
+        return getWarehouses(organizationId, page, InventoryPagination.PAGE_SIZE);
+    }
+
+    public PageResponse<WarehouseResponse.ListItem> getWarehouses(
+            Long organizationId,
+            int page,
+            int size
+    ) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by("code"));
 
         Page<WarehouseResponse.ListItem> warehouses = warehouseRepository
                 .findAllByOrganizationIdAndStatusNot(organizationId, InventoryStatus.DELETED, pageable)
@@ -76,6 +92,7 @@ public class WarehouseService {
             warehouse.changeStatus(request.status());
         }
 
+        auditor.record(organizationId, "WAREHOUSE_UPDATED", "Warehouse", warehouse.getId(), warehouse.getName() + ", " + warehouse.getStatus());
         return WarehouseResponse.ListItem.from(warehouse);
     }
 
@@ -87,6 +104,7 @@ public class WarehouseService {
         }
 
         warehouse.changeStatus(InventoryStatus.DELETED);
+        auditor.record(organizationId, "WAREHOUSE_DELETED", "Warehouse", warehouse.getId(), warehouse.getName());
     }
 
     private Warehouse findVisibleWarehouseForUpdate(Long id, Long organizationId) {

@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.product;
 
+import com.foodlogistics.inventory.common.InventoryAuditor;
 import com.foodlogistics.inbound.inbound_order.InboundLineRepository;
 import com.foodlogistics.inbound.inbound_order.InboundStatus;
 import com.foodlogistics.inventory.common.InventoryPagination;
@@ -32,6 +33,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProductService {
+
+    private final InventoryAuditor auditor;
 
     private final ProductRepository productRepository;
     private final OrganizationRepository organizationRepository;
@@ -82,7 +85,9 @@ public class ProductService {
             throw new ApiException(ErrorCode.CONFLICT, "이미 등록된 상품코드입니다.");
         }
 
-        return productRepository.save(addProduct.toEntity(organization, sku, resolvedGroup, resolvedCategory));
+        Product saved = productRepository.save(addProduct.toEntity(organization, sku, resolvedGroup, resolvedCategory));
+        auditor.record(organizationId, "PRODUCT_CREATED", "Product", saved.getId(), sku);
+        return saved;
     }
 
     public PageResponse<ProductResponse.ListProducts> getProduct(
@@ -176,6 +181,8 @@ public class ProductService {
             product.changeMinShippableDays(updateProduct.minShippableDays());
         }
 
+        auditor.record(organizationId, "PRODUCT_UPDATED", "Product", product.getId(), "%s, %s, 임박 %d일, 출고 최소 %d일".formatted(
+                product.getName(), product.getStatus(), product.getImminentDays(), product.getMinShippableDays()));
         return ProductResponse.UpdateProduct.from(product);
     }
 
@@ -226,6 +233,7 @@ public class ProductService {
 
         // 3. 상품 논리 삭제
         product.changeStatus(InventoryStatus.DELETED);
+        auditor.record(organizationId, "PRODUCT_DELETED", "Product", product.getId(), product.getSku());
     }
 
     private Product requireVisibleProduct(Optional<Product> result) {

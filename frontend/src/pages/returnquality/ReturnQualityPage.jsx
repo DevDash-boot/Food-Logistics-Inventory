@@ -61,6 +61,9 @@ async function returnAvailability(outboundId) {
 const activeLocations = async () => (await allPages(locations, { size: 100, sort: 'code', status: 'ACTIVE' }))
   .filter(location => location.remainingCapacity > 0)
 
+// 격리분은 가득 찼거나 비활성인 위치에도 존재
+const allLocations = () => allPages(locations, { size: 100, sort: 'code' })
+
 // 조회 조건이 바뀌어도 이전 목록을 새 응답이 올 때까지 유지한다.
 function useReturnList(page, status) {
   const [version, setVersion] = useState(0)
@@ -158,7 +161,7 @@ function Inspection({ id, close, done }) {
 
 function Processing({ row, type, close, done }) {
   const shipment = useRead(fetchShipment, row.outboundOrderId)
-  const storage = useRead(type === 'dispose' ? null : activeLocations)
+  const storage = useRead(type === 'dispose' ? null : type === 'dispose-quarantine' ? allLocations : activeLocations)
   const action = useAction()
   const keys = useRef(new Map())
   async function submit(e) {
@@ -176,7 +179,7 @@ function Processing({ row, type, close, done }) {
       action.run(() => api.processReturn(row.id, type, body, keys.current.get(signature)), done)
     }
   }
-  const title = { restock: '재입고', quarantine: '품질 보류·격리', dispose: '폐기' }[type]
+  const title = { restock: '재입고', quarantine: '품질 보류·격리', dispose: '폐기', 'dispose-quarantine': '격리분 폐기' }[type]
   return <Dialog title={`${title} 처리`} close={close} busy={action.busy}>
     <form className="dq-form" onSubmit={submit}>
       {type !== 'dispose' && <>
@@ -197,7 +200,7 @@ function Processing({ row, type, close, done }) {
       {type !== 'restock' && <label>처리 사유<textarea name="reason" required maxLength={255} /></label>}
       <Notice error={action.error} />
       <p>응답이 끊겼다면 상세를 새로 조회한 뒤 같은 내용으로 재시도하세요.</p>
-      <button className={type === 'dispose' ? 'danger' : 'primary'}>{title} 처리</button>
+      <button className={type.startsWith('dispose') ? 'danger' : 'primary'}>{title} 처리</button>
     </form>
   </Dialog>
 }
@@ -221,7 +224,7 @@ function Detail({ id, close, changed }) {
   const [mode, setMode] = useState('')
   const [message, setMessage] = useState('')
   function done() {
-    const labels = { inspection: '검수 판정', restock: '재입고', quarantine: '격리', dispose: '폐기' }
+    const labels = { inspection: '검수 판정', restock: '재입고', quarantine: '격리', dispose: '폐기', 'dispose-quarantine': '격리분 폐기' }
     setMessage(`${labels[mode] ?? '반품'} 처리 요청이 반영되었습니다.`)
     setMode(''); read.refresh(); changed()
   }
@@ -243,6 +246,8 @@ function Detail({ id, close, changed }) {
             {row.inspection?.result === 'QUARANTINE' && <button onClick={() => setMode('quarantine')}>격리</button>}
             {admin && row.inspection?.result === 'DISPOSE' && <button onClick={() => setMode('dispose')}>폐기</button>}
           </>}
+          {admin && row.inspection?.result === 'QUARANTINE' && ['INSPECTING', 'QUARANTINED'].includes(row.status)
+            && <button onClick={() => setMode('dispose-quarantine')}>격리분 폐기</button>}
           <button onClick={read.refresh}>새로고침</button>
         </div>
       </>}</Result>

@@ -1,5 +1,8 @@
 package com.foodlogistics.inventory.domain.inventoryBalance;
 
+import org.springframework.data.domain.Pageable;
+import org.springdoc.core.annotations.ParameterObject;
+import com.foodlogistics.common.web.AllowedSort;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
@@ -24,12 +27,12 @@ public class InventoryBalanceController {
     @GetMapping("/api/inventory")
     public ResponseEntity<ApiResponse<PageResponse<InventoryBalanceResponse.ListItem>>> getInventoryBalances(
             @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
-            @RequestParam(name = "page", defaultValue = "0") int page,
+            @ParameterObject @AllowedSort({}) Pageable pageable,
             @RequestParam(name = "status", required = false) InventoryBalanceFilter status
     ) {
         return ApiResponse.ok(
                 inventoryBalanceService.getInventoryBalances(
-                        jwtPrincipal.organizationId(), page, status)
+                        jwtPrincipal.organizationId(), pageable.getPageNumber(), pageable.getPageSize(), status)
         );
     }
 
@@ -47,11 +50,11 @@ public class InventoryBalanceController {
     @GetMapping("/api/inventory/expiring")
     public ResponseEntity<ApiResponse<PageResponse<InventoryBalanceResponse.ListItem>>> getExpiringInventory(
             @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
-            @RequestParam(name = "page", defaultValue = "0") int page
+            @ParameterObject @AllowedSort({}) Pageable pageable
     ) {
         return ApiResponse.ok(
                 inventoryBalanceService.getExpiringInventory(
-                        jwtPrincipal.organizationId(), page)
+                        jwtPrincipal.organizationId(), pageable.getPageNumber(), pageable.getPageSize())
         );
     }
 
@@ -67,7 +70,7 @@ public class InventoryBalanceController {
             @RequestParam(name = "expirationTo", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expirationTo,
             @RequestParam(name = "storageType", required = false) StorageType storageType,
-            @RequestParam(name = "page", defaultValue = "0") int page
+            @ParameterObject @AllowedSort({}) Pageable pageable
     ) {
         return ApiResponse.ok(
                 inventoryBalanceService.getInventoryByLocation(
@@ -78,7 +81,7 @@ public class InventoryBalanceController {
                         expirationFrom,
                         expirationTo,
                         storageType,
-                        page
+                        pageable.getPageNumber(), pageable.getPageSize()
                 )
         );
     }

@@ -1,7 +1,7 @@
 // 창고와 보관 위치 조회. 메인 화면이 쓴다.
 import { del, get, patch, post } from './client.js'
 
-export const warehouses = page => get('/api/warehouses', { page })
+export const warehouses = query => get('/api/warehouses', typeof query === 'object' ? query : { page: query })
 export const saveWarehouse = (id, body) => id ? patch('/api/warehouses/' + id, body) : post('/api/warehouses', body)
 export const deleteWarehouse = id => del('/api/warehouses/' + id)
 export const locations = query => get('/api/storage-locations', query)

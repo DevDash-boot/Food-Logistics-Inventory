@@ -30,6 +30,7 @@ public interface LotRecallRepository extends JpaRepository<LotRecall, Long> {
     // 우리 조직의 리콜 중인 목록, 최신순
     @Query("""
             select r from LotRecall r
+            join fetch r.inventoryLot
             where r.organization.id = :organizationId
               and r.active = true
             order by r.createdAt desc, r.id desc

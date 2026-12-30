@@ -87,6 +87,10 @@ function Detail({ id, close, changed }) {
     if (await confirmDialog('실사를 취소할까요? 취소한 실사는 다시 진행할 수 없습니다.', { danger: true }))
       action.run(() => api.cancelStocktake(id), () => done('실사를 취소했습니다.'))
   }
+  async function closeWork() {
+    if (await confirmDialog('남은 차이를 조정하지 않고 실사를 마감할까요? 마감한 실사는 다시 조정할 수 없습니다.', { danger: true }))
+      action.run(() => api.closeStocktake(id), () => done('실사를 마감했습니다.'))
+  }
   if (selected) return <Approval row={selected} id={id} close={() => setSelected(null)} done={() => done('재고 조정을 반영했습니다.')} />
   return <Dialog title={'실사 상세 #' + id} close={close} busy={action.busy}>
     <Notice error={action.error} message={message} />
@@ -95,6 +99,7 @@ function Detail({ id, close, changed }) {
       const completed = data.status === 'COMPLETED'
       const cancellable = counting || (completed && write && data.lines.every(r => !r.adjustedQuantity))
       const canApprove = completed && admin
+      const closable = canApprove && data.lines.some(r => r.adjustedQuantity)
       return <>
         <strong>{data.warehouseName} <Badge status={data.status} /></strong>
         <p>시작 {dateTime(data.startedAt)} · 완료 {dateTime(data.completedAt)}</p>
@@ -113,6 +118,7 @@ function Detail({ id, close, changed }) {
             }} />
           <div className="iv-end">
             {cancellable && <button className="danger" type="button" onClick={cancel}>실사 취소</button>}
+            {closable && <button className="danger" type="button" onClick={closeWork}>실사 마감</button>}
             {counting && <button className="primary">실사 완료</button>}
           </div>
         </form>

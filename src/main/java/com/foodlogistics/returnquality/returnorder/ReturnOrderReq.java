@@ -10,7 +10,7 @@ import java.util.List;
 
 public record ReturnOrderReq(@NotNull @Positive Long outboundOrderId,
                              @NotBlank String reason,
-                             @NotEmpty List<@Valid ReturnLineReq> lines) {
+                             @NotEmpty List<@NotNull @Valid ReturnLineReq> lines) {
 
     public record ReturnLineReq(@NotNull @Positive Long productId,
                                 @NotNull @Positive Integer quantity

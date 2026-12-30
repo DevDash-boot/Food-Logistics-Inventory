@@ -213,6 +213,30 @@ public class InventoryTransaction {
                 .build();
     }
 
+    // 반품 격리 재고를 폐기한 거래 이력
+    public static InventoryTransaction returnQuarantineDisposal(
+            InventoryBalance balance,
+            int quantity,
+            Long returnOrderId,
+            User createdBy
+    ) {
+        if (balance == null || quantity <= 0
+                || returnOrderId == null || createdBy == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        return InventoryTransaction.builder()
+                .inventoryBalance(balance)
+                .type(InventoryTransactionType.DISPOSAL)
+                .availableDelta(0)
+                .allocatedDelta(0)
+                .quarantinedDelta(-quantity)
+                .referenceType("RETURN_ORDER")
+                .referenceId(returnOrderId)
+                .createdBy(createdBy)
+                .build();
+    }
+
     // 만료 LOT를 폐기 대기 격리 재고로 이동한 거래 이력
     public static InventoryTransaction expiredLotQuarantine(
             InventoryBalance balance,

@@ -24,15 +24,16 @@ export const stocktake = id => get('/api/stocktakes/' + id)
 export const createStocktake = body => post('/api/stocktakes', body)
 export const completeStocktake = (id, lines) => post('/api/stocktakes/' + id + '/complete', { lines })
 export const cancelStocktake = id => post('/api/stocktakes/' + id + '/cancel')
+export const closeStocktake = id => post('/api/stocktakes/' + id + '/close')
 export const adjust = body => post('/api/inventory/adjustments', body)
 
 export const fetchLot = (lotNumber) => get('/api/inventory/lots/' + encodeURIComponent(lotNumber))
 
-// 목록 API에 검색·합계가 없어 메인 화면처럼 최대 네 쪽씩 조회한다.
+// 목록 API에 검색이 없어 100건씩 최대 네 쪽을 함께 조회한다.
 export async function fetchInventory(filter, signal) {
   const load = (page) => filter === 'EXPIRING'
-    ? get('/api/inventory/expiring', { page })
-    : get('/api/inventory', { page, status: filter || undefined })
+    ? get('/api/inventory/expiring', { page, size: 100 })
+    : get('/api/inventory', { page, size: 100, status: filter || undefined })
 
   const first = await load(0)
   const rows = [...first.content]
@@ -44,5 +45,6 @@ export async function fetchInventory(filter, signal) {
   if (rows.length !== first.totalElements || new Set(rows.map(row => row.id)).size !== rows.length) {
     throw new Error('조회 중 재고 목록이 변경되었습니다. 다시 조회해 주세요.')
   }
-  return { rows, size: first.size }
+  // 화면의 한 쪽 건수
+  return { rows, size: 20 }
 }

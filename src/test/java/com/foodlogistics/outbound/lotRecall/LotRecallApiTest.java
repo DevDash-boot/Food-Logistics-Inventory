@@ -191,7 +191,8 @@ class LotRecallApiTest {
         mockMvc.perform(get(RECALLS))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].lotId").value(lotB));
+                .andExpect(jsonPath("$.data[0].lotId").value(lotB))
+                .andExpect(jsonPath("$.data[0].lotNumber").isNotEmpty());
     }
 
     @Test

@@ -24,12 +24,20 @@ public class InventoryTransactionService {
             Long organizationId,
             int page
     ) {
+        return getInventoryTransactions(organizationId, page, InventoryPagination.PAGE_SIZE);
+    }
+
+    public PageResponse<InventoryTransactionResponse.ListItem> getInventoryTransactions(
+            Long organizationId,
+            int page,
+            int size
+    ) {
         if (page < 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST);
         }
 
         Pageable pageable = PageRequest.of(
-                page, InventoryPagination.PAGE_SIZE, Sort.by(Sort.Direction.DESC, "createdAt", "id")
+                page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")
         );
 
         Page<InventoryTransactionResponse.ListItem> transactions =

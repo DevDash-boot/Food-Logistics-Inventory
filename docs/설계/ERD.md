@@ -1373,6 +1373,7 @@ erDiagram
 - `OutboundOrder`: `REQUESTED`, `WAITING_STOCK`, `ALLOCATED`, `PICKING`, `INSPECTING`, `SHIPPED`, `CANCELLED`
 - `ReturnOrder`: `REQUESTED`, `INSPECTING`, `RESTOCKED`, `QUARANTINED`, `DISPOSED`, `REJECTED`
 - `Allocation`: `ALLOCATED`, `PICKED`, `SHIPPED`, `RELEASED`
+- `Stocktake`: `IN_PROGRESS`, `COMPLETED`, `ADJUSTED`, `CANCELLED`, `CLOSED`. `CLOSED`는 일부만 조정하고 마감한 실사다
 - `PickingTask`: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `ON_HOLD`. `ON_HOLD`는 검수 불합격 보류이며 해제하면 `PENDING`이다
 - `PickingWave`: `PENDING`, `IN_PROGRESS`, `COMPLETED`. 작업 2건 이상을 묶고, 대기 중에 1건 이하로 남으면 묶음을 지운다
 - `ShippingInspection.result`: `PASSED`, `FAILED`(`reason` 필수)

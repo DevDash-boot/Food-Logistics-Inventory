@@ -77,6 +77,11 @@ export default function SubscriptionPage() {
     const label = operation === 'cancel' ? '해지 예약' : '해지 철회'
     if (await confirmDialog(`${label}할까요?`)) action.run(() => api[operation](sub.id), () => refresh(`${label}했습니다.`))
   }
+  // 갱신 실패 상태의 결제수단 교체
+  function changeCard(sub, plan) {
+    action.run(async () => api.changeBillingKey(sub.id, await api.issueBillingKey(plan)),
+      () => refresh('결제수단을 변경했습니다.'))
+  }
   // 결과를 받지 못한 환불의 재확인. 서버가 처음 요청의 사유로 이어서 처리
   async function recheckRefund(payment) {
     if (await confirmDialog(`${money(payment.amount)} 환불 결과를 다시 확인할까요?`)) {
@@ -119,6 +124,8 @@ export default function SubscriptionPage() {
           <span>다음 재시도 예정 시각은 {dateTime(sub.nextBillingAt)}입니다.</span>
         </div>}
         <div className="dq-actions">
+          {admin && sub.status === 'PAST_DUE' && <button disabled={action.busy || !paymentConfigured || !plans.data?.some(plan => plan.name === sub.planName)}
+            onClick={() => changeCard(sub, plans.data.find(plan => plan.name === sub.planName))}>결제수단 변경</button>}
           {admin && sub.status === 'ACTIVE' && <button disabled={action.busy} onClick={() => change(sub, 'cancel')}>해지 예약</button>}
           {admin && sub.status === 'CANCEL_SCHEDULED' && <button disabled={action.busy} onClick={() => change(sub, 'resume')}>해지 철회</button>}
         </div>

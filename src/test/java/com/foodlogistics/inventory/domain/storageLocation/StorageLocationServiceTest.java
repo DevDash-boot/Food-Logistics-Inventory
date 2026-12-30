@@ -25,7 +25,7 @@ class StorageLocationServiceTest {
     private final StorageLocalRepository locations = mock(StorageLocalRepository.class);
     private final WarehouseRepository warehouses = mock(WarehouseRepository.class);
     private final InventoryBalanceRepository balances = mock(InventoryBalanceRepository.class);
-    private final StorageLocationService service = new StorageLocationService(locations, warehouses, balances);
+    private final StorageLocationService service = new StorageLocationService(mock(com.foodlogistics.inventory.common.InventoryAuditor.class), locations, warehouses, balances);
 
     @Test
     void deletesLocationAndPreventsReactivation() {

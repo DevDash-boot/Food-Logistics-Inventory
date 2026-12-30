@@ -34,9 +34,9 @@ export function Field({ label, ...props }) {
 }
 
 export function Badge({ status }) {
-  const tone = { ACTIVE: 'ok', ADJUSTED: 'ok', IN_PROGRESS: 'info', COMPLETED: 'ok', REQUESTED: 'warn', CANCELLED: 'error' }
+  const tone = { ACTIVE: 'ok', ADJUSTED: 'ok', IN_PROGRESS: 'info', COMPLETED: 'ok', REQUESTED: 'warn', CANCELLED: 'error', CLOSED: 'ok' }
   return <span className="badge" data-tone={tone[status] || 'idle'}>
-    {states[status] ?? phases[status] ?? (status === 'ADJUSTED' ? '조정 완료' : status)}</span>
+    {states[status] ?? phases[status] ?? (status === 'ADJUSTED' ? '조정 완료' : status === 'CLOSED' ? '실사 마감' : status)}</span>
 }
 
 export function Result({ read, children }) {

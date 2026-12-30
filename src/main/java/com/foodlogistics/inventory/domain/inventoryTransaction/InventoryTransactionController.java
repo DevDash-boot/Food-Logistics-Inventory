@@ -1,5 +1,8 @@
 package com.foodlogistics.inventory.domain.inventoryTransaction;
 
+import org.springframework.data.domain.Pageable;
+import org.springdoc.core.annotations.ParameterObject;
+import com.foodlogistics.common.web.AllowedSort;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.response.ApiResponse;
 import com.foodlogistics.common.response.PageResponse;
@@ -20,11 +23,11 @@ public class InventoryTransactionController {
     @GetMapping("/api/inventory/transactions")
     public ResponseEntity<ApiResponse<PageResponse<InventoryTransactionResponse.ListItem>>> getInventoryTransactions(
             @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
-            @RequestParam(name = "page", defaultValue = "0") int page
+            @ParameterObject @AllowedSort({}) Pageable pageable
     ) {
         return ApiResponse.ok(
                 inventoryTransactionService.getInventoryTransactions(
-                        jwtPrincipal.organizationId(), page)
+                        jwtPrincipal.organizationId(), pageable.getPageNumber(), pageable.getPageSize())
         );
     }
 }

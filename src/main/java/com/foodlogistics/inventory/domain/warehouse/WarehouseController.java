@@ -1,5 +1,8 @@
 package com.foodlogistics.inventory.domain.warehouse;
 
+import org.springframework.data.domain.Pageable;
+import org.springdoc.core.annotations.ParameterObject;
+import com.foodlogistics.common.web.AllowedSort;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
@@ -34,13 +37,9 @@ public class WarehouseController {
     @GetMapping("/api/warehouses")
     public ResponseEntity<ApiResponse<PageResponse<WarehouseResponse.ListItem>>> getWarehouses(
             @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
-            @RequestParam(name = "page", defaultValue = "0") int page
+            @ParameterObject @AllowedSort({}) Pageable pageable
     ) {
-        if (page < 0) {
-            throw new ApiException(ErrorCode.INVALID_REQUEST, "페이지 번호는 0 이상이어야 합니다.");
-        }
-
-        return ApiResponse.ok(warehouseService.getWarehouses(jwtPrincipal.organizationId(), page));
+        return ApiResponse.ok(warehouseService.getWarehouses(jwtPrincipal.organizationId(), pageable.getPageNumber(), pageable.getPageSize()));
     }
 
     @PatchMapping("/api/warehouses/{id}")

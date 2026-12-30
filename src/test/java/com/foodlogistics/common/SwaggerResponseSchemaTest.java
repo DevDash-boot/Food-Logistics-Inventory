@@ -511,6 +511,8 @@ class SwaggerResponseSchemaTest {
 
         post("/api/returns/{id}/quarantine", 200,
                 stockBody + ",\"reason\":\"품질 확인\"}", returnId);
+        post("/api/returns/{id}/dispose-quarantine", 200,
+                stockBody + ",\"reason\":\"재검 불합격\"}", returnId);
         post("/api/returns/{id}/restock", 200,
                 stockBody + "}", inspectedReturn("RESTOCKABLE"));
         post("/api/returns/{id}/dispose", 200,
@@ -630,12 +632,13 @@ class SwaggerResponseSchemaTest {
         long lineId = detail.path("data").path("lines").path(0).path("stocktakeLineId").asLong();
         assertThat(lineId).isPositive();
         post("/api/stocktakes/{id}/complete", 200, """
-                {"lines":[{"stocktakeLineId":%d,"countedQuantity":11}]}
+                {"lines":[{"stocktakeLineId":%d,"countedQuantity":12}]}
                 """.formatted(lineId), stocktakeId);
         post("/api/inventory/adjustments", 201, """
                 {"stocktakeId":%d,"stocktakeLineId":%d,"quantityDelta":1,
                  "reasonType":"COUNT_ERROR","reason":"실측 수량 차이","requestId":"%s"}
                 """.formatted(stocktakeId, lineId, java.util.UUID.randomUUID()));
+        post("/api/stocktakes/{id}/close", 200, null, stocktakeId);
 
         movementFlow(warehouseId, locationId, balance.getInventoryLot().getId());
     }

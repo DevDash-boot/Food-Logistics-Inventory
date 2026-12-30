@@ -125,6 +125,8 @@ public class SecurityConfig {
                                         "/api/stocktakes/{id}/complete",
                                         "/api/stocktakes/{id}/cancel")
                                 .hasAnyRole("INVENTORY_STAFF", "ORG_ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/api/stocktakes/{id}/close")
+                                .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/inventory/adjustments")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/inventory/movements")
@@ -179,7 +181,7 @@ public class SecurityConfig {
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/customers")
                                 .hasAnyRole("OUTBOUND_STAFF", "ORG_ADMIN")
-                                .requestMatchers(HttpMethod.POST, "/api/returns/*/dispose")
+                                .requestMatchers(HttpMethod.POST, "/api/returns/*/dispose", "/api/returns/*/dispose-quarantine")
                                 .hasRole("ORG_ADMIN")
                                 .requestMatchers(HttpMethod.POST, "/api/returns/**")
                                 .hasAnyRole("QUALITY_STAFF", "ORG_ADMIN")

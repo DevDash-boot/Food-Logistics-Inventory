@@ -750,6 +750,54 @@ class ReturnOrderServiceTest {
     }
 
     @Test
+    void 격리한_반품_재고를_나눠_폐기한다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 3);
+        ReturnOrder returnOrder = registerReturn(
+                organization.getId(), request(outbound, "격리분 폐기", line(productId, 3)));
+        returnOrderService.inspection(organization.getId(), inspector.getId(), returnOrder.getId(),
+                new ReturnInspectionReq(InspectionResult.QUARANTINE, "품질 확인 필요"));
+        ReturnInventoryFixture fixture = createReturnInventoryFixture(
+                returnOrder.getOutboundOrder().getId(), productId);
+        Long lotId = fixture.lot().getId();
+        Long locationId = fixture.location().getId();
+        quarantine(organization.getId(), inspector.getId(), returnOrder.getId(),
+                new ReturnQuarantineReq(lotId, locationId, 3, "품질 확인 필요"));
+
+        returnOrderService.disposeQuarantine(organization.getId(), inspector.getId(), returnOrder.getId(),
+                newRequestKey(), new ReturnQuarantineReq(lotId, locationId, 2, "재검 불합격"));
+
+        assertThat(inventoryBalanceRepository.findByInventoryLotIdAndStorageLocationId(lotId, locationId)
+                .orElseThrow().getQuarantinedQuantity()).isEqualTo(1);
+        assertApiError(() -> returnOrderService.disposeQuarantine(
+                organization.getId(), inspector.getId(), returnOrder.getId(),
+                newRequestKey(), new ReturnQuarantineReq(lotId, locationId, 2, "초과")),
+                ErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void 다른_반품이_격리한_위치의_재고는_폐기하지_않는다() {
+        OutboundOrder outbound = createShippedOutbound(productId, 4);
+        ReturnOrder first = registerReturn(organization.getId(), request(outbound, "첫 반품", line(productId, 2)));
+        ReturnOrder second = registerReturn(organization.getId(), request(outbound, "둘째 반품", line(productId, 2)));
+        for (ReturnOrder order : java.util.List.of(first, second)) {
+            returnOrderService.inspection(organization.getId(), inspector.getId(), order.getId(),
+                    new ReturnInspectionReq(InspectionResult.QUARANTINE, "품질 확인 필요"));
+        }
+        ReturnInventoryFixture a = createReturnInventoryFixture(outbound.getId(), productId);
+        ReturnInventoryFixture b = createReturnInventoryFixture(outbound.getId(), productId);
+        Long lotId = a.lot().getId();
+        quarantine(organization.getId(), inspector.getId(), first.getId(),
+                new ReturnQuarantineReq(lotId, a.location().getId(), 2, "품질 확인 필요"));
+        quarantine(organization.getId(), inspector.getId(), second.getId(),
+                new ReturnQuarantineReq(lotId, b.location().getId(), 2, "품질 확인 필요"));
+
+        assertApiError(() -> returnOrderService.disposeQuarantine(
+                organization.getId(), inspector.getId(), first.getId(),
+                newRequestKey(), new ReturnQuarantineReq(lotId, b.location().getId(), 2, "재검 불합격")),
+                ErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
     void 같은_격리_요청키는_중복_처리하지_않는다() {
         OutboundOrder outbound = createShippedOutbound(productId, 3);
         ReturnOrder returnOrder = registerReturn(

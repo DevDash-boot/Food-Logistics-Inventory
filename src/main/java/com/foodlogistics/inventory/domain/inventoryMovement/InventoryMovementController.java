@@ -1,5 +1,8 @@
 package com.foodlogistics.inventory.domain.inventoryMovement;
 
+import org.springframework.data.domain.Pageable;
+import org.springdoc.core.annotations.ParameterObject;
+import com.foodlogistics.common.web.AllowedSort;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
@@ -130,7 +133,7 @@ public class InventoryMovementController {
             @RequestParam(name = "lotNumber", required = false) String lotNumber,
             @RequestParam(name = "status", required = false) InventoryMovementStatus status,
             @RequestParam(name = "userId", required = false) Long userId,
-            @RequestParam(name = "page", defaultValue = "0") int page
+            @ParameterObject @AllowedSort({}) Pageable pageable
     ) {
         return ApiResponse.ok(
                 inventoryMovementService.getMovementHistory(
@@ -141,7 +144,7 @@ public class InventoryMovementController {
                         lotNumber,
                         status,
                         userId,
-                        page
+                        pageable.getPageNumber(), pageable.getPageSize()
                 )
         );
     }
