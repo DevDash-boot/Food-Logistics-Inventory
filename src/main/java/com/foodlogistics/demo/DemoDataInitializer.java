@@ -97,6 +97,7 @@ public class DemoDataInitializer {
 
     static final String ADMIN_ID = "demo-admin";
     static final String STAFF_ID = "demo-staff";
+    static final String UNPAID_ID = "demo-billing";
 
     // 기본 시나리오를 포함한 목표 건수
     private static final int PRODUCT_COUNT = 300;
@@ -195,6 +196,11 @@ public class DemoDataInitializer {
     // 역할과 요금제 초기화 이후 실행
     @EventListener(ApplicationReadyEvent.class)
     public void run() {
+        createDemoData();
+        createUnpaidAccount();
+    }
+
+    private void createDemoData() {
         if (userRepository.findByLoginId(ADMIN_ID).isPresent()) {
             log.info("시연 데이터가 이미 있어 건너뜀");
             return;
@@ -202,6 +208,15 @@ public class DemoDataInitializer {
         // 중간 실패 시 전체 취소
         transactionTemplate.executeWithoutResult(status -> create());
         log.info("시연 데이터 생성 완료, 계정 {} {}", ADMIN_ID, STAFF_ID);
+    }
+
+    // 결제 시연용 미구독 조직
+    private void createUnpaidAccount() {
+        if (userRepository.findByLoginId(UNPAID_ID).isPresent()) {
+            return;
+        }
+        userService.signup(new UserReq.SignupDto(UNPAID_ID, password, "신하늘", "FLoW 신규 물류센터"));
+        log.info("미구독 시연 계정 생성 완료 {}", UNPAID_ID);
     }
 
     private void create() {

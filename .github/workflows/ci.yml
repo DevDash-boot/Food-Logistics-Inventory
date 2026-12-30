@@ -144,6 +144,9 @@ jobs:
         env:
           # 배포 화면이 호출할 API 서버 주소
           VITE_API_BASE_URL: https://foodlogi-wms.duckdns.org
+          # 결제창에 필요한 포트원 테스트 채널 식별자
+          VITE_PORTONE_STORE_ID: ${{ vars.VITE_PORTONE_STORE_ID }}
+          VITE_PORTONE_TEST_CHANNEL_KEY: ${{ vars.VITE_PORTONE_TEST_CHANNEL_KEY }}
       # Pages에는 주소 되돌리기 설정이 없어, 404.html로 새로 고침해도 화면이 뜨게 함
       - name: 404.html 만들기
         run: cp dist/index.html dist/404.html
