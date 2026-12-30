@@ -54,22 +54,22 @@ class DemoDataInitializerTest {
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(920);
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(909);
-        assertThat(count("select count(*) from return_order_tb")).isEqualTo(39);
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(922);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(916);
+        assertThat(count("select count(*) from return_order_tb")).isEqualTo(40);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
     }
 
     @Test
     void 출고_상태가_단계별로_나뉜다() {
-        assertThat(orders("SHIPPED")).isEqualTo(795);
+        assertThat(orders("SHIPPED")).isEqualTo(796);
         assertThat(orders("INSPECTING")).isEqualTo(15);
         assertThat(orders("PICKING")).isEqualTo(15);
-        assertThat(orders("ALLOCATED")).isEqualTo(40);
+        assertThat(orders("ALLOCATED")).isEqualTo(46);
         assertThat(orders("WAITING_STOCK")).isEqualTo(9);
         assertThat(orders("REQUESTED")).isEqualTo(30);
         assertThat(orders("CANCELLED")).isEqualTo(5);
-        assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(40);
+        assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(46);
     }
 
     @Test
@@ -119,7 +119,7 @@ class DemoDataInitializerTest {
         assertThat(returns("INSPECTING")).isEqualTo(6);
         assertThat(returns("RESTOCKED")).isEqualTo(12);
         assertThat(returns("DISPOSED")).isEqualTo(5);
-        assertThat(returns("QUARANTINED")).isEqualTo(5);
+        assertThat(returns("QUARANTINED")).isEqualTo(6);
     }
 
     @Test
@@ -136,7 +136,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(882);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(884);
         assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(22);
     }
 
@@ -160,7 +160,7 @@ class DemoDataInitializerTest {
     void 다시_실행해도_중복_생성하지_않는다() {
         initializer.run();
 
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(909);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(916);
         assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(9);
     }
 
@@ -260,6 +260,20 @@ class DemoDataInitializerTest {
         assertThat(received).isBetween(300, 700);
         int minShipped = TODAY.getDayOfWeek().getValue() >= 6 ? 100 : 150;
         assertThat(shipped).isBetween(minShipped, 700);
+    }
+
+    @Test
+    void 임박_만료_격리_필터에_할당과_격리_수량이_있다() {
+        String stock = "select coalesce(sum(b.%s), 0) from inventory_balance_tb b "
+                + "join inventory_lot_tb l on l.id = b.inventory_lot_id where %s";
+        String expiring = "l.expiration_date between current_date and dateadd('DAY', 7, current_date)";
+        String expired = "l.expiration_date < current_date";
+
+        assertThat(count(stock.formatted("allocated_quantity", expiring))).isPositive();
+        assertThat(count(stock.formatted("quarantined_quantity", expiring))).isPositive();
+        assertThat(count(stock.formatted("allocated_quantity", expired))).isPositive();
+        assertThat(count(stock.formatted("quarantined_quantity", expired))).isPositive();
+        assertThat(count(stock.formatted("allocated_quantity", "b.quarantined_quantity > 0"))).isPositive();
     }
 
     // 화면에서 0건이나 평평한 그래프로 보이지 않는 데이터

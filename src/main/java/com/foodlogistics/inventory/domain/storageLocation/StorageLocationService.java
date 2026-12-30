@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.storageLocation;
 
+import com.foodlogistics.inventory.common.InventoryAuditor;
 import com.foodlogistics.inventory.domain.InventoryStatus;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
@@ -21,6 +22,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class StorageLocationService {
+
+    private final InventoryAuditor auditor;
     private final StorageLocalRepository storageLocalRepository;
     private final WarehouseRepository warehouseRepository;
     private final InventoryBalanceRepository inventoryBalanceRepository;
@@ -47,7 +50,9 @@ public class StorageLocationService {
             throw new ApiException(ErrorCode.CONFLICT, "이미 등록된 보관 위치 코드입니다.");
         }
 
-        return storageLocalRepository.save(addStorageLocation.toEntity(code, warehouse));
+        StorageLocation saved = storageLocalRepository.save(addStorageLocation.toEntity(code, warehouse));
+        auditor.record(organizationId, "STORAGE_LOCATION_CREATED", "StorageLocation", saved.getId(), code);
+        return saved;
 
     }
 
@@ -97,6 +102,7 @@ public class StorageLocationService {
             location.changeActive(updateStorageLocation.active());
         }
 
+        auditor.record(organizationId, "STORAGE_LOCATION_UPDATED", "StorageLocation", location.getId(), location.getCode() + ", " + location.getStatus());
         return location;
     }
 
@@ -125,6 +131,7 @@ public class StorageLocationService {
         }
         // 4. 보관 위치 논리 삭제
         location.changeStatus(InventoryStatus.DELETED);
+        auditor.record(organizationId, "STORAGE_LOCATION_DELETED", "StorageLocation", location.getId(), location.getCode());
     }
 
     private StorageLocation findVisibleLocationForUpdate(Long locationId, Long warehouseId) {

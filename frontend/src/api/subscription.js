@@ -1,10 +1,11 @@
-import { get, post } from './client.js'
+import { get, patch, post } from './client.js'
 
 export const fetchPlans = () => get('/api/subscription-plans')
 export const fetchCurrent = () => get('/api/subscriptions/current')
 export const subscribe = (planId, billingKey) => post('/api/subscriptions', { planId, billingKey })
 export const cancel = (id) => post(`/api/subscriptions/${id}/cancel`)
 export const resume = (id) => post(`/api/subscriptions/${id}/resume`)
+export const changeBillingKey = (id, billingKey) => patch(`/api/subscriptions/${id}/billing-key`, { billingKey })
 export const fetchPayments = (query) => get('/api/payments', query)
 export const refund = (id, reason) => post(`/api/payments/${id}/refund`, { reason })
 

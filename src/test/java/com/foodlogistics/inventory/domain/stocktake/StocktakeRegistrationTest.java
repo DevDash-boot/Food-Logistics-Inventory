@@ -522,7 +522,8 @@ class StocktakeRegistrationTest {
 
         var empty = fetch(login(fixture.emptyLogin), PATH, 200);
         assertPage(empty, 0, List.of(), 0);
-        assertThat(fetch(fixture.token, PATH + "?page=-1", 400).get("code").asString()).isEqualTo("INVALID_REQUEST");
+        assertThat(fetch(fixture.token, PATH + "?page=-1", 400).get("code").asString()).isEqualTo("VALIDATION_FAILED");
+        assertThat(fetch(fixture.token, PATH + "?size=100", 200).get("content").size()).isEqualTo(21);
         assertPage(fetch(fixture.token, PATH + "?page=9", 200), 9, List.of(), 21);
         for (String path : List.of(PATH, PATH + "/" + fixture.single)) {
             assertThat(fetch(null, path, 401).get("code").asString()).isEqualTo("UNAUTHORIZED");
@@ -1045,6 +1046,28 @@ class StocktakeRegistrationTest {
             assertThat(postJson(authorization, ADJUST, body).status).isEqualTo(201);
             rejectUnchanged(authorization, PATH + "/" + next.id + "/cancel", "", 409);
         }
+    }
+
+    @Test
+    void closesPartiallyAdjustedStocktakeAndRejectsFurtherApproval() throws Exception {
+        var w = work(1, 10, 0, 0, 100, 10);
+        complete(w, 8);
+        String close = PATH + "/" + w.id + "/close";
+        // 조정 전에는 마감 대신 취소
+        rejectUnchanged(authorization, close, "", 409);
+        assertThat(postJson(authorization, ADJUST,
+                json.writeValueAsString(approval(w, w.line(), -1, UUID.randomUUID()))).status).isEqualTo(201);
+        rejectUnchanged(login(RoleCode.INVENTORY_STAFF), close, "", 403);
+        var before = snapshot();
+
+        var response = postJson(authorization, close, "");
+
+        assertThat(response.status).isEqualTo(200);
+        assertThat(response.body.path("data").path("status").asString()).isEqualTo("CLOSED");
+        assertThat(snapshot()).isEqualTo(before);
+        rejectUnchanged(authorization, ADJUST,
+                json.writeValueAsString(approval(w, w.line(), -1, UUID.randomUUID())), 409);
+        rejectUnchanged(authorization, close, "", 409);
     }
 
     @Test

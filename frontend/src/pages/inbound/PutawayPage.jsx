@@ -2,6 +2,8 @@ import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { Link, useSearchParams } from 'react-router'
 import { fetchTasks } from '../../api/putaway.js'
 import { useResource } from './useResource.js'
+import { useState } from 'react'
+import { useStatusCounts } from '../../components/useStatusCounts.js'
 import { storage } from './receiving.js'
 import { taskStates, timeLabel, units } from './putaway.js'
 import './inbound.css'
@@ -17,6 +19,11 @@ export default function PutawayPage() {
     page: Math.max(0, parseInt(params.get('page'), 10) || 0),
     size: 10,
   }
+
+  // 새로고침 때 건수 재조회
+  const [revision, setRevision] = useState(0)
+  const counts = useStatusCounts('/api/putaway-tasks', ['PENDING', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED'],
+    { orderId: query.orderId, productId: query.productId }, revision)
 
   function change(values) {
     const next = new URLSearchParams()
@@ -40,6 +47,7 @@ export default function PutawayPage() {
           {['', 'PENDING', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED'].map((status) => (
             <button key={status} aria-pressed={query.status === status} onClick={() => change({ status })}>
               {status ? taskStates[status].label : '전체'}
+              {counts[status] !== undefined && <b>{counts[status].toLocaleString('ko-KR')}</b>}
             </button>
           ))}
         </div>
@@ -55,12 +63,13 @@ export default function PutawayPage() {
           <button type="reset">초기화</button>
         </form>
       </div>
-      <TaskList key={params.toString()} query={query} search={params.toString()} change={change} />
+      <TaskList key={params.toString()} query={query} search={params.toString()} change={change}
+        onReload={() => setRevision((value) => value + 1)} />
     </div>
   )
 }
 
-function TaskList({ query, search, change }) {
+function TaskList({ query, search, change, onReload }) {
   const { data, error, reload } = useResource(fetchTasks, query)
   return (
     <>
@@ -73,7 +82,7 @@ function TaskList({ query, search, change }) {
             <option value="remainingQuantity,desc">잔량 많은순</option>
             <option value="plannedQuantity,desc">예정 수량 많은순</option>
           </select>
-          <button onClick={reload}>새로고침</button>
+          <button onClick={() => { reload(); onReload() }}>새로고침</button>
         </div>
       </div>
       {error ? <ErrorText onRetry={reload}>{error}</ErrorText>

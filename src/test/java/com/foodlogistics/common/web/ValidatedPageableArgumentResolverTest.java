@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.ServletWebRequest;
 
@@ -49,6 +50,20 @@ class ValidatedPageableArgumentResolverTest {
         assertThatThrownBy(() -> resolve(nameValuePairs))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED));
+    }
+
+    @SuppressWarnings("unused")
+    void withDefaultSort(@AllowedSort({"requestedAt", "id"})
+                         @PageableDefault(sort = "requestedAt", direction = Sort.Direction.DESC) Pageable pageable) {
+    }
+
+    @Test
+    void sort를_생략하면_PageableDefault의_정렬을_쓴다() throws Exception {
+        Pageable pageable = (Pageable) resolver.resolveArgument(
+                parameterOf("withDefaultSort", Pageable.class), null,
+                new ServletWebRequest(new MockHttpServletRequest()), null);
+
+        assertThat(pageable.getSort()).isEqualTo(Sort.by(Sort.Direction.DESC, "requestedAt"));
     }
 
     // ---- supportsParameter ----

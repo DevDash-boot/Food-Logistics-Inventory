@@ -167,7 +167,8 @@ public interface PickingRepository extends JpaRepository<PickingTask, Long> {
                 and sl.stocktake.startedAt >= pt.completedAt
                 and sl.stocktake.status in (
                     com.foodlogistics.inventory.domain.stocktake.StocktakeStatus.COMPLETED,
-                    com.foodlogistics.inventory.domain.stocktake.StocktakeStatus.ADJUSTED))
+                    com.foodlogistics.inventory.domain.stocktake.StocktakeStatus.ADJUSTED,
+                    com.foodlogistics.inventory.domain.stocktake.StocktakeStatus.CLOSED))
             order by pt.completedAt desc, l.id desc
             """)
     List<ShortStockRow> findUncheckedShortStocks(@Param("organizationId") Long organizationId);

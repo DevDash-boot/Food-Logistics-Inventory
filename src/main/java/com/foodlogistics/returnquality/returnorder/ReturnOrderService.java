@@ -1,5 +1,6 @@
 package com.foodlogistics.returnquality.returnorder;
 
+import java.util.List;
 import com.foodlogistics.account.user.User;
 import com.foodlogistics.account.user.UserRepository;
 import com.foodlogistics.common.audit.AuditLogEvent;
@@ -460,6 +461,59 @@ public class ReturnOrderService {
                 "ReturnOrder",
                 returnOrderId,
                 "반품 격리 수량: " + quantity
+        ));
+        return new ReturnOrderRes(returnOrder);
+    }
+
+    // 격리한 반품 재고의 폐기
+    @Transactional
+    public ReturnOrderRes disposeQuarantine(
+            Long organizationId,
+            Long userId,
+            Long returnOrderId,
+            String requestKey,
+            ReturnQuarantineReq request
+    ) {
+        subscriptionAccessService.beginBusinessMutation(organizationId);
+
+        ReturnOrder returnOrder = returnOrderRepository
+                .findDetailForUpdate(returnOrderId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        ensureRequestKeyAvailable(returnOrderId, requestKey);
+        User approver = findProcessingUser(organizationId, userId);
+
+        List<QualityHold> holds = qualityHoldRepository
+                .findHeldForUpdate(returnOrderId, request.inventoryLotId());
+        int quantity = request.quantity();
+        if (holds.stream().mapToLong(QualityHold::getRemainingQuantity).sum() < quantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "남은 격리 수량보다 많이 폐기할 수 없습니다");
+        }
+
+        inventoryChangeService.disposeReturnQuarantine(
+                organizationId,
+                request.inventoryLotId(),
+                request.storageLocationId(),
+                quantity,
+                returnOrderId,
+                userId
+        );
+
+        int left = quantity;
+        for (QualityHold hold : holds) {
+            int used = Math.min(left, hold.getRemainingQuantity());
+            if (used == 0) break;
+            hold.dispose(used);
+            left -= used;
+        }
+
+        saveProcessingRequest(returnOrder, requestKey, ReturnProcessingType.DISPOSE_QUARANTINE, approver);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId,
+                userId,
+                "RETURN_QUARANTINE_DISPOSED",
+                "ReturnOrder",
+                returnOrderId,
+                "반품 격리분 폐기 수량: " + quantity + ", 사유: " + request.reason()
         ));
         return new ReturnOrderRes(returnOrder);
     }

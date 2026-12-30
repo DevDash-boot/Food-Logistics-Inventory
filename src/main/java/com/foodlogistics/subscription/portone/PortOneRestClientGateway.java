@@ -1,5 +1,7 @@
 package com.foodlogistics.subscription.portone;
 
+import com.foodlogistics.common.exception.ApiException;
+import com.foodlogistics.common.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -27,7 +29,7 @@ public class PortOneRestClientGateway implements PortOnePaymentGateway{
                 .body(PortOneBillingKeyResponse.class);
 
         if (response == null || !"ISSUED".equals(response.status())) {
-            throw new IllegalStateException("사용할 수 있는 포트원 빌링키가 아닙니다");
+            throw new ApiException(ErrorCode.INVALID_STATE, "사용할 수 있는 포트원 빌링키가 아닙니다");
         }
 
         String methodLabel = "PORTONE";

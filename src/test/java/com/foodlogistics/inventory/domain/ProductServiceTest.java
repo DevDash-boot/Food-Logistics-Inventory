@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class ProductServiceTest {
@@ -35,13 +36,14 @@ class ProductServiceTest {
     private final ProductCategoryRepository categoryRepository = mock(ProductCategoryRepository.class);
     private final InventoryBalanceRepository balances = mock(InventoryBalanceRepository.class);
     private final ProductService productService =
-            new ProductService(productRepository, organizationRepository, categoryRepository, balances,
+            new ProductService(mock(com.foodlogistics.inventory.common.InventoryAuditor.class), productRepository, organizationRepository, categoryRepository, balances,
                     mock(InboundLineRepository.class), mock(QualityHoldRepository.class));
 
     @Test
     void 공백을_제거한_SKU를_조회와_저장에_사용한다() {
         Organization organization = mock(Organization.class);
         when(organizationRepository.findById(ORGANIZATION_ID)).thenReturn(Optional.of(organization));
+        when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
         var request = new ProductRequest.AddProduct(" AB-1 ", "요거트", StorageType.CHILLED, null, null, null, null);
 
         productService.addProduct(ORGANIZATION_ID, request);

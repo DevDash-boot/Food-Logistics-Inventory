@@ -1,5 +1,8 @@
 package com.foodlogistics.inventory.domain.stocktake;
 
+import org.springframework.data.domain.Pageable;
+import org.springdoc.core.annotations.ParameterObject;
+import com.foodlogistics.common.web.AllowedSort;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.common.exception.ApiException;
 import com.foodlogistics.common.exception.ErrorCode;
@@ -39,19 +42,12 @@ public class StocktakeController {
     @GetMapping("/api/stocktakes")
     public ResponseEntity<ApiResponse<PageResponse<StocktakeResponse.ListItem>>> getStocktakes(
             @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
-            @RequestParam(name = "page", defaultValue = "0") int page
+            @ParameterObject @AllowedSort({}) Pageable pageable
     ) {
-        if (page < 0) {
-            throw new ApiException(
-                    ErrorCode.INVALID_REQUEST,
-                    "페이지 번호는 0 이상이어야 합니다."
-            );
-        }
-
         return ApiResponse.ok(
                 stocktakeService.getStocktakes(
                         jwtPrincipal.organizationId(),
-                        page
+                        pageable.getPageNumber(), pageable.getPageSize()
                 )
         );
     }
@@ -99,5 +95,15 @@ public class StocktakeController {
                         stocktakeId
                 )
         );
+    }
+
+    // 실사 마감
+    @PostMapping("/api/stocktakes/{id}/close")
+    public ResponseEntity<ApiResponse<StocktakeResponse.ListItem>> closeStocktake(
+            @AuthenticationPrincipal JwtPrincipal jwtPrincipal,
+            @PathVariable("id") Long stocktakeId
+    ) {
+        return ApiResponse.ok(stocktakeService.closeStocktake(
+                jwtPrincipal.organizationId(), jwtPrincipal.userId(), stocktakeId));
     }
 }

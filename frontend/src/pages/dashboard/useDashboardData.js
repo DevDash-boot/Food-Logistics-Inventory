@@ -10,16 +10,17 @@ import {
   fetchSubscription,
 } from '../../api/hub.js'
 import { fetchInboundOrders } from '../../api/inbound.js'
-import { fetchLocations, fetchWarehouses } from '../../api/warehouse.js'
+import { fetchLocations, warehouses as fetchAllWarehouses } from '../../api/warehouse.js'
 import { fetchOrders, fetchPartialAllocations, fetchShippedOn, fetchShortStocks, fetchStalledTasks, fetchSummary } from '../../api/outbound.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { toDateInput } from '../outbound/status.js'
+import { allPages } from '../inventory/model.js'
 
 // 3D 화면의 전체 사용률과 같은 기준. 등록한 위치가 없으면 null
 async function fetchFillRate() {
-  const warehouses = await fetchWarehouses()
-  const pages = await Promise.all(warehouses.content.slice(0, 5).map((item) => fetchLocations(item.id)))
+  const warehouses = await allPages(fetchAllWarehouses, { size: 100 })
+  const pages = await Promise.all(warehouses.map((item) => fetchLocations(item.id)))
   const locations = pages.flatMap((page) => page.content)
   const capacity = locations.reduce((total, item) => total + item.capacity, 0)
   const used = locations.reduce((total, item) => total + item.usedCapacity, 0)

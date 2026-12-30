@@ -34,6 +34,9 @@ class ProductCategoryServiceTest {
     @Mock
     private OrganizationRepository organizationRepository;
 
+    @Mock
+    private com.foodlogistics.inventory.common.InventoryAuditor auditor;
+
     @InjectMocks
     private ProductCategoryService productCategoryService;
 
@@ -48,6 +51,7 @@ class ProductCategoryServiceTest {
 
         verify(productRepository).existsByCategoryId(CATEGORY_ID);
         verify(productCategoryRepository).delete(category);
+        verify(auditor).record(ORGANIZATION_ID, "PRODUCT_CATEGORY_DELETED", "ProductCategory", category.getId(), category.getName());
     }
 
     @Test

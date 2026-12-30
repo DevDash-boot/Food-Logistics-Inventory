@@ -11,13 +11,16 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
 
 public class ProductRequest {
 
     public record AddProduct(
-            @NotBlank(message = "상품코드를 입력해주세요.") String sku,
-            @NotBlank(message = "상품명을 입력해주세요.") String name,
+            @NotBlank(message = "상품코드를 입력해주세요.")
+            @Size(max = 50, message = "상품코드는 50자 이하여야 합니다.") String sku,
+            @NotBlank(message = "상품명을 입력해주세요.")
+            @Size(max = 100, message = "상품명은 100자 이하여야 합니다.") String name,
             @NotNull(message = "보관 유형을 선택해 주세요.") StorageType storageType,
             ProductCategoryGroup categoryGroup,
             @Positive(message = "카테고리 ID는 1 이상이여야합니다.") Long categoryId,
@@ -37,7 +40,7 @@ public class ProductRequest {
             Product.ProductBuilder builder = Product.builder()
                     .organization(organization)
                     .sku(normalizedSku)
-                    .name(name)
+                    .name(name.strip())
                     .storageType(storageType)
                     .categoryGroup(resolvedGroup)
                     .category(resolvedCategory);
@@ -56,7 +59,7 @@ public class ProductRequest {
 
     //    TODO - sku 관리자검토로 수정 생각중
     public record UpdateProduct(
-            String name,
+            @Size(max = 100, message = "상품명은 100자 이하여야 합니다.") String name,
             InventoryStatus status,
             ProductCategoryGroup categoryGroup,
 

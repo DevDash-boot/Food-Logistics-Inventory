@@ -101,10 +101,19 @@ public class StocktakeService {
 
 //    로그인한 조직의 실사 목록을 최신 등록 순으로 조회함
     public PageResponse<StocktakeResponse.ListItem> getStocktakes(
-            Long organizationId, int page
+            Long organizationId,
+            int page
+    ) {
+        return getStocktakes(organizationId, page, InventoryPagination.PAGE_SIZE);
+    }
+
+    public PageResponse<StocktakeResponse.ListItem> getStocktakes(
+            Long organizationId,
+            int page,
+            int size
     ) {
 //        공통 페이지 크기를 적용하고 ID 내림차순으로 정렬
-        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, Sort.by("id").descending());
+        Pageable pageable = PageRequest.of(page, size, Sort.by("id").descending());
 
 //        조직별 실사목록 조회 및 Response DTO 변환
         Page<StocktakeResponse.ListItem> stocktakes = stocktakeRepository
@@ -270,6 +279,31 @@ public class StocktakeService {
         );
 
         // 7. 취소 결과 반환
+        return StocktakeResponse.ListItem.from(stocktake);
+    }
+
+    // 일부만 조정한 실사의 마감
+    @Transactional
+    public StocktakeResponse.ListItem closeStocktake(
+            Long organizationId,
+            Long userId,
+            Long stocktakeId
+    ) {
+        Stocktake stocktake = stocktakeRepository
+                .findForUpdateByIdAndOrganizationId(stocktakeId, organizationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        // 잠금 전에 읽은 상태 배제
+        entityManager.refresh(stocktake);
+
+        if (inventoryAdjustmentRepository.findFirstByStocktakeLineStocktakeId(stocktakeId).isEmpty()) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "조정 이력이 없는 실사는 취소해 주세요.");
+        }
+
+        stocktake.close();
+        eventPublisher.publishEvent(new AuditLogEvent(
+                organizationId, userId, "STOCKTAKE_CLOSED", "STOCKTAKE", stocktake.getId(),
+                "실사 마감 / 실사 ID: " + stocktake.getId()));
+
         return StocktakeResponse.ListItem.from(stocktake);
     }
 

@@ -259,6 +259,9 @@ public class DemoDataInitializer {
         List<Customer> customers = bulkCustomers(orgId, userId, mart, school);
         List<Long> waveOrderIds = new ArrayList<>();
         List<Shipped> shipped = bulkOrders(orgId, userId, team, products, customers, waveOrderIds);
+        // 최신 반품을 처리 전으로 두기 위한 선행 생성
+        expiringCases(principal, supplierId, location(orgId, warehouseId, "R-09-02", StorageType.CHILLED),
+                products, mart, staffId);
         bulkReturns(orgId, userId, shipped);
         todayOrders(orgId, userId, products, customers);
         openInbounds(principal, suppliers, products);
@@ -283,8 +286,7 @@ public class DemoDataInitializer {
         partialAllocation(principal, supplierId, categoryIds, warehouseId, mart);
         // 최신 등록순 목록 맨 위에 보이는 시연용 요청
         order(orgId, userId, mart, OutboundPriority.NORMAL, 1, line(milk, 15));
-        openCases(principal, supplierId, location(orgId, warehouseId, "R-09-02", StorageType.CHILLED),
-                products);
+        openCases(principal, supplierId, products);
         outboundSettingService.changeCutoff(orgId, userId, LocalTime.of(15, 0));
         history.apply();
     }
@@ -397,18 +399,77 @@ public class DemoDataInitializer {
         }
     }
 
-    // 화면의 상태 필터가 비지 않도록 남기는 임박 재고와 진행 중인 건
-    private void openCases(JwtPrincipal principal, Long supplierId, Long expiringLocationId,
-                           List<DemoProduct> products) {
-        // 할당이 끝난 뒤 넣어 FEFO 시연에 영향이 없는 유통기한 임박 재고
+    // 임박·만료·격리 필터에 보이는 할당과 격리 재고
+    private void expiringCases(JwtPrincipal principal, Long supplierId, Long locationId,
+                               List<DemoProduct> products, Long customerId, Long staffId) {
+        Long orgId = principal.organizationId();
+        Long userId = principal.userId();
+        // 앞선 할당이 끝난 뒤 넣어 FEFO 시연에 영향이 없는 상품
         List<DemoProduct> chilled = products.stream()
                 .filter(product -> product.type() == StorageType.CHILLED && !product.name().equals("우유 1L"))
-                .limit(4)
+                .limit(6)
                 .toList();
-        for (int i = 0; i < chilled.size(); i++) {
-            stock(principal, supplierId, chilled.get(i).id(), 12, 2 + i, "4", expiringLocationId,
-                    LocalDateTime.now(clock));
+        for (int i = 0; i < 4; i++) {
+            stock(principal, supplierId, chilled.get(i).id(), 12, 2 + i, "4", locationId,
+                    LocalDateTime.now(clock).minusMinutes(60));
         }
+        returnToQuarantine(orgId, userId, staffId, customerId, chilled.get(0).id(), locationId);
+        // 임박 LOT가 후보가 되는 내일 납기
+        for (int i = 0; i < 4; i++) {
+            allocate(orgId, userId, order(orgId, userId, customerId, OutboundPriority.NORMAL, 1,
+                    line(chilled.get(i).id(), 4 + i)));
+        }
+
+        // 할당 뒤 만료된 LOT
+        for (DemoProduct product : chilled.subList(4, 6)) {
+            stock(principal, supplierId, product.id(), 12, 2, "4", locationId, daysAgo(3));
+            allocate(orgId, userId, order(orgId, userId, customerId, OutboundPriority.NORMAL, 1,
+                    line(product.id(), 5)));
+            featureData.expireLot(product.id(), locationId);
+        }
+    }
+
+    // 출고 뒤 반품되어 같은 LOT에 격리된 수량
+    private void returnToQuarantine(Long orgId, Long userId, Long staffId, Long customerId,
+                                    Long productId, Long locationId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        Long orderId = history.at(now.minusMinutes(50), () -> order(orgId, userId, customerId,
+                OutboundPriority.NORMAL, 1, line(productId, 4)));
+        history.at(now.minusMinutes(45), () -> {
+            allocate(orgId, userId, orderId);
+            return orderId;
+        });
+        PickingRes.PickingTaskDto task = pickingService
+                .search(orgId, null, orderId, null, PageRequest.of(0, 1)).content().get(0);
+        LocalDateTime startedAt = now.minusMinutes(40);
+        LocalDateTime pickedAt = now.minusMinutes(30);
+        LocalDateTime shippedAt = now.minusMinutes(10);
+        history.at(startedAt, () -> pickingService.start(orgId, staffId, task.id()));
+        history.at(pickedAt, () -> pickingService.complete(orgId, staffId, task.id(),
+                new PickingReq.CompleteDto(task.lines().stream()
+                        .map(l -> new PickingReq.LineDto(l.id(), l.allocatedQuantity(), null))
+                        .toList())));
+        history.at(now.minusMinutes(20), () -> shippingInspectionService.inspect(orgId, userId, orderId,
+                new ShippingInspectionReq.CreateDto(ShippingInspectionResult.PASSED, null, null)));
+        history.at(shippedAt, () -> shipmentService.confirm(orgId, userId, orderId));
+        history.change("picking_task_tb", "started_at", task.id(), startedAt);
+        history.change("picking_task_tb", "completed_at", task.id(), pickedAt);
+        history.change("outbound_order_tb", "shipped_at", orderId, shippedAt);
+
+        Long lotId = task.lines().get(0).inventoryLotId();
+        history.at(now.minusMinutes(5), () -> {
+            Long returnId = returnOrderService.register(orgId, userId, new ReturnOrderReq(orderId, "온도 이탈 의심",
+                    List.of(new ReturnOrderReq.ReturnLineReq(productId, 2)))).getId();
+            returnOrderService.inspection(orgId, userId, returnId,
+                    new ReturnInspectionReq(InspectionResult.QUARANTINE, "검수 완료"));
+            returnOrderService.quarantine(orgId, userId, returnId, "demo-return-" + returnId,
+                    new ReturnQuarantineReq(lotId, locationId, 2, "품질 확인 필요"));
+            return returnId;
+        });
+    }
+
+    // 화면의 상태 필터가 비지 않도록 남기는 진행 중인 건
+    private void openCases(JwtPrincipal principal, Long supplierId, List<DemoProduct> products) {
         // 검수 중 입고
         for (int i = 0; i < 4; i++) {
             InboundOrderRes.InboundRes inbound = inbound(principal, supplierId, products.get(i).id(),

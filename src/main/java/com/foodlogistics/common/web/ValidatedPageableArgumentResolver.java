@@ -7,6 +7,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
@@ -42,8 +43,12 @@ public class ValidatedPageableArgumentResolver implements HandlerMethodArgumentR
         // 3) 컨트롤러 파라미터에 선언된 허용 정렬 필드 목록, 예: @AllowedSort({"requestedDate", "id"})
         String[] allowed = parameter.getParameterAnnotation(AllowedSort.class).value();
 
-        // 4) sort 파싱. 안 보냈으면 정렬 없음(기존 쿼리의 기본 정렬 유지)
+        // 4) sort 파싱. 안 보냈으면 @PageableDefault 정렬, 없으면 정렬 없음
         Sort sort = Sort.unsorted();
+        PageableDefault defaults = parameter.getParameterAnnotation(PageableDefault.class);
+        if ((sortParam == null || sortParam.length == 0) && defaults != null && defaults.sort().length > 0) {
+            sort = Sort.by(defaults.direction(), defaults.sort());
+        }
         if (sortParam != null && sortParam.length > 0) {
             // 정책: sort 는 하나만 허용한다. (sort=a,asc&sort=b,desc 는 400)
             if (sortParam.length > 1) {
@@ -54,6 +59,9 @@ public class ValidatedPageableArgumentResolver implements HandlerMethodArgumentR
             String field = parts[0].trim();
             String direction = parts.length > 1 ? parts[1].trim() : "asc";
 
+            if (allowed.length == 0) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "이 목록은 sort를 지원하지 않습니다.");
+            }
             if (!List.of(allowed).contains(field)) {
                 throw new ApiException(ErrorCode.VALIDATION_FAILED, "sort 필드는 " + String.join(", ", allowed) + " 만 허용합니다.");
             }

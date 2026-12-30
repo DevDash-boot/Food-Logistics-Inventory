@@ -65,4 +65,15 @@ public interface QualityHoldRepository extends JpaRepository<QualityHold , Long>
     boolean existsByInventoryLot_Product_IdAndInventoryLot_Product_Organization_IdAndStatusAndRemainingQuantityGreaterThan(
             Long productId , Long organizationId , QualityHoldStatus status , int remainingQuantity
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+       select q from QualityHold q
+       where q.returnOrder.id = :returnOrderId and q.inventoryLot.id = :lotId
+         and q.status = com.foodlogistics.returnquality.qualityHold.QualityHoldStatus.HELD
+       order by q.id
+""")
+    java.util.List<QualityHold> findHeldForUpdate(
+            @org.springframework.data.repository.query.Param("returnOrderId") Long returnOrderId,
+            @org.springframework.data.repository.query.Param("lotId") Long lotId);
 }

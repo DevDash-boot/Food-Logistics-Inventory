@@ -248,6 +248,42 @@ public class InventoryChangeService {
         );
     }
 
+    // 반품 격리 재고 폐기
+    @Transactional
+    public void disposeReturnQuarantine(
+            Long organizationId,
+            Long inventoryLotId,
+            Long storageLocationId,
+            int quantity,
+            Long returnOrderId,
+            Long userId
+    ) {
+        User user = findUserInOrganization(organizationId, userId);
+        Long balanceId = inventoryBalanceRepository
+                .findByInventoryLotIdAndStorageLocationId(inventoryLotId, storageLocationId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND))
+                .getId();
+        // 조직 확인과 위치·재고 잠금
+        InventoryBalance balance = findBalanceForDisposal(organizationId, balanceId);
+
+        if (inventoryTransactionRepository.sumReturnQuarantinedAt(returnOrderId, balanceId) < quantity) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "이 위치에 남은 해당 반품의 격리 수량이 부족합니다");
+        }
+        balance.decreaseQuarantined(quantity);
+        balance.getStorageLocation().decreaseUsedCapacity(quantity);
+
+        inventoryTransactionRepository.save(
+                InventoryTransaction.returnQuarantineDisposal(balance, quantity, returnOrderId, user));
+
+        publishAudit(
+                organizationId,
+                userId,
+                "INVENTORY_RETURN_QUARANTINE_DISPOSED",
+                balance.getId(),
+                "반품 격리분 폐기 수량: " + quantity
+        );
+    }
+
     // 만료 LOT의 가용 재고를 폐기 대기 격리 재고로 이동한다.
     @Transactional
     public void quarantineExpiredInventory(

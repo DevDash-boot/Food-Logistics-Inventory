@@ -1,5 +1,6 @@
 package com.foodlogistics.inventory.domain.category;
 
+import com.foodlogistics.inventory.common.InventoryAuditor;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
 import com.foodlogistics.common.exception.ApiException;
@@ -17,6 +18,8 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProductCategoryService {
+
+    private final InventoryAuditor auditor;
 
     private final ProductRepository productRepository;
     private final ProductCategoryRepository productCategoryRepository;
@@ -38,7 +41,9 @@ public class ProductCategoryService {
             throw new ApiException(ErrorCode.CONFLICT, "이미 등록된 상세 카테고리 이름입니다.");
         }
 
-        return productCategoryRepository.save(addCategory.toEntity(organization, name));
+        ProductCategory saved = productCategoryRepository.save(addCategory.toEntity(organization, name));
+        auditor.record(organizationId, "PRODUCT_CATEGORY_CREATED", "ProductCategory", saved.getId(), name);
+        return saved;
     }
 
     public List<ProductCategoryResponse.ListItem> getCategories(
@@ -70,7 +75,9 @@ public class ProductCategoryService {
             throw new ApiException(ErrorCode.CONFLICT, "이미 등록된 상세 카테고리 이름입니다.");
         }
 
+        String previous = category.getName();
         category.changeName(name);
+        auditor.record(organizationId, "PRODUCT_CATEGORY_UPDATED", "ProductCategory", category.getId(), previous + " -> " + name);
         return category;
     }
 
@@ -85,5 +92,6 @@ public class ProductCategoryService {
         }
 
         productCategoryRepository.delete(category);
+        auditor.record(organizationId, "PRODUCT_CATEGORY_DELETED", "ProductCategory", category.getId(), category.getName());
     }
 }

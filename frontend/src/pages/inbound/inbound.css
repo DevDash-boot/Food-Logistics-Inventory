@@ -57,6 +57,10 @@
   font-weight: 600;
 }
 
+.inbound-filters button b {
+  margin-left: var(--space-2);
+}
+
 .inbound button[aria-pressed] {
   background: var(--color-surface);
   padding-block: var(--space-1);

@@ -37,6 +37,9 @@ class WarehouseServiceTest {
     @Mock
     private StorageLocalRepository storageLocalRepository;
 
+    @Mock
+    private com.foodlogistics.inventory.common.InventoryAuditor auditor;
+
     @InjectMocks
     private WarehouseService warehouseService;
 

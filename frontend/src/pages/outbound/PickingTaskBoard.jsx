@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../auth/useAuth.js'
 import { OUTBOUND_WORKERS, hasRole } from '../../auth/roles.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
+import { useStatusCounts } from '../../components/useStatusCounts.js'
 import PickingWaveCard from './PickingWaveCard.jsx'
 import ShortReasonField from './ShortReasonField.jsx'
 import { PRIORITY_LABELS, formatDateTime, stockPlace } from './status.js'
@@ -42,6 +43,9 @@ function PickingTaskBoard({ onChanged }) {
   const [selected, setSelected] = useState([])
   // 라인별 입력값. 손대지 않은 라인은 할당 수량 그대로 보낸다.
   const [picks, setPicks] = useState({})
+
+  const counts = useStatusCounts('/api/picking-tasks', ['PENDING', 'IN_PROGRESS', 'ON_HOLD'],
+    { priority: urgent ? 'HIGH' : '' }, tasks)
 
   // 작업 목록과, 목록에 있는 작업이 속한 묶음을 함께 읽는다.
   const load = useCallback(async () => {
@@ -178,6 +182,7 @@ function PickingTaskBoard({ onChanged }) {
               onClick={() => changeList(value, 0)}
             >
               {PICKING_STATUS_LABELS[value]}
+              {counts[value] !== undefined && <b>{counts[value].toLocaleString('ko-KR')}</b>}
             </button>
           ))}
         </div>

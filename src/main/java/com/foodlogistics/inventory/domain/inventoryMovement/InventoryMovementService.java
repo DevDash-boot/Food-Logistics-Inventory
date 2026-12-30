@@ -346,6 +346,20 @@ public class InventoryMovementService {
             Long userId,
             int page
     ) {
+        return getMovementHistory(organizationId, requestedFrom, requestedTo, productId, lotNumber, status, userId, page, InventoryPagination.PAGE_SIZE);
+    }
+
+    public PageResponse<InventoryMovementResponse.HistoryItem> getMovementHistory(
+            Long organizationId,
+            LocalDate requestedFrom,
+            LocalDate requestedTo,
+            Long productId,
+            String lotNumber,
+            InventoryMovementStatus status,
+            Long userId,
+            int page,
+            int size
+    ) {
         // 1. 페이지 번호 검증
         if (page < 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST);
@@ -379,7 +393,7 @@ public class InventoryMovementService {
         // 6. 페이지네이션 설정
         Pageable pageable = PageRequest.of(
                 page,
-                InventoryPagination.PAGE_SIZE
+                size
         );
 
         // 7. 이동 이력 조회 및 DTO 변환

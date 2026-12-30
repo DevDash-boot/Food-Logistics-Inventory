@@ -108,6 +108,15 @@ public class QualityHold {
         );
     }
 
+    // 격리분 폐기
+    public void dispose(int quantity) {
+        if (this.status != QualityHoldStatus.HELD || quantity <= 0 || quantity > this.remainingQuantity) {
+            throw new ApiException(ErrorCode.INVALID_STATE, "폐기할 수 없는 격리 기록입니다");
+        }
+        this.remainingQuantity -= quantity;
+        if (remainingQuantity == 0) this.status = QualityHoldStatus.DISPOSED;
+    }
+
     public void returnToSupplier(int quantity) {
         if(this.sourceType != QualityHoldSourceType.INBOUND) {
             throw new ApiException(ErrorCode.INVALID_STATE , "불합격 상품만 반송 가능합니다");

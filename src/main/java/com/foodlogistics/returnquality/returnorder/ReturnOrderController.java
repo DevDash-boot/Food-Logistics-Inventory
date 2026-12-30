@@ -111,4 +111,15 @@ public class ReturnOrderController {
         );
         return ApiResponse.ok(result);
     }
+
+    @PostMapping("/{id}/dispose-quarantine")
+    public ResponseEntity<ApiResponse<ReturnOrderRes>> disposeQuarantine(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable Long id,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody ReturnQuarantineReq request
+    ) {
+        return ApiResponse.ok(returnOrderService.disposeQuarantine(
+                principal.organizationId(), principal.userId(), id, requestKey, request));
+    }
 }

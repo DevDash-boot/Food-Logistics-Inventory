@@ -1359,7 +1359,7 @@ class InventoryMovementVerificationTest {
         error(query(ADMIN, url, "expirationFrom", f.day.plusDays(1).toString(), "expirationTo", f.day.toString()),
                 400, "INVALID_REQUEST");
         error(query(ADMIN, url, "expirationFrom", "2026-02-30"), 400, "INVALID_REQUEST");
-        error(query(ADMIN, url, "page", "-1"), 400, "INVALID_REQUEST");
+        error(query(ADMIN, url, "page", "-1"), 400, "VALIDATION_FAILED");
         assertThat(readSnapshot()).isEqualTo(before);
     }
 
@@ -1398,7 +1398,9 @@ class InventoryMovementVerificationTest {
         error(query(ADMIN, PATH, "requestedFrom", f.day.plusDays(1).toString(), "requestedTo", day),
                 400, "INVALID_REQUEST");
         error(query(ADMIN, PATH, "requestedTo", "2026-02-30"), 400, "INVALID_REQUEST");
-        error(query(ADMIN, PATH, "page", "-1"), 400, "INVALID_REQUEST");
+        error(query(ADMIN, PATH, "page", "-1"), 400, "VALIDATION_FAILED");
+        assertThat(query(ADMIN, PATH, "size", "100").status).isEqualTo(200);
+        error(query(ADMIN, PATH, "size", "101"), 400, "VALIDATION_FAILED");
 
         for (String state : List.of("REQUESTED", "IN_PROGRESS", "COMPLETED", "CANCELLED")) {
             var expected = ordered.stream().filter(row -> row.phase.status.name().equals(state)).toList();

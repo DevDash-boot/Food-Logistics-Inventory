@@ -3,5 +3,6 @@ package com.foodlogistics.returnquality.returnorder;
 public enum ReturnProcessingType {
     RESTOCK,
     QUARANTINE,
-    DISPOSE
+    DISPOSE,
+    DISPOSE_QUARANTINE
 }

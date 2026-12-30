@@ -38,6 +38,15 @@ public class InventoryBalanceService {
             int page,
             InventoryBalanceFilter status
     ) {
+        return getInventoryBalances(organizationId, page, InventoryPagination.PAGE_SIZE, status);
+    }
+
+    public PageResponse<InventoryBalanceResponse.ListItem> getInventoryBalances(
+            Long organizationId,
+            int page,
+            int size,
+            InventoryBalanceFilter status
+    ) {
         if (page < 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST);
         }
@@ -47,7 +56,7 @@ public class InventoryBalanceService {
         LocalDate expiredBefore = status == InventoryBalanceFilter.EXPIRED ?
                 LocalDate.now(clock) : null;
 
-        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE, Sort.by("id"));
+        Pageable pageable = PageRequest.of(page, size, Sort.by("id"));
 
         Page<InventoryBalanceResponse.ListItem> balances =
                 inventoryBalanceRepository
@@ -110,13 +119,21 @@ public class InventoryBalanceService {
             Long organizationId,
             int page
     ) {
+        return getExpiringInventory(organizationId, page, InventoryPagination.PAGE_SIZE);
+    }
+
+    public PageResponse<InventoryBalanceResponse.ListItem> getExpiringInventory(
+            Long organizationId,
+            int page,
+            int size
+    ) {
         if(page < 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST);
         }
 
         LocalDate today = LocalDate.now(clock);
 
-        Pageable pageable = PageRequest.of(page, InventoryPagination.PAGE_SIZE);
+        Pageable pageable = PageRequest.of(page, size);
 
         Page<InventoryBalanceResponse.ListItem> balances =
                 inventoryBalanceRepository
@@ -136,6 +153,20 @@ public class InventoryBalanceService {
             LocalDate expirationTo,
             StorageType storageType,
             int page
+    ) {
+        return getInventoryByLocation(organizationId, locationId, productId, lotNumber, expirationFrom, expirationTo, storageType, page, InventoryPagination.PAGE_SIZE);
+    }
+
+    public PageResponse<InventoryBalanceResponse.LocationInventoryItem> getInventoryByLocation(
+            Long organizationId,
+            Long locationId,
+            Long productId,
+            String lotNumber,
+            LocalDate expirationFrom,
+            LocalDate expirationTo,
+            StorageType storageType,
+            int page,
+            int size
     ) {
 //        1. 페이지 번호 검증
         if (page < 0) {
@@ -176,7 +207,7 @@ public class InventoryBalanceService {
         // 6. 페이지네이션 설정
         Pageable pageable = PageRequest.of(
                 page,
-                InventoryPagination.PAGE_SIZE
+                size
         );
 
         // 7. 위치별 재고 조회 및 DTO 변환

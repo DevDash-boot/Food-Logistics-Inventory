@@ -99,6 +99,8 @@ function Board({ kind }) {
       ? [...pinned, ...items]
       : items
   const activeId = wide ? (rows.find((post) => post.id === selected) ?? rows[0])?.id : undefined
+  // 고정 공지와 일반 공지의 상자 분리
+  const groups = showPinned ? [pinned, items].filter((group) => group.length > 0) : [rows]
 
   return (
     <div className="bd">
@@ -172,13 +174,18 @@ function Board({ kind }) {
                 : '아직 인수인계가 없습니다. 첫 글을 남겨 보세요.'}
           </Empty>
         ) : (
-          <PostList
-            kind={kind}
-            items={rows}
-            userId={user.id}
-            activeId={activeId}
-            onSelect={wide ? setSelected : undefined}
-          />
+          <div className="bd-lists">
+            {groups.map((group, index) => (
+              <PostList
+                key={index}
+                kind={kind}
+                items={group}
+                userId={user.id}
+                activeId={activeId}
+                onSelect={wide ? setSelected : undefined}
+              />
+            ))}
+          </div>
         )}
 
         {!pinnedOnly && result && result.totalPages > 1 && (

@@ -9,17 +9,6 @@ import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import { STATUS_LABELS, formatDateTime } from './status.js'
 import './outbound.css'
 
-// 목록 응답에는 LOT 번호가 없어 추적 조회로 채운다
-async function loadRecalls() {
-  const recalls = await fetchRecalls()
-  return Promise.all(
-    recalls.map(async (recall) => ({
-      ...recall,
-      lotNumber: (await traceLot(recall.lotId).catch(() => null))?.lotNumber,
-    })),
-  )
-}
-
 const orderLink = (id) => <Link to={`/outbound/orders/${id}`}>출고 #{id}</Link>
 
 // LOT 출고처 추적과 리콜 등록·해제
@@ -42,7 +31,7 @@ function RecallPage() {
 
   useEffect(() => {
     let ignore = false
-    loadRecalls()
+    fetchRecalls()
       .then((rows) => !ignore && setRecalls(rows))
       .catch((e) => !ignore && setError(e.message))
     return () => {
@@ -128,7 +117,7 @@ function RecallPage() {
       setPending(result.pendingOrders)
       setReason('')
       toast('리콜로 등록했습니다.')
-      setRecalls(await loadRecalls())
+      setRecalls(await fetchRecalls())
     }, 'register')
   }
 
@@ -138,7 +127,7 @@ function RecallPage() {
       await releaseRecall(recall.id)
       setPending(null)
       toast('리콜을 해제했습니다.')
-      setRecalls(await loadRecalls())
+      setRecalls(await fetchRecalls())
     }, at)
   }
 

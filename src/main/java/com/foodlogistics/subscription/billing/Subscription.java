@@ -219,6 +219,11 @@ public class Subscription {
     }
 
     public void cancelByRefund() {
+        // 환불 대기 중 종료된 구독
+        if (status == SubscriptionStatus.CANCELLED) {
+            return;
+        }
+
         if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.CANCEL_SCHEDULED) {
             throw new IllegalStateException("활성 또는 해지 예약 상태인 구독만 환불 취소할 수 있습니다");
         }
