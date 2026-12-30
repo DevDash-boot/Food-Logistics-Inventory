@@ -570,4 +570,12 @@ docs:
   - 수동 테스트
   - 통합
   - 불변식
+
+- path: docs/발표/FLoW-WMS-최종발표.pptx
+  title: 최종 발표 자료(PPTX)
+  summary: 프로젝트 소개, 파트 A~D의 기능·트러블슈팅·시연, 마무리와 Q&A를 담은 발표 슬라이드
+  keywords:
+  - 발표 자료
+  - PPT
+  - 시연
 ```
