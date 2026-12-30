@@ -1,5 +1,6 @@
 package com.foodlogistics.demo;
 
+import com.foodlogistics.inventory.domain.warehouse.WarehouseRepository;
 import com.foodlogistics.account.auth.JwtPrincipal;
 import com.foodlogistics.account.organization.Organization;
 import com.foodlogistics.account.organization.OrganizationRepository;
@@ -98,6 +99,7 @@ public class DemoDataInitializer {
     static final String ADMIN_ID = "demo-admin";
     static final String STAFF_ID = "demo-staff";
     static final String UNPAID_ID = "demo-billing";
+    private static final String UNPAID_WAREHOUSE = "NEW-WH";
 
     // 기본 시나리오를 포함한 목표 건수
     private static final int PRODUCT_COUNT = 300;
@@ -170,6 +172,7 @@ public class DemoDataInitializer {
     private final SubscriptionRepository subscriptionRepository;
     private final PaymentRepository paymentRepository;
     private final WarehouseService warehouseService;
+    private final WarehouseRepository warehouseRepository;
     private final StorageLocationService storageLocationService;
     private final ProductService productService;
     private final SupplierService supplierService;
@@ -212,11 +215,60 @@ public class DemoDataInitializer {
 
     // 결제 시연용 미구독 조직
     private void createUnpaidAccount() {
-        if (userRepository.findByLoginId(UNPAID_ID).isPresent()) {
+        User existing = userRepository.findByLoginId(UNPAID_ID).orElse(null);
+        if (existing != null && !needsUnpaidData(existing.getOrganization().getId())) {
             return;
         }
-        userService.signup(new UserReq.SignupDto(UNPAID_ID, password, "신하늘", "FLoW 신규 물류센터"));
+        // 중간 실패 시 전체 취소
+        transactionTemplate.executeWithoutResult(status -> {
+            if (existing == null) {
+                UserRes.SignupDto admin = userService.signup(
+                        new UserReq.SignupDto(UNPAID_ID, password, "신하늘", "FLoW 신규 식품물류센터"));
+                unpaidData(admin.organizationId(), admin.id());
+            } else {
+                unpaidData(existing.getOrganization().getId(), existing.getId());
+            }
+        });
         log.info("미구독 시연 계정 생성 완료 {}", UNPAID_ID);
+    }
+
+    // 구독한 적이 없고 시연 창고도 없는 조직
+    private boolean needsUnpaidData(Long orgId) {
+        return subscriptionRepository.findFirstByOrganization_IdOrderByIdDesc(orgId).isEmpty()
+                && !warehouseRepository.existsByOrganizationIdAndCode(orgId, UNPAID_WAREHOUSE);
+    }
+
+    // 조회용 소량 데이터
+    private void unpaidData(Long orgId, Long userId) {
+        // 업무 생성에만 쓰고 지우는 임시 구독
+        Subscription temporary = activate(orgId);
+        Map<ProductCategoryGroup, Long> categoryIds = categories(orgId);
+        Long warehouseId = warehouseService.addWarehouse(orgId,
+                new WarehouseRequest.AddWarehouse(UNPAID_WAREHOUSE, "신규 제1창고")).getId();
+        Long supplierId = supplierService.addSupplier(orgId,
+                new SupplierRequest.AddSupplier("NEW-SUP", "새벽식품")).getId();
+        Long yogurt = product(orgId, categoryIds, "NEW-YOGURT", "플레인 요거트", StorageType.CHILLED,
+                ProductCategoryGroup.DAIRY);
+        Long noodle = product(orgId, categoryIds, "NEW-NOODLE", "건면 1kg", StorageType.AMBIENT,
+                ProductCategoryGroup.PROCESSED_FOOD);
+        Long shrimp = product(orgId, categoryIds, "NEW-SHRIMP", "냉동 새우 500g", StorageType.FROZEN,
+                ProductCategoryGroup.PROCESSED_FOOD);
+
+        JwtPrincipal principal = new JwtPrincipal(userId, orgId, UNPAID_ID, List.of());
+        stock(principal, supplierId, yogurt, 60, 25, "4",
+                location(orgId, warehouseId, "R-01-01", StorageType.CHILLED));
+        stock(principal, supplierId, noodle, 150, 200, null,
+                location(orgId, warehouseId, "A-01-01", StorageType.AMBIENT));
+        stock(principal, supplierId, shrimp, 40, 90, "-20",
+                location(orgId, warehouseId, "F-01-01", StorageType.FROZEN));
+
+        Long store = customer(orgId, userId, "NEW-STORE", "골목상회", "서울시 마포구");
+        order(orgId, userId, store, OutboundPriority.NORMAL, line(yogurt, 10), line(noodle, 20));
+        allocate(orgId, userId, order(orgId, userId, store, OutboundPriority.HIGH, line(shrimp, 8)));
+
+        subscriptionRepository.delete(temporary);
+        billingKeyRepository.delete(temporary.getBillingKey());
+        history.apply();
     }
 
     private void create() {
@@ -897,15 +949,18 @@ public class DemoDataInitializer {
 
     // 결제 연동 없는 로컬 구독
     private void subscribe(Long orgId, Long userId) {
+        Subscription subscription = activate(orgId);
+        payments(subscription, userId, subscription.getPlan().getMonthlyPrice(), LocalDateTime.now(clock));
+    }
+
+    private Subscription activate(Long orgId) {
         Organization organization = organizationRepository.findById(orgId).orElseThrow();
         SubscriptionPlan plan = subscriptionPlanRepository.findAll().get(0);
         BillingKey billingKey = billingKeyRepository.save(
                 BillingKey.create(organization, "demo-billing-key-" + orgId, "법인카드"));
         Subscription subscription = Subscription.create(organization, plan, billingKey);
-        LocalDateTime now = LocalDateTime.now(clock);
-        subscription.activate(now);
-        subscriptionRepository.save(subscription);
-        payments(subscription, userId, plan.getMonthlyPrice(), now);
+        subscription.activate(LocalDateTime.now(clock));
+        return subscriptionRepository.save(subscription);
     }
 
     // 완료 3건, 실패 1건, 환불 1건
