@@ -359,6 +359,23 @@ docker compose up -d
 
   main이 아닌 브랜치를 배포하면 main에 없는 코드가 서버에 올라간다. 다음 main 배포 때 덮어써진다.
 
+## 시연 데이터 교체
+
+시연 데이터의 날짜는 만든 날 기준이라, 시연하는 날 다시 만든다. **RDS의 기존 데이터는 모두 지워진다.**
+
+1. EC2를 켠다.
+2. GitHub `Actions → demo-data → Run workflow`에서 브랜치 `main`을 고르고 확인란을 체크한 뒤 실행한다.
+
+   ```powershell
+   gh workflow run demo-data.yml --ref main -f confirm=true
+   gh run watch
+   ```
+
+- 서버에 배포된 버전(`APP_TAG`)으로 일회용 MySQL에 데이터를 만든 뒤, RDS를 백업하고 교체한다. 교체하는 동안 API가 잠시 멈춘다.
+- 백업은 EC2의 `~/rds-backup-<시각>.sql`에 남는다. 교체에 실패하면 백업으로 되돌리고 실행이 실패로 표시된다.
+- 배포와 같은 실행 그룹이라 동시에 돌지 않는다. 대기 중인 실행은 하나만 남으므로, 실행이 끝난 뒤 머지한다.
+- 시연 계정 비밀번호는 Secrets의 `DEMO_DATA_PASSWORD`를 쓰고, 없으면 애플리케이션 기본값을 쓴다.
+
 ## 배포 확인
 
 ```bash
