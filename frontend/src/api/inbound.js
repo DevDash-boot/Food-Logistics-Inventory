@@ -25,4 +25,12 @@ async function activeOptions(path) {
   }
 }
 
-export const fetchOptions = () => Promise.all([activeOptions('/api/suppliers'), activeOptions('/api/products')])
+export async function fetchOptions() {
+  const [suppliers, products] = await Promise.all([
+    activeOptions('/api/suppliers'),
+    activeOptions('/api/products'),
+  ])
+  const collator = new Intl.Collator('ko', { numeric: true })
+  products.sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.sku, b.sku))
+  return [suppliers, products]
+}
