@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
 import AssistantPanel from '../components/assistant/AssistantPanel.jsx'
+import { assistantEnabled } from '../components/assistant/assistantEnabled.js'
 import { useAuth } from '../auth/useAuth.js'
 import Footer from './Footer.jsx'
 import Header from './Header.jsx'
 import Sidebar from './Sidebar.jsx'
+
+const SHOW_ASSISTANT = assistantEnabled(import.meta.env)
 
 function Layout() {
   const { isLoggedIn } = useAuth()
@@ -55,7 +58,7 @@ function Layout() {
           <ErrorBoundary key={location.pathname}>
             <Outlet />
           </ErrorBoundary>
-          {isLoggedIn && <AssistantPanel key={`assistant-${location.pathname}`} />}
+          {SHOW_ASSISTANT && isLoggedIn && <AssistantPanel key={`assistant-${location.pathname}`} />}
         </main>
         {!isHub && <Footer />}
       </div>
