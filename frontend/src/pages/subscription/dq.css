@@ -262,7 +262,8 @@
   background: linear-gradient(145deg, #f5f8ff, #fff 75%);
   border-color: #ccd9ee;
 }
-.dq-checkout-button {
+/* 재고 화면 버튼 규칙보다 우선 */
+.dq-page .dq-checkout-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -278,10 +279,10 @@
   font-weight: 700;
   cursor: pointer;
 }
-.dq-plans .dq-checkout-button { width: 100%; margin-top: 8px; }
-.dq-checkout-button svg { width: 18px; height: 18px; }
-.dq-checkout-button:hover:not(:disabled) { background: #274777; }
-.dq-checkout-button:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+.dq-page .dq-plans .dq-checkout-button { width: 100%; margin-top: 8px; }
+.dq-page .dq-checkout-button svg { width: 18px; height: 18px; }
+.dq-page .dq-checkout-button:hover:not(:disabled) { background: #274777; }
+.dq-page .dq-checkout-button:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
 .dq-checkout-summary {
   display: grid;
   gap: 8px;

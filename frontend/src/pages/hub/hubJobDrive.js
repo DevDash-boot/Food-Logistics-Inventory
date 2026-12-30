@@ -1,7 +1,7 @@
 // 실제 피킹·적치 작업을 따라가는 지게차. 다음 자리에서 기다리고, 실적이 들어오면 옮긴다
 import { BELT, LANES, LOAD_REACH, SCANNER } from './hubLayout.js'
 import { drive, liftTo, shift, turnTo, waitFor } from './hubDrive.js'
-import { spotFor } from './hubSpots.js'
+import { spotFor, zoneFor } from './hubSpots.js'
 
 const FACE_FRONT = 0
 const FACE_BACK = Math.PI
@@ -145,6 +145,30 @@ export function createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays,
     state.vehicle = vehicle
     const home = [inBay.x, LANES.front]
     const stored = []
+    // 화면에 그려 둔 예정 경로의 작업
+    let preview = null
+
+    const clearPreview = () => {
+      if (preview !== null) {
+        preview = null
+        vehicle.plan = null
+        vehicle.stops = null
+        vehicle.tone = null
+      }
+    }
+
+    // 화물을 받아 든 채 기다리는 동안 보관 유형 구역까지의 길을 보여 준다. 실제로 움직이지는 않는다
+    function showPreview({ taskId, storageType }) {
+      const zone = zoneFor(storageType)
+      if (!zone) {
+        clearPreview()
+        return
+      }
+      if (preview !== taskId) {
+        preview = taskId
+        setPlan(vehicle, 'in', [[vehicle.x, vehicle.z], ...zone.path], [[zone.x, zone.z, zone.label]])
+      }
+    }
 
     // 레일 끝의 화물을 받아 든다
     function* take() {
@@ -186,11 +210,15 @@ export function createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays,
     for (;;) {
       show(state)
       if (state.queue.length) {
+        clearPreview()
         yield* carry(state.queue[0])
         state.queue.shift()
       } else if (state.waiting && !vehicle.cargo) {
         yield* take()
-      } else if (!state.waiting && vehicle.cargo) {
+      } else if (state.waiting) {
+        showPreview(state.waiting)
+      } else if (vehicle.cargo) {
+        clearPreview()
         loads.delete(vehicle.cargo)
         vehicle.cargo = null
         yield* liftTo(vehicle, FORK_LOW)
@@ -199,5 +227,5 @@ export function createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays,
     }
   }
 
-  return { pickScript, putawayScript, setJobs, setPlaces }
+  return { pickScript, putawayScript, setJobs, setPlaces, places }
 }

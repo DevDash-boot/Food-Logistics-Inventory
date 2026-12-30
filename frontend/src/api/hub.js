@@ -26,6 +26,8 @@ export const fetchDisposalCount = () => countAll('/api/inventory/disposal-reques
 
 export const fetchPutawayTasks = (status) => get('/api/putaway-tasks', { status, size: 20, sort: 'id' })
 export const fetchPutawayTask = (id) => get(`/api/putaway-tasks/${id}`)
+// 보관 위치 한 곳의 LOT별 재고
+export const fetchLocationStock = (id) => get(`/api/inventory/locations/${id}`, { size: 100 })
 
 // 조직의 재고 수량. 만료된 LOT는 가용·할당·격리에 넣지 않고 따로 센다
 export const fetchStock = () => get('/api/dashboard/stock-summary')

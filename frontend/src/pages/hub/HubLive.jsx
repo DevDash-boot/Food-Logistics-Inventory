@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { completeMovement, MOVEMENT_CHANNEL, movements as fetchMovements } from '../../api/inventory.js'
 import { fetchInboundCounts, fetchInboundOrders, fetchPutawayTask, fetchPutawayTasks, fetchReceivedOn, fetchStock } from '../../api/hub.js'
 import { fetchAllocations, fetchOrder, fetchOrders, fetchPickingTask, fetchPickingTasks, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
 import { fetchLocations, fetchWarehouses } from '../../api/warehouse.js'
@@ -27,7 +28,7 @@ const BOUNDS = { x0: -36, x1: 36, z0: -24, z1: 34 }
 // 서버 값을 다시 읽는 간격
 const REFRESH_MS = 30000
 // 지게차가 따라가는 작업은 더 자주 읽는다
-const JOB_REFRESH_MS = 10000
+const JOB_REFRESH_MS = 5000
 
 const JOB_API = {
   picking: async (status) => (await fetchPickingTasks({ status, size: 20 })).content,
@@ -36,15 +37,24 @@ const JOB_API = {
   order: fetchOrder,
   putaways: async (status) => (await fetchPutawayTasks(status)).content,
   putaway: fetchPutawayTask,
+  movements: async (status, lotNumber) => {
+    const items = []
+    for (let page = 0, total = 1; page < total; page += 1) {
+      const result = await fetchMovements({ status, lotNumber, page })
+      items.push(...result.content)
+      total = result.totalPages
+    }
+    return items
+  },
 }
 
-// 화면을 나가 있던 동안 처리한 실적도 옮기게 사용자별 조회 상태 유지
-let jobFeed = null
-function jobFeedFor(userId) {
-  if (jobFeed?.userId !== userId) {
-    jobFeed = { userId, feed: createJobFeed(JOB_API) }
+// 다른 화면에 다녀와도 바로 이어서 보여 주게 사용자별로 서버 값, 장비 움직임, 작업 조회 상태를 남겨 둔다
+let kept = null
+function keptFor(userId) {
+  if (kept?.userId !== userId) {
+    kept = { userId, live: EMPTY, motion: undefined, feed: createJobFeed(JOB_API) }
   }
-  return jobFeed.feed
+  return kept
 }
 
 const VIEWS = [
@@ -165,25 +175,25 @@ function HubLive() {
   const planRef = useRef(null)
   const planApi = useRef(null)
   const viewRef = useRef('3d')
-  const docksRef = useRef([])
   const [now, setNow] = useState(() => new Date())
-  const [live, setLive] = useState(EMPTY)
+  const [live, setLive] = useState(() => keptFor(user.id).live)
   const [liveError, setLiveError] = useState(false)
   const [view, setView] = useState('3d')
   const [routes, setRoutes] = useState(true)
-  const [pan, setPan] = useState(false)
   const [clean, setClean] = useState(false)
   const [tip, setTip] = useState(null)
   const [target, setTarget] = useState(null)
   const [info, setInfo] = useState(null)
   const mapTurn = useRef(-1)
   useEffect(() => {
+    const store = keptFor(user.id)
     const canvas = mapRef.current
     canvas.width = MAP.width * (window.devicePixelRatio || 1)
     canvas.height = MAP.height * (window.devicePixelRatio || 1)
     const plan = createPlan(planRef.current, { onPick: setTip, onSelect: setTarget })
     planApi.current = plan
     const scene = createHubScene(sceneRef.current, {
+      motion: store.motion,
       onFrame: (motion) => {
         // 작은 맵은 여섯 번에 한 번만 그린다
         mapTurn.current = (mapTurn.current + 1) % 6
@@ -197,13 +207,19 @@ function HubLive() {
       onSelect: setTarget,
     })
     sceneApi.current = scene
+    store.motion = scene.motion
+    // 작업자가 도착 위치에 닿으면 이동을 완료한다. 권한이 없거나 이미 처리됐으면 그대로 둔다
+    scene.motion.setArrive((move) => completeMovement(move.taskId).catch(() => {}))
+    if (store.live !== EMPTY) {
+      scene.setLive(store.live)
+    }
     return () => {
       sceneApi.current = null
       planApi.current = null
       scene.dispose()
       plan.dispose()
     }
-  }, [])
+  }, [user.id])
 
   // 평면도에도 같은 차량과 보관 위치를 넘긴다
   useEffect(() => {
@@ -228,6 +244,7 @@ function HubLive() {
   // 서버 값을 읽어 오고, 하나도 읽지 못하면 비워 둔다
   useEffect(() => {
     let ignore = false
+    const store = keptFor(user.id)
     async function load() {
       const today = toDateInput(new Date())
       const [warehouses, summary, outbound, inbound, picking, inspecting, shipped, putaway, counted, inboundCounts] = await Promise.allSettled([
@@ -248,9 +265,6 @@ function HubLive() {
         const pages = await Promise.allSettled(warehouses.value.content.slice(0, 5).map((item) => fetchLocations(item.id)))
         locations = pages.flatMap((page) => (page.status === 'fulfilled' ? page.value.content : []))
       }
-      if (ignore) {
-        return
-      }
       const value = (result) => (result.status === 'fulfilled' ? result.value : null)
       const data = {
         locations,
@@ -266,9 +280,15 @@ function HubLive() {
         received: value(putaway),
       }
       const received = [locations, data.summary, data.outbound, data.inbound, data.stock].some((part) => part !== null)
+      const next = received ? buildLive(data, store.live.docks) : EMPTY
+      // 읽는 중에 화면을 나갔어도 다음에 들어올 때 쓰게 남긴다
+      if (received) {
+        store.live = next
+      }
+      if (ignore) {
+        return
+      }
       setLiveError(!received)
-      const next = received ? buildLive(data, docksRef.current) : EMPTY
-      docksRef.current = next.docks
       setLive(next)
       sceneApi.current?.setLive(next)
     }
@@ -277,20 +297,37 @@ function HubLive() {
       ignore = true
       stop()
     }
-  }, [])
+  }, [user.id])
 
   useEffect(() => {
     let ignore = false
-    const feed = jobFeedFor(user.id)
+    const store = keptFor(user.id)
     async function poll() {
-      const jobs = await feed.poll()
-      if (!ignore && jobs) {
+      const jobs = await store.feed.poll()
+      if (!jobs) {
+        return
+      }
+      // 화면을 나간 뒤에 도착한 실적은 남겨 둔 움직임에 바로 넘긴다
+      if (ignore) {
+        store.motion?.setJobs(jobs)
+      } else {
         sceneApi.current?.setJobs(jobs)
       }
     }
     const stop = pollWhileVisible(poll, JOB_REFRESH_MS)
+    // 같은 브라우저에서 이동을 처리하면 바로 읽는다. 앞 조회와 겹칠 수 있어 한 번 더 읽는다
+    let again
+    const channel = window.BroadcastChannel && new BroadcastChannel(MOVEMENT_CHANNEL)
+    if (channel) {
+      channel.onmessage = () => {
+        poll()
+        again = setTimeout(poll, 1500)
+      }
+    }
     return () => {
       ignore = true
+      channel?.close()
+      clearTimeout(again)
       stop()
     }
   }, [user.id])
@@ -315,11 +352,6 @@ function HubLive() {
     } else {
       sceneApi.current?.zoom(ratio)
     }
-  }
-
-  function togglePan() {
-    setPan(!pan)
-    sceneApi.current?.setPan(!pan)
   }
 
   function toggleRoutes() {
@@ -388,21 +420,20 @@ function HubLive() {
           </button>
         </div>
         <div>
-          {view === '3d' && (
-            <button type="button" aria-pressed={pan} title="끌어서 화면 이동 (마우스 오른쪽 끌기로도 이동)" onClick={togglePan}>
-              화면 이동
-            </button>
-          )}
           <button type="button" aria-pressed={routes} onClick={toggleRoutes}>
             이동 경로
           </button>
-          <button type="button" aria-pressed={clean} title="창고 화면만 크게 보기" onClick={() => setClean(!clean)}>
+          <button type="button" aria-pressed={clean} title="창고 화면만 크게 보기" onClick={() => {
+            setClean(!clean)
+            // 카드를 숨길 때는 고른 대상의 정보창과 표시도 함께 닫는다
+            if (!clean) setTarget(null)
+          }}>
             카드 숨기기
           </button>
         </div>
       </div>
 
-      {target && info && <HubInfo info={info} onClose={() => setTarget(null)} />}
+      {target && info && <HubInfo key={target} info={info} onClose={() => setTarget(null)} />}
 
       <aside className="hub-side">
         <section className="hub-card">
