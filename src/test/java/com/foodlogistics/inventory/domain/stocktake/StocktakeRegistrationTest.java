@@ -1842,7 +1842,8 @@ class StocktakeRegistrationTest {
         assertLocationUsed(w.location, differentLot ? 196 : 201);
         assertBalance(putawayBalance, 71, 8);
         if (differentLot) assertBalance(w.balance(), 65, 8);
-        assertHistoryIncrease(before, differentLot ? 1 : 0, differentLot ? 2 : 1, differentLot ? 1 : 0);
+        // 적치 감사 로그 1건 포함
+        assertHistoryIncrease(before, differentLot ? 1 : 0, differentLot ? 2 : 1, differentLot ? 2 : 1);
     }
 
     @ParameterizedTest
@@ -1893,7 +1894,8 @@ class StocktakeRegistrationTest {
         assertLocationUsed(w.location, 196);
         assertBalance(w.balance(), differentLot ? 65 : 66, differentLot ? 8 : 9);
         if (differentLot) assertBalance(putawayBalance, 71, 8);
-        assertHistoryIncrease(before, 1, 2, 1);
+        // 적치 감사 로그 1건 포함
+        assertHistoryIncrease(before, 1, 2, 2);
     }
 
     private long lotId(long balance) {
@@ -2053,8 +2055,14 @@ class StocktakeRegistrationTest {
                 Map.entry("inventory_balance_tb", w.balance()), Map.entry("stocktake_tb", w.id),
                 Map.entry("stocktake_line_tb", w.line()));
         for (var row : sources) {
-            jdbc.update("insert into " + schema + "." + row.getKey() + " select * from "
-                    + row.getKey() + " where id=?", row.getValue());
+            // 이전 스키마에 있는 컬럼만 복사
+            String copied = jdbc.queryForList("select column_name from information_schema.columns"
+                            + " where table_schema=? and table_name=? order by ordinal_position",
+                    String.class, schema, row.getKey()).stream()
+                    .map(column -> "`" + column + "`")
+                    .collect(java.util.stream.Collectors.joining(","));
+            jdbc.update("insert into " + schema + "." + row.getKey() + " (" + copied + ") select " + copied
+                    + " from " + row.getKey() + " where id=?", row.getValue());
         }
         String table = schema + ".inventory_adjustment_tb";
         jdbc.update("insert into " + table + " (id,stocktake_line_id,quantity_delta,reason_type,reason,approver_id)"

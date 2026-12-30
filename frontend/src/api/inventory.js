@@ -13,11 +13,31 @@ export const deleteSupplier = id => del('/api/suppliers/' + id)
 
 export const locationStock = (id, query) => get('/api/inventory/locations/' + id, query)
 export const transactions = page => get('/api/inventory/transactions', { page })
+// 이동이 바뀌면 같은 브라우저의 다른 창에 알려 바로 다시 읽게 한다
+export const MOVEMENT_CHANNEL = 'inventory-movement-changed'
+
+function tell(name) {
+  if (globalThis.BroadcastChannel) {
+    const channel = new BroadcastChannel(name)
+    channel.postMessage('refresh')
+    channel.close()
+  }
+}
+
+async function announce(request) {
+  const data = await request
+  tell(MOVEMENT_CHANNEL)
+  if (data?.status === 'COMPLETED') {
+    tell('inventory-movement-completed')
+  }
+  return data
+}
+
 export const movements = query => get('/api/inventory/movements', query)
-export const createMovement = body => post('/api/inventory/movements', body)
-export const startMovement = id => post('/api/inventory/movements/' + id + '/start')
-export const cancelMovement = id => post('/api/inventory/movements/' + id + '/cancel')
-export const completeMovement = id => post('/api/inventory/movements/' + id + '/complete')
+export const createMovement = body => announce(post('/api/inventory/movements', body))
+export const startMovement = id => announce(post('/api/inventory/movements/' + id + '/start'))
+export const cancelMovement = id => announce(post('/api/inventory/movements/' + id + '/cancel'))
+export const completeMovement = id => announce(post('/api/inventory/movements/' + id + '/complete'))
 
 export const stocktakes = page => get('/api/stocktakes', { page })
 export const stocktake = id => get('/api/stocktakes/' + id)

@@ -10,6 +10,7 @@ import { storage } from './receiving.js'
 import { completionRequest, taskStates, timeLabel, units } from './putaway.js'
 import './inbound.css'
 import './putaway.css'
+import SpotPicker from '../../components/SpotPicker.jsx'
 import { confirmDialog, toast } from '../../components/feedback.js'
 
 export default function PutawayDetailPage() {
@@ -168,19 +169,14 @@ function PlacementForm({ task, busy, run }) {
 
   return (
     <form className="receiving-form" onSubmit={submit}>
+      <SpotPicker label="창고 / 보관 위치" disabled={busy} value={locationId} onChange={(id) => {
+        setLocationId(id)
+        setQuantity('')
+        setWarning('')
+      }} spots={locations.map((item) => ({
+        id: item.id, code: item.code, details: [item.warehouseName, '여유 ' + units(item.remainingCapacity)],
+      }))} />
       <div className="receiving-grid">
-        <label>창고 / 보관 위치
-          <select required value={locationId} disabled={busy} onChange={(e) => {
-            setLocationId(e.target.value)
-            setQuantity('')
-            setWarning('')
-          }}>
-            <option value="">위치 선택</option>
-            {locations.map((item) => <option key={item.id} value={item.id}>
-              {item.warehouseName} · {item.code} (여유 {units(item.remainingCapacity)})
-            </option>)}
-          </select>
-        </label>
         <label>적치 수량{location && ' · 최대 ' + units(max)}
           <input type="number" required min="1" max={max} disabled={busy || !location}
             value={quantity} onChange={(e) => setQuantity(e.target.value)} />

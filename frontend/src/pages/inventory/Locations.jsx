@@ -5,6 +5,7 @@ import { locationStock } from '../../api/inventory.js'
 import { allPages, states, types, useAccess, useAction, useRead } from './model.js'
 import { Badge, Dialog, Field, Heading, Notice, Paged, Result, Select } from './Shared.jsx'
 import MoveForm from './MoveForm.jsx'
+import { byTypeAndCode } from './locationOrder.js'
 import { confirmDialog } from '../../components/feedback.js'
 
 const warehousePage = ({ page }) => wh.warehouses(page)
@@ -26,7 +27,7 @@ export function LocationSelect({ warehouseId, value, change }) {
   if (!warehouseId) return null
   return <Result read={read}>{rows =>
     <Select label="보관 위치" required value={value} empty="위치 선택"
-      options={Object.fromEntries(rows.map(r => [r.id, r.code + ' · ' + types[r.storageType]]))}
+      options={[...rows].sort(byTypeAndCode).map(r => [r.id, r.code + ' · ' + types[r.storageType]])}
       onChange={e => change(e.target.value)} />
   }</Result>
 }

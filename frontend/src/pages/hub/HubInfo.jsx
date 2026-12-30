@@ -1,7 +1,11 @@
 // 3D·2D 화면에서 고른 대상의 정보창
+import { useState } from 'react'
 import { Link } from 'react-router'
+import LocationStock from './LocationStock.jsx'
 
 function HubInfo({ info, onClose }) {
+  // 눌러서 펼친 보관 위치
+  const [openId, setOpenId] = useState(null)
   return (
     <section className="hub-card hub-info" aria-label="선택한 대상 정보">
       <header>
@@ -27,6 +31,12 @@ function HubInfo({ info, onClose }) {
           </div>
         ))}
       </dl>
+      {info.locationId != null && (
+        <>
+          <h3>보관 중인 재고</h3>
+          <LocationStock key={info.locationId} locationId={info.locationId} />
+        </>
+      )}
       {info.stages && (
         <>
           <h3>{info.stagesTitle}</h3>
@@ -46,11 +56,14 @@ function HubInfo({ info, onClose }) {
           <ul className="hub-info-list">
             {info.bars.map((bar) => (
               <li key={bar.id}>
-                <span>{bar.code}</span>
-                <div className="hub-info-bar">
-                  <i style={{ width: `${bar.percent}%` }} />
-                </div>
-                <b>{bar.percent}%</b>
+                <button type="button" aria-expanded={openId === bar.id} onClick={() => setOpenId(openId === bar.id ? null : bar.id)}>
+                  <span>{bar.code}</span>
+                  <span className="hub-info-bar">
+                    <i style={{ width: `${bar.percent}%` }} />
+                  </span>
+                  <b>{bar.percent}%</b>
+                </button>
+                {openId === bar.id && <LocationStock locationId={bar.id} />}
               </li>
             ))}
           </ul>

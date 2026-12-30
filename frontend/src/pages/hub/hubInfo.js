@@ -10,6 +10,7 @@ const HOME_BAY = { 'F-02': 'T-101', 'F-04': 'T-102', 'A-01': 'T-201', 'A-02': 'T
 
 // 장비를 눌렀을 때 갈 작업 화면. 맡은 작업이 없으면 도크의 주문이나 작업 목록
 function vehicleLink({ name, task }, live) {
+  if (task?.role === 'move') return { to: '/inventory/movements', label: '재고 이동 열기' }
   if (task?.role === 'pick') return orderPage(false, task.orderId)
   if (task) return { to: `/inbound/putaway/${task.taskId}`, label: '적치 작업 열기' }
   if (name === 'F-01') return { to: '/inbound/putaway', label: '적치 작업 목록' }
@@ -54,7 +55,16 @@ function vehicleInfo(name, motion, { live }) {
     rows.push(['맡은 작업', vehicle.kind === 'cart' ? '손수레 운반' : '보관 상태 점검'])
   }
   const { task } = vehicle
-  if (task) {
+  if (task?.role === 'move') {
+    rows.push(
+      ['이동 번호', `#${task.taskId}`, '/inventory/movements'],
+      ['이동 상태', task.status === 'REQUESTED' ? '요청' : task.status === 'IN_PROGRESS' ? '진행 중' : '완료'],
+      ['상품', task.product],
+      ['LOT', task.lotNumber ?? '-'],
+      ['수량', `${task.quantity}개`],
+      ['위치', task.locationCode],
+    )
+  } else if (task) {
     rows.push(
       [task.role === 'pick' ? '출고 주문' : '입고 주문', `#${task.orderId}`, orderPage(task.role !== 'pick', task.orderId).to],
       ['상품', task.product],
@@ -119,7 +129,7 @@ function coldInfo(key, { live }) {
     percent: data.percent,
     rows: [['보관 위치', `${data.count}곳`], ['사용 / 전체', `${data.used.toLocaleString()} / ${data.capacity.toLocaleString()}`], ['남은 자리', (data.capacity - data.used).toLocaleString()]],
     bars: data.top,
-    barsTitle: '사용률이 높은 위치',
+    barsTitle: '보관 위치별 사용률 (누르면 재고 보기)',
   }
 }
 
@@ -138,6 +148,7 @@ function rackInfo(code, bay, motion, { live, cells }) {
     title,
     badge: { text: percent >= 90 ? '거의 참' : percent === 0 ? '비어 있음' : '사용 중', tone: percent >= 90 ? 'amber' : percent === 0 ? 'idle' : 'green' },
     percent,
+    locationId: cell.shelf.id,
     rows: [['사용 / 전체', `${used.toLocaleString()} / ${capacity.toLocaleString()}`], ['남은 자리', (capacity - used).toLocaleString()], [`${code} 랙에 놓인 위치`, `${group.length}곳`]],
     note: '위치 코드 순서로 칸에 놓았으며, 실제 위치 좌표는 아닙니다.',
   }

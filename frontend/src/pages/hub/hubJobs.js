@@ -1,10 +1,15 @@
-// 피킹·적치 작업을 읽어 지게차가 기다릴 곳과 새로 옮길 실적을 가려낸다. API 함수는 밖에서 받는다
+// 피킹·적치 작업과 재고 이동을 읽어 장비와 작업자가 기다릴 곳과 새로 옮길 실적을 가려낸다. API 함수는 밖에서 받는다
 const OPEN = ['IN_PROGRESS', 'PENDING']
+const OPEN_MOVES = ['IN_PROGRESS', 'REQUESTED']
 
 export function createJobFeed(api) {
   // 앞서 본 작업. 피킹은 작업 id별 주문 번호, 적치는 작업 id별 처리 줄과 남은 수량
   let picks = new Map()
   let puts = new Map()
+  // 앞서 본 재고 이동 id별 LOT 번호
+  let transfers = new Map()
+  // 처음 읽었을 때 이미 진행 중이던 이동. 화면에서 시작한 것이 아니므로 자동 완료하지 않는다
+  let earlier = null
   let started = false
   let busy = false
   const names = new Map()
@@ -107,8 +112,40 @@ export function createJobFeed(api) {
   }
 
   function putJob(task) {
-    const { taskId, inboundOrderId, productName, lotNumber, expirationDate } = task
-    return { role: 'putaway', taskId, orderId: inboundOrderId, product: productName, lotNumber, expirationDate }
+    const { taskId, inboundOrderId, productName, lotNumber, expirationDate, storageType } = task
+    return { role: 'putaway', taskId, orderId: inboundOrderId, product: productName, lotNumber, expirationDate, storageType }
+  }
+
+  const moveJob = ({ id, status, productName, lotNumber, quantity, fromLocationCode, toLocationCode, requestedAt, startedAt }) => ({
+    role: 'move',
+    taskId: id,
+    status,
+    product: productName,
+    lotNumber,
+    quantity,
+    from: fromLocationCode,
+    to: toLocationCode,
+    locationCode: `${fromLocationCode} → ${toLocationCode}`,
+    at: startedAt ?? requestedAt,
+  })
+
+  async function readMoves() {
+    const open = (await Promise.all(OPEN_MOVES.map((status) => api.movements(status)))).flat()
+    const next = new Map(open.map((item) => [item.id, item.lotNumber]))
+    const moves = []
+    for (const [id, lotNumber] of transfers) {
+      if (!next.has(id)) {
+        const done = (await api.movements('COMPLETED', lotNumber)).find((item) => item.id === id)
+        if (done) {
+          moves.push(moveJob(done))
+        }
+      }
+    }
+    transfers = next
+    earlier ??= new Set(open.filter((item) => item.status === 'IN_PROGRESS').map((item) => item.id))
+    // 방금 요청하거나 시작한 이동을 먼저 따라간다
+    const auto = (item) => item.status === 'IN_PROGRESS' && !earlier.has(item.id)
+    return { open: open.map((item) => ({ ...moveJob(item), auto: auto(item) })).sort((a, b) => b.at.localeCompare(a.at)), moves }
   }
 
   // 앞 조회가 끝나지 않았으면 null. 실패한 쪽도 null이라 화면은 그대로 둔다
@@ -117,9 +154,9 @@ export function createJobFeed(api) {
       return null
     }
     busy = true
-    const [pick, putaway] = await Promise.allSettled([readPicks(), readPuts()])
+    const [pick, putaway, move] = await Promise.allSettled([readPicks(), readPuts(), readMoves()])
     busy = false
-    return { pick: pick.value ?? null, putaway: putaway.value ?? null }
+    return { pick: pick.value ?? null, putaway: putaway.value ?? null, move: move.value ?? null }
   }
 
   return { poll }

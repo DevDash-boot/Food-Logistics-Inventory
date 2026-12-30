@@ -192,6 +192,17 @@ a.cd-stage:hover {
   color: var(--color-muted);
 }
 
+/* 공지 대상과 인수인계 분류 */
+.cd-tag {
+  display: inline-block;
+  margin-right: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius);
+  background: var(--tone-info-bg);
+  color: var(--tone-info-fg);
+  font-size: 0.8125rem;
+}
+
 @media (max-width: 1199px) {
   .cd-grid {
     grid-template-columns: minmax(0, 1fr);

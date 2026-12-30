@@ -1,0 +1,26 @@
+.spots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 8px;
+  max-height: 15rem;
+  overflow-y: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.spots legend { margin-bottom: 6px; font-weight: 600; }
+.spots .spot {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 8px 30px 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.spots .spot input { position: absolute; top: 10px; right: 10px; width: auto; min-height: 0; }
+.spots .spot:has(input:checked) { border-color: var(--color-primary); background: var(--color-hover); }
+.spots .spot small { color: var(--color-muted); font-weight: 400; }
+.spots .spot em { color: #17664a; font-size: 0.8rem; font-style: normal; font-weight: 700; }

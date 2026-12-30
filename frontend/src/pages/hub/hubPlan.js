@@ -574,12 +574,14 @@ export function createPlan(canvas, { onPick, onSelect }) {
     const point = place(event)
     pointers.delete(event.pointerId)
     // 끌지 않고 눌렀다 떼면 대상을 고른다
-    if (event.type === 'pointerup' && pressed && Math.hypot(point.x - pressed.x, point.y - pressed.y) < 5) {
+    if (event.type === 'pointerup' && event.button === 0 && pressed && Math.hypot(point.x - pressed.x, point.y - pressed.y) < 5) {
       onSelect(find(point)?.key ?? null)
     }
     pressed = null
   }
   const onLeave = () => onPick(null)
+  // 오른쪽 끌기로 옮길 때 브라우저 메뉴가 뜨지 않게 한다
+  const onMenu = (event) => event.preventDefault()
   function onWheel(event) {
     event.preventDefault()
     const point = place(event)
@@ -591,6 +593,7 @@ export function createPlan(canvas, { onPick, onSelect }) {
     ['pointerup', onUp],
     ['pointercancel', onUp],
     ['pointerleave', onLeave],
+    ['contextmenu', onMenu],
   ]
   listeners.forEach(([name, handler]) => canvas.addEventListener(name, handler))
   canvas.addEventListener('wheel', onWheel, { passive: false })

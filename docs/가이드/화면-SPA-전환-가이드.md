@@ -155,7 +155,7 @@ sequenceDiagram
 | 요청마다 | `Authorization: Bearer <access 토큰>` 헤더를 붙인다 |
 | 만료 | `401 ACCESS_TOKEN_EXPIRED`를 받으면 `/api/auth/refresh`로 새 토큰을 받고, 같은 요청을 다시 보낸다 |
 | 로그인 필요 | `401`(`UNAUTHORIZED`)이나 `REFRESH_TOKEN_INVALID`이면 로그인 화면으로 보낸다 |
-| 보관 | `sessionStorage`. XSS에 약하다는 한계가 있다 |
+| 보관 | `localStorage`. 모든 탭·창이 함께 쓰고 30분 동안 조작이 없으면 로그아웃한다. XSS에 약하다는 한계가 있다 |
 
 이 재발급 처리를 **API 호출 코드 한 곳**에 모아 두면, 화면마다 따로 구현하지 않아도 된다(예시):
 
@@ -360,7 +360,7 @@ npm run build
 | 배포 | GitHub Pages로 별도 배포 |
 | 기술 구성 | Vite + React + JavaScript + React Router. UI 라이브러리는 화면을 만들 때 정한다 |
 | 코드 위치·Node | `frontend/`, Node 24 |
-| 토큰 보관 | `sessionStorage` 유지. XSS에 약하다는 한계가 있다 |
+| 토큰 보관 | `localStorage`(2026-12-30 `sessionStorage`에서 변경). XSS에 약하다는 한계가 있다 |
 | 개발 중 프록시 | 쓰지 않는다. CORS 설정을 쓴다 |
 | TanStack Query | 지금은 도입하지 않는다. 호출 코드가 반복되면 검토한다 |
 | 담당 | 각 파트가 자기 화면, 공통 API 호출 코드와 로그인은 C |

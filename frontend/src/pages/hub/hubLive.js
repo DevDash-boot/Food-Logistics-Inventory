@@ -112,8 +112,7 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
       capacity: items.reduce((sum, item) => sum + item.capacity, 0),
       top: items
         .map((item) => ({ id: item.id, code: item.code, percent: percentOf([item]) ?? 0 }))
-        .sort((a, b) => b.percent - a.percent)
-        .slice(0, 4),
+        .sort((a, b) => a.code.localeCompare(b.code, 'ko', { numeric: true })),
     }
   }
   const rooms = locations ? { frozen: roomOf('FROZEN'), chilled: roomOf('CHILLED') } : null
@@ -157,7 +156,7 @@ export function buildLive({ locations = null, summary = null, outbound = null, i
   const shelves = locations
     ? byType('AMBIENT')
         .filter((item) => item.active !== false)
-        .map((item) => ({ code: item.code, percent: percentOf([item]) ?? 0, used: item.usedCapacity, capacity: item.capacity }))
+        .map((item) => ({ id: item.id, code: item.code, percent: percentOf([item]) ?? 0, used: item.usedCapacity, capacity: item.capacity }))
         .sort((a, b) => a.code.localeCompare(b.code, 'ko', { numeric: true }))
     : null
 

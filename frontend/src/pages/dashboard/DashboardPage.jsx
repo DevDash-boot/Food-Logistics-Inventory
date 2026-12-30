@@ -1,6 +1,7 @@
 // 대시보드: 전체 요약, 확인할 일, 영역별 현황, 차트, 구독과 게시판
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/useAuth.js'
+import { targetLabel } from '../board/labels.js'
 import DashboardCharts from './DashboardCharts.jsx'
 import RecentWork from './RecentWork.jsx'
 import { SUBSCRIPTION_LABELS, inboundStages, outboundStages, returnStages, stockStages, today } from './flow.js'
@@ -209,6 +210,7 @@ function DashboardPage() {
               <li key={post.id}>
                 <Link to={`/board/notices/${post.id}`}>
                   {post.pinned && <span className="cd-pin" role="img" aria-label="고정" />}
+                  <span className="cd-tag">{targetLabel(post, true)}</span>
                   {post.title}
                 </Link>
               </li>
@@ -226,7 +228,10 @@ function DashboardPage() {
           <ul className="cd-list">
             {open?.content.slice(0, 4).map((post) => (
               <li key={post.id}>
-                <Link to={`/board/handovers/${post.id}`}>{post.title}</Link>
+                <Link to={`/board/handovers/${post.id}`}>
+                  <span className="cd-tag">{targetLabel(post, false)}</span>
+                  {post.title}
+                </Link>
               </li>
             ))}
             {!open?.content.length && (

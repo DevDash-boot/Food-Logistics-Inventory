@@ -62,7 +62,12 @@
   margin: calc(var(--space-2) * -1) 0;
 }
 
-.app-nav > * {
+.app-nav-item {
+  display: flex;
+}
+
+.app-nav-item > a,
+.app-nav > span {
   display: flex;
   align-items: center;
   padding: 0 10px;
@@ -73,8 +78,48 @@
   white-space: nowrap;
 }
 
+.app-nav-item:hover > a,
+.app-nav-item:has(:focus-visible) > a,
 .app-nav a:hover {
   border-color: var(--hub-blue);
+}
+
+/* 마우스를 올린 메뉴의 하위 항목, 상단 줄 아래 가로 배치 */
+.app-hub .app-header {
+  position: relative;
+  z-index: 95;
+}
+
+.app-nav-sub {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  display: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hub-line);
+  background: var(--hub-bar);
+}
+
+.app-nav-item:hover > .app-nav-sub,
+.app-nav-item:has(:focus-visible) > .app-nav-sub {
+  display: flex;
+}
+
+.app-nav-sub a {
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  color: var(--hub-text);
+  font-size: 0.875rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-nav-sub a:hover {
+  background: var(--color-surface);
 }
 
 .app-nav .is-disabled {
@@ -656,18 +701,69 @@ a.hub-kpi:hover {
   list-style: none;
 }
 
-.hub-info-list li {
+.hub-info-list button {
   display: grid;
   grid-template-columns: 84px 1fr 40px;
   align-items: center;
   gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--hub-text);
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hub-info-list button[aria-expanded='true'] {
+  background: var(--hub-line);
+}
+
+.hub-stock {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hub-info-list .hub-stock {
+  padding: var(--space-2) 4px;
+}
+
+.hub-stock a {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2);
+  border: 1px solid #dbe3ea;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.hub-stock a:hover {
+  background: #eef6fc;
+}
+
+.hub-stock em {
+  justify-self: end;
+  color: #0b5f8a;
+  font-size: 0.8125rem;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.hub-stock span {
+  color: var(--hub-muted);
+  font-size: 0.8125rem;
 }
 
 .hub-info-list .hub-info-bar {
+  display: block;
   margin: 0;
 }
 
-.hub-info-list b {
+.hub-info-list button b {
   text-align: right;
 }
 
@@ -1201,7 +1297,8 @@ a.hub-kpi:hover {
     font-size: 0.875rem;
   }
 
-  .app-hub .app-nav > * {
+  .app-hub .app-nav-item > a,
+  .app-hub .app-nav > span {
     padding-inline: 8px;
   }
 }
@@ -1261,6 +1358,85 @@ a.hub-kpi:hover {
 
 .hub-feed time small {
   display: block;
+}
+
+/* 반쪽 화면은 오른쪽 열을 좁히고 맵을 접어 장면을 넓힘 */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .hub-side,
+  main:has(.assistant-open) .hub-side {
+    bottom: 84px;
+    width: 232px;
+    font-size: 0.8125rem;
+  }
+
+  .hub-side .hub-card {
+    padding: var(--space-2) 10px;
+  }
+
+  .hub-side h2 {
+    margin-bottom: var(--space-1);
+    font-size: 0.875rem;
+  }
+
+  .hub-feed,
+  .hub-docks {
+    gap: 2px;
+    font-size: 0.75rem;
+  }
+
+  .hub-feed li:nth-child(n + 3),
+  .hub-feed time small,
+  .hub-docks small,
+  .hub-map,
+  .hub-legend {
+    display: none;
+  }
+
+  .hub-feed li a {
+    grid-template-columns: 8px 68px 1fr;
+    gap: var(--space-1);
+  }
+
+  .hub-ring {
+    font-size: 0.75rem;
+  }
+
+  .hub-ring svg {
+    width: 46px;
+    height: 46px;
+  }
+
+  .hub-kpis {
+    right: 264px;
+  }
+
+  .hub-kpi strong {
+    font-size: 1.1rem;
+  }
+
+  .hub-kpi em {
+    display: inline;
+  }
+
+  .hub-flow {
+    right: 264px;
+    left: var(--space-3);
+  }
+
+  .hub-tools {
+    top: 134px;
+  }
+
+  .hub-info {
+    top: 186px;
+    max-height: calc(100% - 202px);
+  }
+
+  .app-hub .assistant .assistant-open {
+    right: var(--space-3);
+    bottom: var(--space-3);
+    width: 232px;
+  }
 }
 
 /* 카드 숨기기 */

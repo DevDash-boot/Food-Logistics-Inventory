@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import * as api from '../../api/inventory.js'
 import { dateTime, phases, useAccess, useAction, useRead } from './model.js'
 import { Badge, Dialog, Field, Heading, Notice, Paged, Select } from './Shared.jsx'
@@ -7,6 +7,12 @@ import MoveForm from './MoveForm.jsx'
 import { confirmDialog } from '../../components/feedback.js'
 
 const reasons = { MANUAL_CANCEL: '사용자 취소', INSUFFICIENT_STOCK: '가용 재고 부족', INSUFFICIENT_CAPACITY: '도착지 공간 부족' }
+
+// 시작과 완료를 이어서 처리한다. 완료에 실패하면 진행 중 상태로 남아 완료 버튼으로 다시 시도한다
+async function startAndComplete(id) {
+  await api.startMovement(id)
+  return api.completeMovement(id)
+}
 
 function Source({ close, done }) {
   const [warehouse, setWarehouse] = useState('')
@@ -31,16 +37,19 @@ export default function Movements() {
   const read = useRead(api.movements, query)
   const action = useAction()
   const { request, write } = useAccess()
+  // 메인 화면의 작업자가 완료하는 등 밖에서 바뀌면 목록을 다시 읽는다
+  const { refresh } = read
+  useEffect(() => {
+    if (!window.BroadcastChannel) return
+    const channel = new BroadcastChannel(api.MOVEMENT_CHANNEL)
+    channel.onmessage = () => refresh()
+    return () => channel.close()
+  }, [refresh])
   async function transition(row, fn, verb) {
     if (!await confirmDialog('#' + row.id + ' · ' + row.productName + ' ' + row.quantity + '개 이동을 ' + verb + '할까요?')) return
     setMessage('')
     action.run(() => fn(row.id), data => {
       setMessage('#' + data.id + ' 이동 ' + phases[data.status])
-      if (data.status === 'COMPLETED' && window.BroadcastChannel) {
-        const channel = new BroadcastChannel('inventory-movement-completed')
-        channel.postMessage('refresh')
-        channel.close()
-      }
       read.refresh()
     }, () => {
       // 완료 요청이 409여도 서버에서 자동 취소를 커밋할 수 있다.
@@ -70,8 +79,10 @@ export default function Movements() {
           <>{r.productName}<small>{r.lotNumber}</small></>, <>{r.warehouseName}<small>{r.fromLocationCode} → {r.toLocationCode}</small></>,
           r.quantity, <><Badge status={r.status} /><small>{reasons[r.cancelReason]}</small></>,
           write && ['REQUESTED','IN_PROGRESS'].includes(r.status) ? <div className="iv-actions">
-            {r.status === 'REQUESTED' ? <button onClick={() => transition(r, api.startMovement, '시작')}>시작</button>
-              : <button className="primary" onClick={() => transition(r, api.completeMovement, '완료')}>완료</button>}
+            {r.status === 'REQUESTED' ? <>
+              <button className="primary" onClick={() => transition(r, startAndComplete, '바로 완료')}>바로 완료</button>
+              <button onClick={() => transition(r, api.startMovement, '시작')}>시작</button>
+            </> : <button className="primary" onClick={() => transition(r, api.completeMovement, '완료')}>완료</button>}
             <button onClick={() => transition(r, api.cancelMovement, '취소')}>취소</button>
           </div> : '—']} />
     </fieldset>

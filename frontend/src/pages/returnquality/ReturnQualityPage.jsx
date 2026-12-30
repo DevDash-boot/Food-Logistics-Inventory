@@ -6,10 +6,11 @@ import { fetchLot } from '../../api/inventory.js'
 import { locations } from '../../api/warehouse.js'
 import { useAuth } from '../../auth/useAuth.js'
 import { hasRole, ADMIN } from '../../auth/roles.js'
-import { useRead, useAction, allPages, dateTime } from '../inventory/model.js'
+import { useRead, useAction, allPages, dateTime, types } from '../inventory/model.js'
 import { Dialog, Field, Notice, Paged, Result, Table } from '../inventory/Shared.jsx'
 import { DqIcon, MetricCard, StatusPill } from '../subscription/DashboardHeader.jsx'
 import '../subscription/dq.css'
+import SpotPicker from '../../components/SpotPicker.jsx'
 import { confirmDialog } from '../../components/feedback.js'
 
 const statuses = { REQUESTED: '접수', INSPECTING: '검수·처리 중', RESTOCKED: '재입고 완료', QUARANTINED: '격리 완료', DISPOSED: '폐기 완료', REJECTED: '반품 거부' }
@@ -164,6 +165,18 @@ function Processing({ row, type, close, done }) {
   const storage = useRead(type === 'dispose' ? null : type === 'dispose-quarantine' ? allLocations : activeLocations)
   const action = useAction()
   const keys = useRef(new Map())
+  const [lotId, setLotId] = useState('')
+  const lotNumber = shipment.data?.lines.find(l => String(l.inventoryLotId) === lotId)?.lotNumber
+  const lot = useRead(lotNumber ? fetchLot : null, lotNumber)
+  const products = useRead(fetchProducts)
+  // 조회에 실패하면 전체 위치를 그대로 표시
+  const storageType = type === 'dispose-quarantine' ? undefined
+    : products.data?.find(p => p.sku === lot.data?.sku)?.storageType
+  const holds = location => lot.data?.locations.some(l =>
+    l.warehouseName === location.warehouseName && l.locationCode === location.code) ?? false
+  const choices = rows => rows.filter(r => !storageType || r.storageType === storageType)
+    .sort((a, b) => holds(b) - holds(a))
+  const title = { restock: '재입고', quarantine: '품질 보류·격리', dispose: '폐기', 'dispose-quarantine': '격리분 폐기' }[type]
   async function submit(e) {
     e.preventDefault()
     const f = new FormData(e.target)
@@ -175,26 +188,26 @@ function Processing({ row, type, close, done }) {
     if (type !== 'restock') body.reason = f.get('reason').trim()
     const signature = JSON.stringify(body)
     if (!keys.current.has(signature)) keys.current.set(signature, crypto.randomUUID())
-    if (await confirmDialog('입력한 수량을 처리할까요?')) {
+    const line = shipment.data?.lines.find(l => l.inventoryLotId === body.inventoryLotId)
+    const spot = storage.data?.find(l => l.id === body.storageLocationId)
+    const summary = [line?.lotNumber, spot?.code, body.quantity + '개'].filter(Boolean).join(' · ')
+    if (await confirmDialog(summary + '를 ' + title + ' 처리할까요?')) {
       action.run(() => api.processReturn(row.id, type, body, keys.current.get(signature)), done)
     }
   }
-  const title = { restock: '재입고', quarantine: '품질 보류·격리', dispose: '폐기', 'dispose-quarantine': '격리분 폐기' }[type]
   return <Dialog title={`${title} 처리`} close={close} busy={action.busy}>
     <form className="dq-form" onSubmit={submit}>
       {type !== 'dispose' && <>
-        <Result read={shipment}>{data => <label>원출고 LOT<select required name="lot" defaultValue="">
+        <Result read={shipment}>{data => <label>원출고 LOT<select required name="lot" value={lotId} onChange={e => setLotId(e.target.value)}>
           <option value="">LOT 선택</option>{data.lines.filter(l => l.quantity > 0).map(l =>
             <option key={l.inventoryLotId + '-' + l.inventoryBalanceId} value={l.inventoryLotId}>
               {l.lotNumber} · #{l.inventoryLotId} · 출고 {l.quantity}개</option>)}
         </select></label>}</Result>
-        <Result read={storage}>{rows => <label>보관 위치<select required name="location" defaultValue="">
-          <option value="">보관 위치 선택</option>
-          {rows.map(location => <option key={location.id} value={location.id}>
-            {location.warehouseName} · {location.code} · {location.storageType} · 잔여 {location.remainingCapacity}
-          </option>)}
-          {!rows.length && <option disabled>사용 가능한 위치가 없습니다.</option>}
-        </select></label>}</Result>
+        <Result read={storage}>{rows => <SpotPicker label="보관 위치" spots={choices(rows).map(location => ({
+          id: location.id, code: location.code,
+          details: [location.warehouseName + ' · ' + types[location.storageType], '잔여 ' + location.remainingCapacity],
+          badge: holds(location) && '이 LOT 보관 중',
+        }))} />}</Result>
       </>}
       <Field label="처리 수량" name="quantity" type="number" min="1" />
       {type !== 'restock' && <label>처리 사유<textarea name="reason" required maxLength={255} /></label>}
@@ -218,6 +231,8 @@ function ReturnSteps({ row }) {
 
 function Detail({ id, close, changed }) {
   const read = useRead(api.fetchReturn, id)
+  const products = useRead(fetchProducts)
+  const productOf = productId => products.data?.find(p => p.id === productId)
   const { user } = useAuth()
   const quality = hasRole(user, ['QUALITY_STAFF', ...ADMIN])
   const admin = hasRole(user, ADMIN)
@@ -236,8 +251,12 @@ function Detail({ id, close, changed }) {
         <ReturnSteps row={row} />
         <p><StatusPill value={row.status}>{statuses[row.status] ?? row.status}</StatusPill> · 원출고 #{row.outboundOrderId}</p>
         <p>반품 사유 · {row.reason}</p>
-        <Table headers={['상품 ID', '수량']} rows={row.lines.map(l => ({ ...l, id: l.productId }))}
-          render={l => [l.productId, l.quantity]} />
+        <Table headers={['상품 / SKU', '보관 유형', '수량']} rows={row.lines.map(l => ({ ...l, id: l.productId }))}
+          render={l => {
+            const product = productOf(l.productId)
+            return [product ? <>{product.name}<small>{product.sku}</small></> : `상품 #${l.productId}`,
+              types[product?.storageType] ?? '—', l.quantity]
+          }} />
         {row.inspection && <p>검수 · {results[row.inspection.result]} · {dateTime(row.inspection.inspectedAt)} · {row.inspection.note}</p>}
         <div className="dq-actions">
           {quality && row.status === 'REQUESTED' && <button onClick={() => setMode('inspection')}>검수 판정</button>}

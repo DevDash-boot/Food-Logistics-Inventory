@@ -70,7 +70,7 @@ public class AuthService {
         refreshTokenRepository.delete(refreshToken); // 기존 리프레시 토큰 지움.
 
         String newAccessToken = jwtUtil.createAccessToken(loginUser);
-        String newRefreshToken = createRefreshToken(user , refreshToken.getExpiredAt());
+        String newRefreshToken = createRefreshToken(user , Instant.now().plus(refreshTokenExpirations));
 
         return new AuthRes.TokenRes(newAccessToken , newRefreshToken);
     }
