@@ -1234,7 +1234,7 @@ LOT 리콜 보류(`/api/lot-recalls`, #8):
 - 목록은 `ApiResponse<PageResponse<InventoryDisposalRequestRes>>`를 사용한다.
 - 응답 필드는 다음과 같다.
   - `id`, `inventoryBalanceId`, `inventoryLotId`
-  - `lotNumber`, `expirationDate`, `locationCode`
+  - `productName`, `lotNumber`, `expirationDate`, `warehouseName`, `locationCode`
   - `source`, `status`
   - `requestedQuantity`, `disposedQuantity`, `reason`
   - `requestedById`, `requestedByName`
