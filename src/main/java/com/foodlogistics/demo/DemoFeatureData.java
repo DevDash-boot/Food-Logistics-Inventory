@@ -178,6 +178,19 @@ class DemoFeatureData {
         }
     }
 
+    // 해당 위치 LOT의 유통기한을 어제로 변경
+    void expireLot(Long productId, Long locationId) {
+        entityManager.flush();
+        entityManager.createQuery("update InventoryLot l set l.expirationDate = :date where l.product.id = :product "
+                        + "and l.id in (select b.inventoryLot.id from InventoryBalance b "
+                        + "where b.storageLocation.id = :location)")
+                .setParameter("date", LocalDate.now(clock).minusDays(1))
+                .setParameter("product", productId)
+                .setParameter("location", locationId)
+                .executeUpdate();
+        entityManager.clear();
+    }
+
     // 유통기한 만료 재고의 폐기 요청, 대기, 승인, 반려, 폐기 완료
     void disposalRequests(Long orgId, Long userId, Long expiredLocationId) {
         entityManager.flush();
