@@ -141,8 +141,7 @@ function DashboardPage() {
       : []),
     { label: '입고 격리 처리 대기', count: holds, to: '/inbound/quality-holds', tone: alert(holds) },
     { label: '만료 재고', count: stock?.expiredRows, to: '/inventory?status=EXPIRED', tone: alert(stock?.expiredRows) },
-    // 폐기 승인 화면이 없어 만료 재고 목록으로
-    { label: '폐기 승인 대기', count: disposals, to: '/inventory?status=EXPIRED', tone: disposals ? 'warn' : undefined },
+    { label: '폐기 승인 대기', count: disposals, to: '/inventory/disposals?status=PENDING_APPROVAL', tone: disposals ? 'warn' : undefined },
     { label: '처리 중인 인수인계', count: open?.totalElements, to: '/board/handovers' },
   ]
 

@@ -47,6 +47,12 @@ export const cancelStocktake = id => post('/api/stocktakes/' + id + '/cancel')
 export const closeStocktake = id => post('/api/stocktakes/' + id + '/close')
 export const adjust = body => post('/api/inventory/adjustments', body)
 
+export const disposals = query => get('/api/inventory/disposal-requests', { sort: 'requestedAt,desc', ...query })
+export const disposal = id => get('/api/inventory/disposal-requests/' + id)
+export const approveDisposal = id => post('/api/inventory/disposal-requests/' + id + '/approve')
+export const rejectDisposal = (id, reason) => post('/api/inventory/disposal-requests/' + id + '/reject', { reason })
+export const processDisposal = (id, quantity) => post('/api/inventory/disposal-requests/' + id + '/process', { quantity })
+
 export const fetchLot = (lotNumber) => get('/api/inventory/lots/' + encodeURIComponent(lotNumber))
 
 // 목록 API에 검색이 없어 100건씩 최대 네 쪽을 함께 조회한다.
