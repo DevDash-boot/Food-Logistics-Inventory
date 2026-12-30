@@ -418,5 +418,11 @@ export function createMotion({ onTruck, followJobs = false } = {}) {
     movers.setMoves(result?.move)
   }
 
-  return { step, settle, setWork, setJobs, setArrive: movers.setArrive, setPlaces: followers.setPlaces, vehicles, loads, bays, cell }
+  // 움직임을 줄인 화면에서 step 대신 부른다
+  function settleJobs() {
+    movers.settle()
+    vehicles.forEach(syncCargo)
+  }
+
+  return { step, settle, setWork, setJobs, settleJobs, setPlaces: followers.setPlaces, vehicles, loads, bays, cell }
 }

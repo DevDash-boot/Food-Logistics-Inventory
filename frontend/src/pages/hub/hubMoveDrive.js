@@ -1,4 +1,5 @@
-// 냉동·냉장 창고와 상온 랙의 작업자가 실제 재고 이동을 따라간다. 요청하면 출발 위치에서 기다리고, 시작하면 상자를 들고 옮긴다
+// 냉동·냉장 창고와 상온 랙의 작업자가 실제 재고 이동을 따라간다. 요청하면 출발 위치에서 기다리고, 시작하면 상자를 들고 옮긴다.
+// 이동 완료는 사람이 재고 이동 화면에서 입력한다. 도착한 작업자는 그때까지 상자를 들고 기다린다
 import { drive, pause, turnTo } from './hubDrive.js'
 import { LANES } from './hubLayout.js'
 import { coldSpot, rackSpot } from './hubSpots.js'
@@ -14,13 +15,7 @@ const QUEUE_MAX = 20
 
 export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
   const jobs = { open: [], queue: [] }
-  // 도착을 알린 이동
-  const arrived = new Set()
-  let arrive = null
-
-  const setArrive = (handler) => {
-    arrive = handler
-  }
+  const crew = []
 
   // null이면 조회에 실패한 것이라 그대로 둔다
   function setMoves(next) {
@@ -47,39 +42,85 @@ export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
     return Math.abs(from.z - to.z) < 2 ? [end] : [[LANES.side, from.z], [LANES.side, to.z], end]
   }
 
+  const inZone = (zone) => (move) => spotOf(zone, move.from) !== null && spotOf(zone, move.to) !== null
+
+  function showPlan(vehicle, zone, move, step) {
+    const from = spotOf(zone, move.from)
+    const to = spotOf(zone, move.to)
+    setPlan(vehicle, 'out', [[from.x, from.z], ...way(zone, from, to)], [
+      [from.x, from.z, `${move.from}에서 꺼내기`],
+      [to.x, to.z, `${move.to}에 놓기`],
+    ])
+    vehicle.step = step
+  }
+
+  function clearPlan(vehicle) {
+    vehicle.plan = null
+    vehicle.stops = null
+    vehicle.tone = null
+  }
+
+  function putDown(vehicle) {
+    if (vehicle.cargo) {
+      loads.delete(vehicle.cargo)
+      vehicle.cargo = null
+    }
+  }
+
+  function takeUp(vehicle) {
+    putDown(vehicle)
+    vehicle.lift = HOLD_HEIGHT
+    vehicle.slide = HOLD_REACH
+    vehicle.cargo = makeLoad(vehicle.x, HOLD_HEIGHT, vehicle.z)
+    vehicle.cargo.scale = BOX_SCALE
+  }
+
+  // 움직임을 줄인 화면은 걷는 장면 없이 맡은 이동의 자리에 바로 세운다
+  function settle() {
+    crew.forEach((member) => {
+      const { vehicle, zone, home } = member
+      const move = jobs.open.find(inZone(zone))
+      const key = move ? `${move.taskId}:${move.status}` : ''
+      vehicle.task = move
+      vehicle.moving = false
+      vehicle.speed = 0
+      if (member.shown === key) {
+        return
+      }
+      member.shown = key
+      putDown(vehicle)
+      if (!move) {
+        vehicle.note = ''
+        ;[vehicle.x, vehicle.z] = home
+        clearPlan(vehicle)
+        return
+      }
+      const carrying = move.status === 'IN_PROGRESS'
+      const spot = spotOf(zone, carrying ? move.to : move.from)
+      Object.assign(vehicle, { x: spot.x, z: spot.z, heading: spot.face, note: carrying ? '완료 입력 대기' : '이동 요청 대기' })
+      showPlan(vehicle, zone, move, carrying ? 1 : 0)
+      if (carrying) {
+        takeUp(vehicle)
+      }
+    })
+  }
+
   // patrol은 할 일이 없을 때 도는 점검 지점
   const moverScript = (zone, patrol) =>
     function* script(vehicle) {
-      const here = (move) => spotOf(zone, move.from) !== null && spotOf(zone, move.to) !== null
+      crew.push({ vehicle, zone, home: patrol.at(-1), shown: '' })
+      const here = inZone(zone)
       let at = null
       let holding = null
       let shown = null
       let turn = 0
 
       const drop = () => {
-        if (vehicle.cargo) {
-          loads.delete(vehicle.cargo)
-          vehicle.cargo = null
-        }
+        putDown(vehicle)
         holding = null
       }
 
-      const clearPlan = () => {
-        shown = null
-        vehicle.plan = null
-        vehicle.stops = null
-        vehicle.tone = null
-      }
-
-      function show(move, step) {
-        const from = spotOf(zone, move.from)
-        const to = spotOf(zone, move.to)
-        setPlan(vehicle, 'out', [[from.x, from.z], ...way(zone, from, to)], [
-          [from.x, from.z, `${move.from}에서 꺼내기`],
-          [to.x, to.z, `${move.to}에 놓기`],
-        ])
-        vehicle.step = step
-      }
+      const show = (move, step) => showPlan(vehicle, zone, move, step)
 
       function* walk(code) {
         const spot = spotOf(zone, code)
@@ -93,10 +134,7 @@ export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
 
       function* pickUp(move) {
         yield* walk(move.from)
-        vehicle.lift = HOLD_HEIGHT
-        vehicle.slide = HOLD_REACH
-        vehicle.cargo = makeLoad(vehicle.x, HOLD_HEIGHT, vehicle.z)
-        vehicle.cargo.scale = BOX_SCALE
+        takeUp(vehicle)
         holding = move.taskId
       }
 
@@ -104,7 +142,14 @@ export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
         const done = jobs.queue.find(here)
         const move = done ?? jobs.open.find(here)
         vehicle.task = move
-        vehicle.note = done || move?.status === 'IN_PROGRESS' ? '옮기는 중' : move ? '이동 요청 대기' : ''
+        const key = move && `${move.taskId}:${move.status}`
+        const moving = done || move?.status === 'IN_PROGRESS'
+        const arrived = !done && key === shown
+        if (moving) {
+          vehicle.note = arrived ? '완료 입력 대기' : '옮기는 중'
+        } else {
+          vehicle.note = move ? '이동 요청 대기' : ''
+        }
         if (done) {
           if (holding !== done.taskId) {
             drop()
@@ -122,7 +167,6 @@ export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
           if (holding !== null && holding !== move.taskId) {
             drop()
           }
-          const key = `${move.taskId}:${move.status}`
           if (key !== shown) {
             if (move.status === 'IN_PROGRESS') {
               if (holding === null) {
@@ -131,10 +175,6 @@ export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
               }
               show(move, 1)
               yield* walk(move.to)
-              if (move.auto && !arrived.has(move.taskId)) {
-                arrived.add(move.taskId)
-                arrive?.(move)
-              }
             } else {
               drop()
               show(move, 0)
@@ -145,7 +185,8 @@ export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
         } else {
           drop()
           if (shown !== null) {
-            clearPlan()
+            shown = null
+            clearPlan(vehicle)
           }
           const [x, z] = patrol[turn % patrol.length]
           const route = at ? way(zone, at, { x, z }) : [[x, z]]
@@ -167,5 +208,5 @@ export function createMovers({ setPlan, finishPlan, makeLoad, loads, places }) {
       }
     }
 
-  return { moverScript, setMoves, setArrive }
+  return { moverScript, setMoves, settle }
 }

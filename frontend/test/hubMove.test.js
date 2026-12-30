@@ -110,29 +110,18 @@ test('상온 랙 사이 이동은 W-01이 다른 통로까지 옮기고 냉동·
   assert.equal(worker.done, 1)
 })
 
-test('화면을 보는 동안 시작한 이동만 자동 완료 대상이다', async () => {
-  const item = (id, status) => ({ id, status, productName: '우유', lotNumber: 'LOT', quantity: 1, fromLocationCode: 'R-03-04', toLocationCode: 'R-01-01', requestedAt: `2026-12-30T10:0${id}:00` })
-  let list = [item(1, 'IN_PROGRESS'), item(2, 'REQUESTED')]
-  const feed = createJobFeed({
-    picking: async () => [],
-    putaways: async () => [],
-    movements: async (status) => list.filter((entry) => entry.status === status),
-  })
-  const autoOf = async () => Object.fromEntries((await feed.poll()).move.open.map((entry) => [entry.taskId, entry.auto]))
-  assert.deepEqual(await autoOf(), { 1: false, 2: false })
-  list = [item(1, 'IN_PROGRESS'), item(2, 'IN_PROGRESS'), item(3, 'IN_PROGRESS')]
-  assert.deepEqual(await autoOf(), { 1: false, 2: true, 3: true })
-})
-
-test('도착 위치에 닿으면 자동 완료 대상만 한 번 알린다', () => {
-  for (const [auto, expected] of [[true, [25]], [false, []]]) {
-    const { motion, send, chilled } = setup()
-    const arrived = []
-    motion.setArrive((item) => arrived.push([item.taskId, isAt(chilled, 'R-01-01')]))
-    send([move({ status: 'IN_PROGRESS', auto })])
-    send([move({ status: 'IN_PROGRESS', auto })])
-    assert.deepEqual(arrived, expected.map((id) => [id, true]))
-  }
+test('도착해도 완료를 입력하기 전에는 상자를 든 채 기다린다', () => {
+  const { motion, send, chilled } = setup()
+  const started = move({ status: 'IN_PROGRESS' })
+  send([move()])
+  motion.setJobs({ move: { open: [started], moves: [] } })
+  for (let i = 0; i < 10; i += 1) motion.step(0.05)
+  assert.equal(chilled.note, '옮기는 중')
+  send([started])
+  assert.ok(isAt(chilled, 'R-01-01'))
+  assert.equal(chilled.note, '완료 입력 대기')
+  assert.ok(chilled.cargo)
+  assert.equal(chilled.done, 0)
 })
 
 test('점검하며 걷는 중에도 이동 요청이 오면 바로 맡는다', () => {
@@ -143,4 +132,39 @@ test('점검하며 걷는 중에도 이동 요청이 오면 바로 맡는다', (
   for (let i = 0; i < 4; i += 1) motion.step(0.05)
   assert.equal(chilled.task?.taskId, 25)
   assert.ok(chilled.stops)
+})
+
+// 움직임을 줄인 화면은 step을 부르지 않는다
+test('움직임을 줄인 화면은 걷지 않고 맡은 이동과 자리를 바로 보여 준다', () => {
+  const { motion, chilled, frozen } = setup()
+  const show = (open) => {
+    motion.setJobs({ move: { open, moves: [] } })
+    motion.settleJobs()
+  }
+  const home = [chilled.x, chilled.z]
+
+  show([move()])
+  assert.ok(isAt(chilled, 'R-03-04'))
+  assert.equal(chilled.task.taskId, 25)
+  assert.equal(chilled.note, '이동 요청 대기')
+  assert.equal(chilled.cargo, null)
+  assert.ok(!frozen.task)
+  assert.equal(frozen.moving, false)
+
+  show([move({ status: 'IN_PROGRESS' })])
+  show([move({ status: 'IN_PROGRESS' })])
+  assert.ok(isAt(chilled, 'R-01-01'))
+  assert.equal(chilled.note, '완료 입력 대기')
+  assert.equal(chilled.step, 1)
+  assert.equal(motion.loads.has(chilled.cargo), true)
+  assert.ok(Math.hypot(chilled.cargo.x - chilled.x, chilled.cargo.z - chilled.z) < 0.6)
+  const held = motion.loads.size
+
+  show([])
+  assert.equal(chilled.cargo, null)
+  assert.equal(motion.loads.size, held - 1)
+  assert.equal(chilled.stops, null)
+  assert.ok(!chilled.task)
+  assert.equal(chilled.note, '')
+  assert.deepEqual([chilled.x, chilled.z], home)
 })
