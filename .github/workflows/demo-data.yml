@@ -1,0 +1,61 @@
+name: demo-data  # RDS 시연 데이터 교체
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: RDS 데이터를 지우고 시연 데이터로 교체 (체크해야 실행)
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+# 배포와 같은 그룹, 동시 실행 방지
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: inputs.confirm && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Seoul
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+    steps:
+      - name: 스크립트 받기
+        uses: actions/checkout@v6
+      - name: SSH 준비
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2)
+          printf 'Host ec2\n  HostName %s\n  User ubuntu\n  IdentityFile ~/.ssh/ec2\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 20\n' "$EC2_HOST" > ~/.ssh/config
+      # 서버에 떠 있는 버전과 같은 코드로 데이터 생성
+      - name: 배포 버전 확인
+        id: server
+        run: |
+          tag=$(ssh ec2 "grep -q '^DB_HOST=' ~/app/.env && grep '^APP_TAG=' ~/app/.env | cut -d= -f2" | tr -d '\r')
+          [[ $tag =~ ^[0-9a-f]{40}$ ]] || { echo "서버의 APP_TAG를 확인할 수 없음"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: 배포 버전 코드 받기
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.server.outputs.tag }}
+          path: app
+      - name: JDK 21 설치
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Gradle 준비
+        uses: gradle/actions/setup-gradle@v5
+      # 저장소가 공개라 덤프는 Artifacts에 올리지 않음
+      - name: 시연 데이터 생성
+        env:
+          DEMO_DATA_PASSWORD: ${{ secrets.DEMO_DATA_PASSWORD }}
+        run: bash .github/scripts/demo-dump.sh app "$RUNNER_TEMP/food_logistics.sql"
+      - name: RDS 백업 후 교체
+        run: |
+          scp "$RUNNER_TEMP/food_logistics.sql" .github/scripts/demo-restore.sh ec2:~/
+          ssh ec2 'status=0; bash ~/demo-restore.sh ~/food_logistics.sql || status=$?; rm -f ~/food_logistics.sql ~/demo-restore.sh; exit $status'
