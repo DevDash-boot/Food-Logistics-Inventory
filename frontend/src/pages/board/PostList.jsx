@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES } from './labels.js'
+import { STATUS_LABELS, STATUS_TONES, targetLabel } from './labels.js'
 
 const no = (id) => String(id).padStart(3, '0')
 const day = (value) => value.slice(0, 10)
@@ -34,7 +34,7 @@ function PostList({ kind, items, userId, activeId, onSelect }) {
                     {STATUS_LABELS[post.status]}
                   </span>
                 )}
-                {post.category && <span className="bd-tag">{CATEGORY_LABELS[post.category]}</span>}
+                {targetLabel(post, kind === 'notices') && <span className="bd-tag">{targetLabel(post, kind === 'notices')}</span>}
                 {kind === 'handovers' && post.writerId === userId && <span className="bd-mine">내 글</span>}
               </span>
               <span className="bd-row-title">{post.title}</span>

@@ -13,7 +13,7 @@ import {
 import { useAuth } from '../../auth/useAuth.js'
 import { ErrorText, Loading } from '../../components/PageState.jsx'
 import BoardTabs from './BoardTabs.jsx'
-import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './labels.js'
+import { STATUS_LABELS, STATUS_TONES, formatDateTime, targetLabel } from './labels.js'
 import './board.css'
 import { confirmDialog } from '../../components/feedback.js'
 
@@ -107,7 +107,7 @@ function BoardDetailPage({ kind }) {
           <div className="bd-doc-head">
           <div className="bd-meta">
             {post.pinned && <b>고정 공지</b>}
-            {post.category && <b>{CATEGORY_LABELS[post.category]}</b>}
+            {targetLabel(post, isNotice) && <b>{targetLabel(post, isNotice)}</b>}
             {!isNotice && (
               <span className="badge" data-tone={STATUS_TONES[post.status]}>
                 {STATUS_LABELS[post.status]}

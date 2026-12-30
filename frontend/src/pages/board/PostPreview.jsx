@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { errorMessage } from '../../api/client.js'
 import { fetchHandover, fetchNotice } from '../../api/board.js'
 import { ErrorText, Loading } from '../../components/PageState.jsx'
-import { CATEGORY_LABELS, STATUS_LABELS, STATUS_TONES, formatDateTime } from './labels.js'
+import { STATUS_LABELS, STATUS_TONES, formatDateTime, targetLabel } from './labels.js'
 
 // 목록 옆의 선택한 글 전문
 function PostPreview({ kind, id }) {
@@ -39,7 +39,7 @@ function PostPreview({ kind, id }) {
                 {STATUS_LABELS[post.status]}
               </span>
             )}
-            {post.category && <span className="bd-tag">{CATEGORY_LABELS[post.category]}</span>}
+            {targetLabel(post, kind === 'notices') && <span className="bd-tag">{targetLabel(post, kind === 'notices')}</span>}
             <span className="bd-sub">NO. {String(post.id).padStart(3, '0')}</span>
           </div>
           <h2>{post.title}</h2>

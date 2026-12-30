@@ -6,6 +6,9 @@ export const CATEGORY_LABELS = {
   QUALITY: '품질',
 }
 
+// 공지는 대상이 비어 있으면 전체
+export const targetLabel = (post, isNotice) => CATEGORY_LABELS[post.category] ?? (isNotice ? '전체' : null)
+
 export const STATUS_LABELS = {
   OPEN: '처리 중',
   DONE: '처리 완료',
