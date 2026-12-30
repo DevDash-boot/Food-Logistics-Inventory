@@ -7,6 +7,7 @@ import { hasRole, INBOUND_WORKERS } from '../../auth/roles.js'
 import { statuses } from './receiving.js'
 import { Empty, ErrorText, Loading } from '../../components/PageState.jsx'
 import InspectionAction from './InspectionAction.jsx'
+import { useStatusCounts } from '../../components/useStatusCounts.js'
 import './inbound.css'
 
 const initialQuery = { supplierId: '', status: '', sort: 'id,desc', page: 0, size: 10 }
@@ -34,6 +35,8 @@ function OrderList({ inspection, defaultStatus, onStatus }) {
   const [query, setQuery] = useState({ ...initialQuery, status: defaultStatus })
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const tabs = inspection ? Object.keys(inspectionTabs) : Object.keys(statuses)
+  const counts = useStatusCounts('/api/inbound-orders', tabs, { supplierId: query.supplierId }, query)
 
   useEffect(() => {
     // 검색 조건을 바꾼 뒤에 도착한 이전 응답은 무시한다.
@@ -82,7 +85,7 @@ function OrderList({ inspection, defaultStatus, onStatus }) {
 
       <div className="inbound-filters">
         <div role="group" aria-label="입고 상태">
-          {(inspection ? Object.keys(inspectionTabs) : ['', ...Object.keys(statuses)]).map((status) => (
+          {(inspection ? tabs : ['', ...tabs]).map((status) => (
             <button
               key={status}
               type="button"
@@ -90,6 +93,7 @@ function OrderList({ inspection, defaultStatus, onStatus }) {
               onClick={() => inspection ? onStatus(status) : load({ status, page: 0 })}
             >
               {inspection ? inspectionTabs[status] : status ? statuses[status].label : '전체'}
+              {counts[status] !== undefined && <b>{counts[status].toLocaleString('ko-KR')}</b>}
             </button>
           ))}
         </div>

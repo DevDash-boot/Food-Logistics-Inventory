@@ -328,6 +328,11 @@
   overflow: hidden;
 }
 
+.bd-lists {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .bd-list li + li {
   border-top: 1px solid var(--color-border);
 }
