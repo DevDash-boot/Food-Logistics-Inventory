@@ -54,8 +54,9 @@ class DemoDataInitializerTest {
 
     @Test
     void 입고_출고_반품_재고를_목표_건수만큼_만든다() {
-        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(922);
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(916);
+        // 전체 건수에는 미구독 조직의 입고 3건과 출고 2건 포함
+        assertThat(count("select count(*) from inbound_order_tb")).isEqualTo(925);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(918);
         assertThat(count("select count(*) from return_order_tb")).isEqualTo(40);
         assertThat(count("select count(*) from inventory_balance_tb")).isGreaterThanOrEqualTo(100);
     }
@@ -65,11 +66,11 @@ class DemoDataInitializerTest {
         assertThat(orders("SHIPPED")).isEqualTo(796);
         assertThat(orders("INSPECTING")).isEqualTo(15);
         assertThat(orders("PICKING")).isEqualTo(15);
-        assertThat(orders("ALLOCATED")).isEqualTo(46);
+        assertThat(orders("ALLOCATED")).isEqualTo(47);
         assertThat(orders("WAITING_STOCK")).isEqualTo(9);
-        assertThat(orders("REQUESTED")).isEqualTo(30);
+        assertThat(orders("REQUESTED")).isEqualTo(31);
         assertThat(orders("CANCELLED")).isEqualTo(5);
-        assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(46);
+        assertThat(count("select count(*) from picking_task_tb where status = 'PENDING'")).isEqualTo(47);
     }
 
     @Test
@@ -98,6 +99,18 @@ class DemoDataInitializerTest {
         Long orgId = jdbc.queryForObject("select organization_id from user_tb where login_id = 'demo-billing'", Long.class);
 
         assertThat(count("select count(*) from subscription_tb where organization_id = " + orgId)).isZero();
+    }
+
+    @Test
+    void 결제_시연용_조직에도_조회할_재고와_출고가_있다() {
+        Long orgId = jdbc.queryForObject("select organization_id from user_tb where login_id = 'demo-billing'", Long.class);
+
+        assertThat(jdbc.queryForObject("select count(*) from product where organization_id = ?",
+                Integer.class, orgId)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("select count(*) from outbound_order_tb where organization_id = ?",
+                Integer.class, orgId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from billing_key_tb where organization_id = ?",
+                Integer.class, orgId)).isZero();
     }
 
     @Test
@@ -143,7 +156,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 적치_작업을_남기지_않는다() {
-        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(884);
+        assertThat(count("select count(*) from putaway_task_tb")).isEqualTo(887);
         assertThat(count("select count(*) from putaway_task_tb where status <> 'COMPLETED'")).isEqualTo(22);
     }
 
@@ -157,7 +170,7 @@ class DemoDataInitializerTest {
     @Test
     void 긴급_대기는_한_자리이고_단계마다_있다() {
         assertThat(count("select count(*) from outbound_order_tb where priority = 'HIGH' "
-                + "and status not in ('SHIPPED', 'CANCELLED')")).isEqualTo(7);
+                + "and status not in ('SHIPPED', 'CANCELLED')")).isEqualTo(8);
         assertThat(jdbc.queryForList("select distinct status from outbound_order_tb where priority = 'HIGH' "
                 + "and status not in ('SHIPPED', 'CANCELLED')", String.class))
                 .containsExactlyInAnyOrder("REQUESTED", "WAITING_STOCK", "ALLOCATED", "PICKING");
@@ -167,7 +180,7 @@ class DemoDataInitializerTest {
     void 다시_실행해도_중복_생성하지_않는다() {
         initializer.run();
 
-        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(916);
+        assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(918);
         assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(10);
     }
 
@@ -184,7 +197,7 @@ class DemoDataInitializerTest {
 
     @Test
     void 부가_기능_데이터를_만든다() {
-        assertThat(count("select count(*) from product_category")).isEqualTo(5);
+        assertThat(count("select count(*) from product_category")).isEqualTo(10);
         assertThat(count("select count(*) from picking_wave_tb")).isEqualTo(3);
         assertThat(count("select count(*) from lot_recall_tb")).isEqualTo(5);
         assertThat(count("select count(*) from return_to_supplier_tb")).isEqualTo(2);
