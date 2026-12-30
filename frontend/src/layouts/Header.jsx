@@ -36,9 +36,18 @@ function Header({ isHub, menuOpen, onOpenMenu, toggleRef }) {
           <nav className="app-nav" aria-label="주 메뉴">
             {menusFor(user).map((menu) =>
               menu.to ? (
-                <NavLink key={menu.label} to={menu.to}>
-                  {menu.label}
-                </NavLink>
+                <div key={menu.label} className="app-nav-item">
+                  <NavLink to={menu.to}>{menu.label}</NavLink>
+                  {menu.items && (
+                    <div className="app-nav-sub">
+                      {menu.items.map((item) => (
+                        <NavLink key={item.to} to={item.to} end={item.end}>
+                          {item.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
               ) : (
                 <span key={menu.label} className="is-disabled" title="준비 중">
                   {menu.label}
@@ -58,7 +67,19 @@ function Header({ isHub, menuOpen, onOpenMenu, toggleRef }) {
         </>
       ) : (
         <p className="app-crumb">
-          <span>{user.organizationName}</span>
+          <Link to="/" className="app-crumb-home" title="메인 화면으로">
+            <img src={brandMark} alt="" />
+            <span>
+              {user.organizationName.startsWith('FLoW') ? (
+                <>
+                  <em>FLoW</em>
+                  {user.organizationName.slice(4)}
+                </>
+              ) : (
+                user.organizationName
+              )}
+            </span>
+          </Link>
           {current && <b>{current.label}</b>}
           {pathname === '/me' && <b>내 정보</b>}
         </p>

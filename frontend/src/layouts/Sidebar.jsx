@@ -32,12 +32,13 @@ function Sidebar({ open, onClose }) {
       <nav className="sidebar-nav" aria-label="주 메뉴">
         {menusFor(user).map((menu, index, menus) =>
           menu.to ? (
-            <div key={menu.label} className={index > 0 && menu.group !== menus[index - 1].group ? 'sidebar-group' : undefined}>
+            <div key={menu.label} className={['sidebar-item', menu.to === current?.to && 'is-current',
+              index > 0 && menu.group !== menus[index - 1].group && 'sidebar-group'].filter(Boolean).join(' ')}>
               <NavLink to={menu.to} className="sidebar-link">
                 <Icon name={menu.icon} />
                 {menu.label}
               </NavLink>
-              {menu.to === current?.to && menu.items && (
+              {menu.items && (
                 <div className="sidebar-sub">
                   {menu.items.map((item) => (
                     <NavLink key={item.to} to={item.to} end={item.end}>
