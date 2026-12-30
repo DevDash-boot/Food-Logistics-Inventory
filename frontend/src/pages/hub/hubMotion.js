@@ -13,7 +13,9 @@ import {
 } from './hubLayout.js'
 import { createCell } from './hubCell.js'
 import { createFollowers } from './hubJobDrive.js'
+import { createMovers } from './hubMoveDrive.js'
 import { drive, liftTo, pause, roundPath, shift, slideTo, turnTo, waitFor } from './hubDrive.js'
+import { isBlocked, sideStep } from './hubYield.js'
 
 const FACE_FRONT = 0 // +z, 하역장 쪽
 const FACE_BACK = Math.PI // -z, 랙 쪽
@@ -59,7 +61,7 @@ export function createMotion({ onTruck, followJobs = false } = {}) {
   // ---- 장비 공통 동작. yield마다 다음 프레임까지 기다린다 ----
   const vehicles = []
   function addVehicle(name, kind, x, z, heading, script, job = null) {
-    const vehicle = { name, kind, job, x, z, heading, lift: FORK_LOW, slide: 0, cargo: null, plan: null, tone: null, stops: null, step: 0, done: 0, moving: false, speed: 0 }
+    const vehicle = { name, kind, job, x, z, heading, lift: FORK_LOW, slide: 0, cargo: null, plan: null, tone: null, stops: null, step: 0, done: 0, moving: false, speed: 0, dirX: 0, dirZ: 0, side: 0, offset: { x: 0, z: 0 } }
     vehicle.run = script(vehicle)
     vehicle.run.next()
     vehicles.push(vehicle)
@@ -298,15 +300,20 @@ export function createMotion({ onTruck, followJobs = false } = {}) {
 
   const followers = createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays, inBay: in2, roomAt })
 
+  const movers = createMovers({ setPlan, finishPlan, makeLoad, loads, places: followers.places })
+
   addVehicle('F-01', 'forklift', in2.x, LANES.front, FACE_FRONT, followJobs ? followers.putawayScript : putawayScript, '적치')
   addVehicle('F-02', 'forklift', in1.x, LANES.dock, FACE_FRONT, unloader(in1), '하차')
   addVehicle('F-03', 'forklift', 7, LANES.front, FACE_BACK, followJobs ? followers.pickScript : pickScript, '피킹')
   addVehicle('F-04', 'forklift', in2.x, LANES.dock, FACE_FRONT, unloader(in2), '하차')
   addVehicle('A-01', 'agv', out1.x, AGV_STOPS.pick, FACE_FRONT, loader(out1), '상차')
   addVehicle('A-02', 'agv', out2.x, AGV_STOPS.pick, FACE_FRONT, loader(out2), '상차')
-  addVehicle('W-01', 'worker', -12, -12.4, Math.PI / 2, walker([[2, -12.4], [2, -13.6], [-12, -13.6], [-12, -12.4]], 2.5))
-  addVehicle('W-02', 'worker', 22, -15.7, Math.PI / 2, walker([[28.4, -15.7], [28.4, -18], [22, -18], [22, -15.7]], 3))
-  addVehicle('W-03', 'worker', 22, -4.2, Math.PI / 2, walker([[28.4, -4.2], [28.4, -6.4], [22, -6.4], [22, -4.2]], 3))
+  // 상온 랙과 냉동·냉장 창고 작업자. followJobs면 점검하다가 재고 이동이 있으면 옮긴다
+  const keeper = (name, zone, stops, wait) =>
+    addVehicle(name, 'worker', ...stops.at(-1), Math.PI / 2, followJobs ? movers.moverScript(zone, stops) : walker(stops, wait), followJobs ? '재고 이동' : null)
+  keeper('W-01', 'ambient', [[2, -12.4], [2, -13.6], [-12, -13.6], [-12, -12.4]], 2.5)
+  keeper('W-02', 'frozen', [[28.4, -15.7], [28.4, -18], [22, -18], [22, -15.7]], 3)
+  keeper('W-03', 'chilled', [[28.4, -4.2], [28.4, -6.4], [22, -6.4], [22, -4.2]], 3)
   addVehicle('W-05', 'cart', 1, -5, Math.PI / 2, walker([[14.6, -5], [1, -5]], 4))
 
   // 로봇 팔과 이동 로봇이 상자를 쌓아 옮기는 구역
@@ -355,7 +362,19 @@ export function createMotion({ onTruck, followJobs = false } = {}) {
       bay.docked = bay.truckZ === TRUCK_Z.park && bay.truckTarget === 'docked'
     })
     vehicles.forEach((vehicle) => {
-      vehicle.run.next(delta)
+      // 지난 프레임에 비킨 만큼을 되돌리고 원래 동선에서 움직인다
+      vehicle.x -= vehicle.offset.x
+      vehicle.z -= vehicle.offset.z
+      const { x, z } = vehicle
+      vehicle.run.next(isBlocked(vehicle, vehicles) ? 0 : delta)
+      const moved = Math.hypot(vehicle.x - x, vehicle.z - z)
+      if (moved > 0) {
+        vehicle.dirX = (vehicle.x - x) / moved
+        vehicle.dirZ = (vehicle.z - z) / moved
+      }
+      vehicle.offset = sideStep(vehicle, vehicles, delta)
+      vehicle.x += vehicle.offset.x
+      vehicle.z += vehicle.offset.z
       syncCargo(vehicle)
     })
     cell.step(delta)
@@ -394,5 +413,10 @@ export function createMotion({ onTruck, followJobs = false } = {}) {
     })
   }
 
-  return { step, settle, setWork, setJobs: followers.setJobs, setPlaces: followers.setPlaces, vehicles, loads, bays, cell }
+  function setJobs(result) {
+    followers.setJobs(result)
+    movers.setMoves(result?.move)
+  }
+
+  return { step, settle, setWork, setJobs, setArrive: movers.setArrive, setPlaces: followers.setPlaces, vehicles, loads, bays, cell }
 }

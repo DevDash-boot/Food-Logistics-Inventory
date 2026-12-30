@@ -4,7 +4,7 @@
 
 .inv-head,
 .inv-summary,
-.inv form,
+.inv:not(.iv) form,
 .inv-pager {
   display: flex;
   align-items: center;
@@ -58,7 +58,7 @@
   margin-bottom: var(--space-4);
 }
 
-.inv form {
+.inv:not(.iv) form {
   margin-top: var(--space-3);
 }
 
@@ -335,4 +335,22 @@
 /* 출고 화면과 같은 둥근 조건 버튼 */
 .iv button[aria-pressed] {
   border-radius: 999px;
+}
+
+/* 재고 현황 표의 수량 칸 */
+@media (min-width: 641px) {
+  table.inv-table[aria-label] .inv-num {
+    text-align: center;
+  }
+
+  table.inv-table[aria-label] tr > :last-child {
+    padding-right: 20px;
+  }
+}
+
+/* 좁은 화면의 날짜 줄바꿈 방지 */
+@media (min-width: 1280px) {
+  table.inv-table[aria-label] .inv-num {
+    width: 9%;
+  }
 }

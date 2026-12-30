@@ -25,7 +25,8 @@ export function Dialog({ title, close, busy, children }) {
 export function Select({ label, options, empty, ...props }) {
   return <label>{label}<select {...props}>
     {empty && <option value="">{empty}</option>}
-    {Object.entries(options).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+    {/* 번호가 키인 객체는 순서가 바뀌므로 정렬한 목록은 배열로 받는다 */}
+    {(Array.isArray(options) ? options : Object.entries(options)).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
   </select></label>
 }
 

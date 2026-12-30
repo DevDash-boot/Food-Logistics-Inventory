@@ -2,7 +2,10 @@ import { useState } from 'react'
 import { locations } from '../../api/warehouse.js'
 import { createMovement } from '../../api/inventory.js'
 import { allPages, today, types, useAction, useRead } from './model.js'
-import { Dialog, Field, Notice, Result, Select } from './Shared.jsx'
+import { byTypeAndCode } from './locationOrder.js'
+import SpotPicker from '../../components/SpotPicker.jsx'
+import { confirmDialog } from '../../components/feedback.js'
+import { Dialog, Field, Notice, Result } from './Shared.jsx'
 
 const destinations = (warehouseId, storageType) => allPages(locations, { warehouseId, storageType, status: 'ACTIVE' })
 
@@ -11,13 +14,16 @@ export default function MoveForm({ row, close, done }) {
   const [destination, setDestination] = useState('')
   const action = useAction()
   const expired = row.expirationDate && row.expirationDate < today()
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault()
     const f = new FormData(e.target)
-    action.run(() => createMovement({
+    const body = {
       inventoryLotId: row.inventoryLotId, fromLocationId: row.locationId, toLocationId: Number(destination),
       quantity: Number(f.get('quantity')), reason: f.get('reason').trim(),
-    }), done)
+    }
+    const to = read.data.find(r => r.id === body.toLocationId)?.code
+    const summary = row.productName + ' ' + body.quantity + '개, ' + row.locationCode + ' → ' + to
+    if (await confirmDialog(summary + ' 이동을 요청할까요?')) action.run(() => createMovement(body), done)
   }
   return <Dialog title="재고 이동 요청" busy={action.busy} close={close}>
     <strong>{row.productName} · {row.lotNumber}</strong>
@@ -28,10 +34,9 @@ export default function MoveForm({ row, close, done }) {
         if (!options.length) return <p>같은 창고에 보관 유형이 맞고 공간이 남은 활성 위치가 없습니다.</p>
         const target = options.find(r => r.id === Number(destination))
         return <form onSubmit={submit}>
+          <SpotPicker label="도착 위치" value={destination} onChange={setDestination}
+            spots={[...options].sort(byTypeAndCode).map(r => ({ id: r.id, code: r.code, details: ['잔여 ' + r.remainingCapacity] }))} />
           <div className="iv-grid">
-            <Select label="도착 위치" empty="위치 선택" required value={destination}
-              options={Object.fromEntries(options.map(r => [r.id, r.code + ' · 잔여 ' + r.remainingCapacity]))}
-              onChange={e => setDestination(e.target.value)} />
             <Field label="이동 수량" name="quantity" type="number" min="1" max={Math.min(row.availableQuantity, target?.remainingCapacity ?? Infinity)} />
           </div>
           <Field label="이동 사유" name="reason" maxLength={255} pattern=".*\S.*" />

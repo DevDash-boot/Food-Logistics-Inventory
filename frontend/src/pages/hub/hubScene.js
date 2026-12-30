@@ -31,7 +31,7 @@ const TAG_COLOR = { forklift: '#fbbf24', agv: '#38bdf8', amr: '#38bdf8', worker:
 const TAG_HEIGHT = { forklift: 3, agv: 1.9, amr: 1.9, worker: 2.2 }
 
 // quiet면 이름표와 조작 없이 뒤에 깔리는 배경으로만 쓴다
-export function createHubScene(container, { quiet = false, onFrame, onSelect }) {
+export function createHubScene(container, { quiet = false, motion: resumed, onFrame, onSelect }) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const scene = new THREE.Scene()
@@ -149,7 +149,8 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
   }
 
   // ---- 움직이는 것들 ----
-  const motion = createMotion({ onTruck: handleTruck, followJobs: !quiet })
+  // 앞에서 쓰던 움직임을 받으면 장비 위치와 작업을 이어서 보여 준다. 트럭 알림은 소개 화면 시연에만 쓴다
+  const motion = resumed ?? createMotion({ onTruck: quiet ? handleTruck : undefined, followJobs: !quiet })
 
   const movers = motion.vehicles.map((vehicle) => {
     const object = MODELS[vehicle.kind](kit)
@@ -312,7 +313,7 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
     pressed = [event.clientX, event.clientY]
   }
   function onRelease(event) {
-    if (pressed && Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) < 5) {
+    if (event.button === 0 && pressed && Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) < 5) {
       onSelect?.(findTarget(event))
     }
     pressed = null
@@ -457,30 +458,27 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
   // 움직임을 줄인 화면은 옮기는 장면 없이 맡은 작업만 보여 준다
   function setJobs(result) {
     const still = (part) => part && { ...part, moves: [] }
-    motion.setJobs(reducedMotion && result ? { pick: still(result.pick), putaway: still(result.putaway) } : result)
+    motion.setJobs(reducedMotion && result ? { pick: still(result.pick), putaway: still(result.putaway), move: still(result.move) } : result)
   }
 
   if (quiet) {
     applyDemo()
   } else {
     labelCold(null)
-    motion.setWork({ docks: {}, putaway: false, picking: false })
+    if (!resumed) {
+      motion.setWork({ docks: {}, putaway: false, picking: false })
+    }
   }
   motion.settle()
   started = true
 
   // ---- 시점 ----
   let view = '3d'
-  let panning = false
   // 왼쪽 끌기와 한 손가락의 동작, 오른쪽 끌기는 항상 이동
   function applyDrag() {
-    const pan = panning || view === 'top'
+    const pan = view === 'top'
     controls.mouseButtons.LEFT = pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
     controls.touches.ONE = pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE
-  }
-  function setPan(on) {
-    panning = on
-    applyDrag()
   }
   function setView(name) {
     view = name
@@ -687,5 +685,5 @@ export function createHubScene(container, { quiet = false, onFrame, onSelect }) 
     renderer.domElement.remove()
   }
 
-  return { dispose, setLive, setJobs, setView, setPan, setRoutes, select, zoom, motion }
+  return { dispose, setLive, setJobs, setView, setRoutes, select, zoom, motion }
 }
