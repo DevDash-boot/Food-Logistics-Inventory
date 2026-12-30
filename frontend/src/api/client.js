@@ -4,8 +4,16 @@
 // - 실패 응답 { code, message, timestamp, errors }는 ApiError로 던진다. 분기는 message가 아니라 code로 한다.
 // - 401이면 refresh 토큰으로 한 번 재발급하고 같은 요청을 다시 보낸다.
 // - 재발급이 안 되면 로그인 정보를 지우고 로그인 화면으로 보낸다(setUnauthorizedHandler로 등록).
+// - 사용자가 화면을 조작하면 renewSession이 만료 전에 미리 재발급한다.
 
-import { getRefreshToken, getToken, setRefreshToken, setToken } from './session.js'
+import {
+  getRefreshToken,
+  getToken,
+  isSessionExpired,
+  setRefreshToken,
+  setToken,
+  tokenAge,
+} from './session.js'
 
 // 개발 중에는 API 서버(8080)가 화면(5173)과 출처가 달라 주소가 필요하다.
 // 값을 따로 주지 않으면 개발은 localhost:8080, 배포는 같은 출처를 쓴다.
@@ -62,9 +70,12 @@ async function reissue(refreshToken) {
   })
   const accessToken = headers.get('Authorization')
   const nextRefreshToken = headers.get('Refresh-Token')
-  // 재발급 중에 로그아웃했거나 다시 로그인했으면 버린다
-  if (!accessToken || !nextRefreshToken || getRefreshToken() !== refreshToken) {
+  if (!accessToken || !nextRefreshToken) {
     return false
+  }
+  // 재발급 중에 로그아웃했거나 다른 창이 토큰을 바꿨으면 버리고, 저장된 토큰이 있으면 그것을 쓴다
+  if (getRefreshToken() !== refreshToken) {
+    return getRefreshToken() !== null
   }
   setToken(accessToken)
   setRefreshToken(nextRefreshToken)
@@ -78,17 +89,45 @@ function refreshSession() {
     return Promise.resolve(false)
   }
   refreshing ??= reissue(refreshToken)
-    .catch((error) => {
+    .catch(async (error) => {
       // 서버에 닿지 않거나 서버 오류면 로그인 정보를 남긴다
       if (error.status === 0 || error.status >= 500) {
         throw error
       }
-      return false
+      // 다른 창이 같은 토큰으로 먼저 재발급했으면 그 결과가 저장되기를 잠깐 기다린다
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      const stored = getRefreshToken()
+      return stored !== null && stored !== refreshToken
     })
     .finally(() => {
       refreshing = null
     })
   return refreshing
+}
+
+// 조작할 때마다 재발급하지 않도록 두는 최소 간격
+const RENEW_INTERVAL = 60_000
+
+// 사용자가 화면을 조작했을 때 부른다. 만료 전이면 30분을 다시 세고, 지났으면 로그아웃한다.
+// 화면이 스스로 하는 조회는 이 함수를 부르지 않으므로 로그인 시간을 늘리지 않는다.
+export async function renewSession() {
+  if (!getToken()) {
+    return
+  }
+  if (isSessionExpired()) {
+    unauthorizedHandler?.()
+    return
+  }
+  if (tokenAge() < RENEW_INTERVAL) {
+    return
+  }
+  try {
+    if (!(await refreshSession())) {
+      unauthorizedHandler?.()
+    }
+  } catch {
+    // 서버에 닿지 않으면 다음 조작 때 다시 시도한다
+  }
 }
 
 // 응답의 data와 headers를 돌려준다. 로그인처럼 응답 헤더가 필요할 때 쓴다.

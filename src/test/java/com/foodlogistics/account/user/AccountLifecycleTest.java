@@ -189,6 +189,20 @@ class AccountLifecycleTest {
     }
 
     @Test
+    void 재발급하면_그_시각부터_30분을_다시_센다() throws Exception {
+        String old = UUID.randomUUID().toString();
+        tokens.save(new RefreshToken(old, accounts.findById(staff.id()).orElseThrow(), Instant.now().plusSeconds(60)));
+
+        String next = tokenRequest("refresh", old).andExpect(status().isOk())
+                .andReturn().getResponse().getHeader(REFRESH);
+
+        assertThat(tokens.findAll()).filteredOn(token -> token.getToken().equals(next))
+                .singleElement()
+                .satisfies(token -> assertThat(token.getExpiredAt())
+                        .isAfter(Instant.now().plusSeconds(29 * 60)));
+    }
+
+    @Test
     void 만료된_토큰과_빈_요청을_거부한다() throws Exception {
         String expired = UUID.randomUUID().toString();
         tokens.save(new RefreshToken(expired, accounts.findById(staff.id()).orElseThrow(), Instant.now().minusSeconds(1)));
