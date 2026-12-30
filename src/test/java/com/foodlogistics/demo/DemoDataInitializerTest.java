@@ -94,6 +94,13 @@ class DemoDataInitializerTest {
     }
 
     @Test
+    void 결제_시연용_계정의_조직은_구독이_없다() {
+        Long orgId = jdbc.queryForObject("select organization_id from user_tb where login_id = 'demo-billing'", Long.class);
+
+        assertThat(count("select count(*) from subscription_tb where organization_id = " + orgId)).isZero();
+    }
+
+    @Test
     void 할당_시연용_요청은_수량이_작다() {
         assertThat(count("select count(*) from outbound_order_tb o join outbound_line_tb l on l.outbound_order_id = o.id "
                 + "where o.status = 'REQUESTED' and l.requested_quantity > 20")).isZero();
@@ -161,7 +168,7 @@ class DemoDataInitializerTest {
         initializer.run();
 
         assertThat(count("select count(*) from outbound_order_tb")).isEqualTo(916);
-        assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(9);
+        assertThat(count("select count(*) from user_tb where login_id like 'demo-%'")).isEqualTo(10);
     }
 
     @Test
@@ -224,7 +231,7 @@ class DemoDataInitializerTest {
         assertThat(count("select count(*) from product")).isBetween(300, 800);
         assertThat(count("select sum(available_quantity + allocated_quantity + quarantined_quantity) from inventory_balance_tb"))
                 .isBetween(8_000, 15_000);
-        assertThat(count("select count(*) from user_role_tb")).isEqualTo(9);
+        assertThat(count("select count(*) from user_role_tb")).isEqualTo(10);
         for (LocalDate day : lastDays(14)) {
             assertThat(onDay("select count(*) from outbound_order_tb where cast(shipped_at as date) = ?", day))
                     .as("출고 건수 %s", day).isBetween(50, 120);
