@@ -149,7 +149,7 @@ function DashboardPage() {
     <div className="cd">
       <header className="cd-head">
         <div>
-          <h1>콜드체인 운영 현황</h1>
+          <h1>운영 현황</h1>
           <p>
             {user.organizationName} · {today()}
           </p>
