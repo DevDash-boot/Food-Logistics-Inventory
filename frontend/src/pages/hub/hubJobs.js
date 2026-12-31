@@ -8,8 +8,6 @@ export function createJobFeed(api) {
   let puts = new Map()
   // 앞서 본 재고 이동 id별 LOT 번호
   let transfers = new Map()
-  // 처음 읽었을 때 이미 진행 중이던 이동. 화면에서 시작한 것이 아니므로 자동 완료하지 않는다
-  let earlier = null
   let started = false
   let busy = false
   const names = new Map()
@@ -142,10 +140,8 @@ export function createJobFeed(api) {
       }
     }
     transfers = next
-    earlier ??= new Set(open.filter((item) => item.status === 'IN_PROGRESS').map((item) => item.id))
     // 방금 요청하거나 시작한 이동을 먼저 따라간다
-    const auto = (item) => item.status === 'IN_PROGRESS' && !earlier.has(item.id)
-    return { open: open.map((item) => ({ ...moveJob(item), auto: auto(item) })).sort((a, b) => b.at.localeCompare(a.at)), moves }
+    return { open: open.map(moveJob).sort((a, b) => b.at.localeCompare(a.at)), moves }
   }
 
   // 앞 조회가 끝나지 않았으면 null. 실패한 쪽도 null이라 화면은 그대로 둔다

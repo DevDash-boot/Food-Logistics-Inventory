@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/inventory/disposal-requests")
 public class InventoryDisposalRequestController {
 
+    // 처리한 뒤의 응답은 detail로 다시 읽는다. 트랜잭션이 끝난 엔터티로는 지연 로딩을 할 수 없다.
     private final InventoryDisposalRequestService service;
 
     @PostMapping
@@ -37,7 +38,7 @@ public class InventoryDisposalRequestController {
                 InventoryDisposalRequestSource.MANUAL
         );
 
-        return ApiResponse.created(InventoryDisposalRequestRes.from(result));
+        return ApiResponse.created(service.detail(principal.organizationId(), result.getId()));
     }
 
     @GetMapping
@@ -69,10 +70,9 @@ public class InventoryDisposalRequestController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable Long id
     ) {
-        InventoryDisposalRequest result =
-                service.approve(principal.organizationId(), principal.userId(), id);
+        service.approve(principal.organizationId(), principal.userId(), id);
 
-        return ApiResponse.ok(InventoryDisposalRequestRes.from(result));
+        return ApiResponse.ok(service.detail(principal.organizationId(), id));
     }
 
     @PostMapping("/{id}/reject")
@@ -81,14 +81,14 @@ public class InventoryDisposalRequestController {
             @PathVariable Long id,
             @Valid @RequestBody InventoryDisposalRequestRejectReq request
     ) {
-        InventoryDisposalRequest result = service.reject(
+        service.reject(
                 principal.organizationId(),
                 principal.userId(),
                 id,
                 request.reason()
         );
 
-        return ApiResponse.ok(InventoryDisposalRequestRes.from(result));
+        return ApiResponse.ok(service.detail(principal.organizationId(), id));
     }
 
     @PostMapping("/{id}/process")
@@ -97,13 +97,13 @@ public class InventoryDisposalRequestController {
             @PathVariable Long id,
             @Valid @RequestBody InventoryDisposalRequestProcessReq request
     ) {
-        InventoryDisposalRequest result = service.process(
+        service.process(
                 principal.organizationId(),
                 principal.userId(),
                 id,
                 request.quantity()
         );
 
-        return ApiResponse.ok(InventoryDisposalRequestRes.from(result));
+        return ApiResponse.ok(service.detail(principal.organizationId(), id));
     }
 }

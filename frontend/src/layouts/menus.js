@@ -13,6 +13,7 @@ export const MENUS = [
       { to: '/inventory', label: '재고 현황', end: true },
       { to: '/inventory/movements', label: '재고 이동' },
       { to: '/inventory/stocktakes', label: '재고 실사' },
+      { to: '/inventory/disposals', label: '만료 재고 폐기' },
       { to: '/inventory/transactions', label: '재고 거래 이력' },
       { to: '/inventory/products', label: '상품 관리' },
       { to: '/inventory/suppliers', label: '거래처 관리' },

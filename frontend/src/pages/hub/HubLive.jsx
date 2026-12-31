@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { completeMovement, MOVEMENT_CHANNEL, movements as fetchMovements } from '../../api/inventory.js'
+import { MOVEMENT_CHANNEL, movements as fetchMovements } from '../../api/inventory.js'
 import { fetchInboundCounts, fetchInboundOrders, fetchPutawayTask, fetchPutawayTasks, fetchReceivedOn, fetchStock } from '../../api/hub.js'
 import { fetchAllocations, fetchOrder, fetchOrders, fetchPickingTask, fetchPickingTasks, fetchShippedOn, fetchSummary } from '../../api/outbound.js'
 import { fetchLocations, fetchWarehouses } from '../../api/warehouse.js'
@@ -208,8 +208,6 @@ function HubLive() {
     })
     sceneApi.current = scene
     store.motion = scene.motion
-    // 작업자가 도착 위치에 닿으면 이동을 완료한다. 권한이 없거나 이미 처리됐으면 그대로 둔다
-    scene.motion.setArrive((move) => completeMovement(move.taskId).catch(() => {}))
     if (store.live !== EMPTY) {
       scene.setLive(store.live)
     }

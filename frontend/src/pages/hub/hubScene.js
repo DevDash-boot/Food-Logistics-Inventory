@@ -453,12 +453,18 @@ export function createHubScene(container, { quiet = false, motion: resumed, onFr
       settled = true
       motion.settle()
     }
+    if (reducedMotion) {
+      motion.settleJobs()
+    }
   }
 
   // 움직임을 줄인 화면은 옮기는 장면 없이 맡은 작업만 보여 준다
   function setJobs(result) {
     const still = (part) => part && { ...part, moves: [] }
     motion.setJobs(reducedMotion && result ? { pick: still(result.pick), putaway: still(result.putaway), move: still(result.move) } : result)
+    if (reducedMotion) {
+      motion.settleJobs()
+    }
   }
 
   if (quiet) {

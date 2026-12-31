@@ -30,11 +30,13 @@ public interface InventoryDisposalRequestRepository
             value = """
                 SELECT r
                 FROM InventoryDisposalRequest r
-                JOIN r.inventoryBalance b
-                JOIN b.inventoryLot l
-                JOIN l.product p
-                JOIN b.storageLocation s
-                JOIN s.warehouse w
+                JOIN FETCH r.inventoryBalance b
+                JOIN FETCH b.inventoryLot l
+                JOIN FETCH l.product p
+                JOIN FETCH b.storageLocation s
+                JOIN FETCH s.warehouse w
+                LEFT JOIN FETCH r.requestedBy
+                LEFT JOIN FETCH r.decidedBy
                 WHERE p.organization.id = :organizationId
                   AND w.organization.id = :organizationId
                   AND (:status IS NULL OR r.status = :status)

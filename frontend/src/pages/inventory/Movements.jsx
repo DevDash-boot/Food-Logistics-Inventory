@@ -37,7 +37,7 @@ export default function Movements() {
   const read = useRead(api.movements, query)
   const action = useAction()
   const { request, write } = useAccess()
-  // 메인 화면의 작업자가 완료하는 등 밖에서 바뀌면 목록을 다시 읽는다
+  // 다른 탭에서 이동을 처리하면 목록을 다시 읽는다
   const { refresh } = read
   useEffect(() => {
     if (!window.BroadcastChannel) return
