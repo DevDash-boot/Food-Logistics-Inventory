@@ -78,6 +78,7 @@ test('목록에서 빠진 이동은 완료된 것만 옮길 실적으로 알린�
   let list = [item(1, 'REQUESTED'), item(2, 'REQUESTED')]
   const feed = createJobFeed({
     picking: async () => [],
+    pickedUp: async () => [],
     putaways: async () => [],
     movements: async (status, lotNumber) => list.filter((entry) => entry.status === status && (!lotNumber || entry.lotNumber === lotNumber)),
   })
@@ -167,4 +168,27 @@ test('움직임을 줄인 화면은 걷지 않고 맡은 이동과 자리를 바
   assert.ok(!chilled.task)
   assert.equal(chilled.note, '')
   assert.deepEqual([chilled.x, chilled.z], home)
+})
+
+test('진행 중인 모습을 못 본 피킹도 완료 목록에 새로 올라오면 옮길 실적으로 알린다', async () => {
+  let done = [{ id: 1, outboundOrderId: 10 }]
+  const feed = createJobFeed({
+    picking: async () => [],
+    pickedUp: async () => done,
+    pickingOf: async (orderId) => ({
+      id: 2,
+      outboundOrderId: orderId,
+      pickingStatus: 'COMPLETED',
+      lines: [{ allocationId: 5, pickSequence: 1, quantity: 3, locationCode: 'A-01-01' }],
+    }),
+    allocations: async () => [{ id: 5, outboundLineId: 7 }],
+    order: async () => ({ lines: [{ id: 7, productName: '두부' }] }),
+    putaways: async () => [],
+    movements: async () => [],
+  })
+  assert.equal((await feed.poll()).pick.moves.length, 0)
+  done = [{ id: 2, outboundOrderId: 20 }, ...done]
+  const { moves } = (await feed.poll()).pick
+  assert.deepEqual(moves.map((move) => [move.orderId, move.product, move.quantity]), [[20, '두부', 3]])
+  assert.equal((await feed.poll()).pick.moves.length, 0)
 })

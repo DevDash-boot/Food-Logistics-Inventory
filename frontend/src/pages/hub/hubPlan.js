@@ -17,6 +17,7 @@ import {
   SCANNER,
   YARD_STACK,
 } from './hubLayout.js'
+import { showsRoute } from './hubJobDrive.js'
 import { placeShelves } from './hubLive.js'
 
 const FONT = "'Pretendard', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif"
@@ -315,7 +316,7 @@ export function createPlan(canvas, { onPick, onSelect }) {
 
   function drawRoutes(motion, time) {
     motion.vehicles.forEach((vehicle) => {
-      if (!vehicle.plan) {
+      if (!vehicle.plan || !showsRoute(vehicle)) {
         return
       }
       context.beginPath()

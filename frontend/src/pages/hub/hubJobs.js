@@ -5,6 +5,8 @@ const OPEN_MOVES = ['IN_PROGRESS', 'REQUESTED']
 export function createJobFeed(api) {
   // 앞서 본 작업. 피킹은 작업 id별 주문 번호, 적치는 작업 id별 처리 줄과 남은 수량
   let picks = new Map()
+  // 이미 끝난 것으로 확인한 피킹 작업 id
+  let donePicks = null
   let puts = new Map()
   // 앞서 본 재고 이동 id별 LOT 번호
   let transfers = new Map()
@@ -35,16 +37,26 @@ export function createJobFeed(api) {
   const inOrder = (lines) => [...lines].sort((a, b) => a.pickSequence - b.pickSequence)
 
   async function readPicks() {
+    // 완료 목록을 먼저 읽어야 그 사이에 끝난 작업을 놓치지 않는다
+    const done = await api.pickedUp()
     const open = (await Promise.all(OPEN.map((status) => api.picking(status)))).flat()
     const next = new Map(open.map((task) => [task.id, task.outboundOrderId]))
     const moves = []
     const skipped = []
-    for (const [taskId, orderId] of picks) {
-      if (next.has(taskId)) {
+    // 지켜보던 작업이 빠졌거나, 본 적 없는 작업이 완료 목록에 새로 올라온 경우
+    const finished = new Map([...picks].filter(([taskId]) => !next.has(taskId)))
+    if (donePicks) {
+      done.filter((task) => !donePicks.has(task.id)).forEach((task) => finished.set(task.id, task.outboundOrderId))
+    }
+    const seen = new Set([...(donePicks ?? []), ...done.map((task) => task.id)])
+    for (const [taskId, orderId] of finished) {
+      if (donePicks?.has(taskId)) {
         continue
       }
       const task = await api.pickingOf(orderId)
       if (task?.pickingStatus === 'COMPLETED') {
+        seen.add(taskId)
+        next.delete(taskId)
         for (const line of inOrder(task.lines)) {
           ;(line.quantity > 0 ? moves : skipped).push(await pickJob(task, line, line.quantity))
         }
@@ -55,6 +67,7 @@ export function createJobFeed(api) {
     const waiting = head ? await pickJob(first, head, head.allocatedQuantity) : null
     // 모두 읽은 뒤에 기억을 바꿔, 중간에 실패하면 다음 조회에서 다시 가려낸다
     picks = next
+    donePicks = seen
     return { waiting, moves, skipped }
   }
 

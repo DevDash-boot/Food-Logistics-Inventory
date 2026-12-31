@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { createBackdrop, drawsOnCpu, markStill, setStill } from './hubBackdrop.js'
 import { buildClutter, buildColdRooms, buildConveyor, buildGarden, buildHall, buildRacks, buildScanners, buildYard, buildYardStack, mergeStatic, paintFloor } from './hubBuild.js'
 import { BAY, BAYS_PER_ROW, BELT, CELL, COLD_ROOMS, DOCK_BAYS, INSPECT_DESK, RACK_RECTS, SCALE, SCANNER } from './hubLayout.js'
+import { showsRoute } from './hubJobDrive.js'
 import { placeShelves } from './hubLive.js'
 import { createKit, disposeTag, makeAgv, makeBadge, makeForklift, makeLoad, makePin, makeRoute, makeTag, makeTruck, makeWorker } from './hubModels.js'
 import { createMotion } from './hubMotion.js'
@@ -21,6 +22,7 @@ const VIEW = { camera: [-19, 45.5, 88.5], target: [7.5, 0, 8] }
 // 위에서 볼 때 화면에 담을 영역
 const TOP_VIEW = { x: 9, z: -4, width: 92, depth: 92 }
 const ROUTE_COLOR = { in: 0xffa85c, out: 0x37e0d0 }
+const ROUTE_SHIFT = { in: 0.35, out: -0.35 }
 
 // 소개 화면에서 트럭이 머무는 시간
 const DEMO = { working: 70, waiting: 6 }
@@ -369,11 +371,11 @@ export function createHubScene(container, { quiet = false, motion: resumed, onFr
         mover.tag.userData.idle = !task && !vehicle.plan && !vehicle.moving
       }
       syncBadges(mover)
-      const plan = showRoutes || selected?.userData.key === `vehicle:${vehicle.name}` ? vehicle.plan : null
+      const plan = (showRoutes && showsRoute(vehicle)) || selected?.userData.key === `vehicle:${vehicle.name}` ? vehicle.plan : null
       if (plan !== mover.plan) {
         mover.plan = plan
         mover.route?.userData.dispose()
-        mover.route = plan && makeRoute(plan, ROUTE_COLOR[vehicle.tone])
+        mover.route = plan && makeRoute(plan, ROUTE_COLOR[vehicle.tone], ROUTE_SHIFT[vehicle.tone])
         if (mover.route) {
           scene.add(mover.route)
         }

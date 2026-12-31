@@ -31,7 +31,9 @@ const REFRESH_MS = 30000
 const JOB_REFRESH_MS = 5000
 
 const JOB_API = {
-  picking: async (status) => (await fetchPickingTasks({ status, size: 20 })).content,
+  picking: async (status) => (await fetchPickingTasks({ status, size: 100 })).content,
+  // 방금 만든 작업의 완료를 놓치지 않도록 최신 번호부터 조회
+  pickedUp: async () => (await fetchPickingTasks({ status: 'COMPLETED', size: 100, sort: 'id,desc' })).content,
   pickingOf: fetchPickingTask,
   allocations: fetchAllocations,
   order: fetchOrder,

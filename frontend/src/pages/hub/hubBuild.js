@@ -208,7 +208,7 @@ export function buildRacks(scene, kit) {
     return mesh
   }
   const posts = instanced(new THREE.BoxGeometry(0.12, BAY.h, 0.12), kit.material(0x2457a8, { roughness: 0.45 }), RACK_ROWS.length * (BAYS_PER_ROW + 1) * 2)
-  const braces = instanced(new THREE.BoxGeometry(0.05, 1.42, 0.05), kit.material(0x2457a8, { roughness: 0.45 }), RACK_ROWS.length * (BAYS_PER_ROW + 1) * 6)
+  const braces = instanced(new THREE.BoxGeometry(0.05, 1.42, 0.05), kit.material(0x2457a8, { roughness: 0.45 }), RACK_ROWS.length * (BAYS_PER_ROW + 1) * 4)
   const beams = instanced(new THREE.BoxGeometry(BAY.w - 0.1, 0.14, 0.07), kit.material(0xf07c1c, { roughness: 0.45 }), bayCount * levels * 2)
   const decks = instanced(new THREE.BoxGeometry(BAY.w - 0.1, 0.03, BAY.d - 0.1), kit.metal(0x9aa5b2), bayCount * levels)
   const loads = instanced(new THREE.BoxGeometry(1, 1, 1), kit.material(0xffffff, { map: kit.texture('carton'), roughness: 0.85 }), bayCount * levels * 4)
@@ -232,7 +232,7 @@ export function buildRacks(scene, kit) {
     for (let index = 0; index <= BAYS_PER_ROW; index += 1) {
       const x = (index - BAYS_PER_ROW / 2) * BAY.w
       ;[-1, 1].forEach((side) => put(posts, x, BAY.h / 2, row.z + (side * (BAY.d - 0.12)) / 2))
-      for (let step = 0; step < 6; step += 1) {
+      for (let step = 0; step < 4; step += 1) {
         put(braces, x, 0.6 + step * 1.02, row.z, [1, 1, 1], step % 2 ? 0.76 : -0.76)
       }
       put(guards, x, 0.3, row.z + row.face * (BAY.d / 2 - 0.02))
