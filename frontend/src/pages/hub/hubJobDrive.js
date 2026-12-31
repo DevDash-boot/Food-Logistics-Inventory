@@ -1,4 +1,4 @@
-// 실제 피킹·적치 작업을 따라가는 지게차. 다음 자리에서 기다리고, 실적이 들어오면 옮긴다
+// 실제 피킹·적치 작업을 따라가는 지게차. 피킹은 출고 검수 구역 앞, 적치는 레일 끝에서 실적을 기다린다
 import { BELT, LANES, LOAD_REACH, SCANNER } from './hubLayout.js'
 import { drive, liftTo, shift, turnTo, waitFor } from './hubDrive.js'
 import { spotFor, zoneFor } from './hubSpots.js'
@@ -7,9 +7,11 @@ const FACE_FRONT = 0
 const FACE_BACK = Math.PI
 const FACE_EAST = Math.PI / 2
 const FORK_LOW = 0.12
-const PICK_HOME = [7, LANES.front]
 // 랙에 남겨 두는 적치 화물 수
 const STORED_MAX = 12
+
+// 실적을 기다리며 서 있는 장비의 경로는 숨김
+export const showsRoute = (vehicle) => vehicle.moving || vehicle.note !== '실적 대기'
 
 export function createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays, inBay, roomAt }) {
   const places = { cells: [], cold: {} }
@@ -60,37 +62,14 @@ export function createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays,
   function* pickScript(vehicle) {
     const state = roles.pick
     state.vehicle = vehicle
-    // 지금 서 있는 자리와 그 앞에 놓인 화물
-    let at = null
-    let box = null
-
-    const clearBox = () => {
-      if (box) {
-        loads.delete(box)
-        box = null
-      }
-    }
+    // 출고 검수 구역 앞 대기 자리
+    const home = [outBays.reduce((sum, bay) => sum + bay.x, 0) / outBays.length, LANES.front]
     const boxAt = (spot) => (spot.kind === 'cold' ? makeLoad(spot.x + LOAD_REACH, spot.y, spot.z) : makeLoad(spot.x, spot.y, spot.z))
-
-    function* moveTo(spot, label) {
-      clearBox()
-      if (at) {
-        yield* back(vehicle, at)
-      }
-      at = spot
-      yield* go(vehicle, spot, 'out', label)
-      if (spot.kind !== 'aisle') {
-        box = boxAt(spot)
-      }
-    }
 
     function* carry(move) {
       const spot = spotFor(move.locationCode, places)
-      if (at?.id !== spot.id) {
-        yield* moveTo(spot, `${move.locationCode}에서 꺼내기`)
-      }
-      const load = box ?? makeLoad(vehicle.x, spot.y, vehicle.z)
-      box = null
+      yield* go(vehicle, spot, 'out', `${move.locationCode}에서 꺼내기`)
+      const load = spot.kind === 'aisle' ? makeLoad(vehicle.x, spot.y, vehicle.z) : boxAt(spot)
       yield* liftTo(vehicle, spot.y)
       if (spot.kind === 'rack') {
         yield* shift(vehicle, spot.z + LOAD_REACH)
@@ -106,7 +85,6 @@ export function createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays,
       const route = [[bay.x, LANES.front], [bay.x, SCANNER.input - LOAD_REACH]]
       setPlan(vehicle, 'out', [[spot.x, spot.z], ...[...spot.path].reverse(), ...route], [[bay.x, SCANNER.input, '출고 검수대에 올리기']])
       yield* back(vehicle, spot)
-      at = null
       yield* drive(vehicle, route)
       yield* turnTo(vehicle, FACE_FRONT)
       yield* waitFor(() => roomAt(bay.line.before, SCANNER.input))
@@ -123,18 +101,9 @@ export function createFollowers({ setPlan, finishPlan, makeLoad, loads, outBays,
       if (state.queue.length) {
         yield* carry(state.queue[0])
         state.queue.shift()
-      } else if (state.waiting) {
-        const spot = spotFor(state.waiting.locationCode, places)
-        if (at?.id !== spot.id) {
-          yield* moveTo(spot, `${state.waiting.locationCode}에서 대기`)
-        }
-      } else if (at) {
-        clearBox()
-        yield* back(vehicle, at)
-        at = null
-        vehicle.plan = null
-        vehicle.stops = null
-        yield* drive(vehicle, [PICK_HOME])
+      } else if (Math.hypot(vehicle.x - home[0], vehicle.z - home[1]) > 0.05) {
+        yield* drive(vehicle, [home])
+        yield* turnTo(vehicle, FACE_FRONT)
       }
       yield
     }

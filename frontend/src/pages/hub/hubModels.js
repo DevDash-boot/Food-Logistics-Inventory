@@ -578,7 +578,9 @@ export function makeFloorText(text, width, color) {
 }
 
 // 작업 경로를 바닥 위에 빛나는 띠로 그린다
-export function makeRoute(points, color) {
+export function makeRoute(path, color, shift) {
+  // 같은 통로를 쓰는 입고·출고 경로의 겹침 방지
+  const points = path.map((point) => ({ ...point, x: point.x + shift, z: point.z + shift }))
   const map = paint(32, 128, (context) => {
     const glow = context.createLinearGradient(0, 128, 0, 0)
     glow.addColorStop(0, 'rgb(255 255 255 / 60%)')

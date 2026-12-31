@@ -3,7 +3,7 @@
 export const HALL = { x0: -32, x1: 32, z0: -22, z1: 20 }
 export const WALL_HEIGHT = 9.5
 
-export const BAY = { w: 2.8, d: 1.1, levels: [0.35, 2.0, 3.65, 5.3], h: 6.4 }
+export const BAY = { w: 2.8, d: 1.1, levels: [0.35, 2.0, 3.65], h: 4.75 }
 export const BAYS_PER_ROW = 12
 export const RACK_GROUPS = [
   { code: 'A', zc: -17 },

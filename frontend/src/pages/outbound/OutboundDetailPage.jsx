@@ -426,7 +426,7 @@ function OutboundDetailPage() {
           {!hasAllocated && button('할당 미리보기', showPreview)}
           {hasAllocated
             ? button('할당 해제', () => run(() => api.releaseOrder(id), { confirm: '잡아 둔 재고를 풀까요?', done: '할당을 해제했습니다.' }))
-            : button('FEFO 할당', () => run(() => api.allocateOrder(id), { done: '할당을 처리했습니다.' }), 'ob-btn-primary')}
+            : button('할당', () => run(() => api.allocateOrder(id), { done: '할당을 처리했습니다.' }), 'ob-btn-primary')}
         </div>
       )}
 

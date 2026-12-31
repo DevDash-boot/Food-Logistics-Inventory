@@ -40,7 +40,7 @@ export const MENUS = [
     to: '/outbound',
     items: [
       { to: '/outbound', label: '출고 요청', end: true },
-      { to: '/outbound/allocation', label: 'FEFO 할당', roles: OUTBOUND_WORKERS },
+      { to: '/outbound/allocation', label: '할당', roles: OUTBOUND_WORKERS },
       { to: '/outbound/picking', label: '피킹', roles: OUTBOUND_WORKERS, end: true },
       { to: '/outbound/picking/manage', label: '피킹 관리', roles: OUTBOUND_WORKERS },
       { to: '/outbound/inspection', label: '출고 검수', roles: OUTBOUND_WORKERS },
