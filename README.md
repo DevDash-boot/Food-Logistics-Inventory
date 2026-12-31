@@ -2,7 +2,7 @@
 
 > 수량뿐 아니라 LOT와 유통기한까지 맞아야 하는 식품 재고를, 입고부터 반품까지 한 흐름으로 관리합니다.
 
-[배포 화면](https://devdash-boot.github.io/Food-Logistics-Inventory/) · [API 명세](docs/설계/API-명세.md) · [ERD](docs/설계/ERD.md) · [전체 문서](docs/INDEX.md) · [발표 자료](docs/발표/FLoW-WMS-최종발표.pptx)
+[배포 화면](https://devdash-boot.github.io/Food-Logistics-Inventory/) · [API 명세](docs/설계/API-명세.md) · [ERD](docs/설계/ERD.md) · [전체 문서](docs/INDEX.md) · [발표 자료](docs/발표/Flow-WMS-12월31일-발표.pptx)
 
 ## 목차
 
