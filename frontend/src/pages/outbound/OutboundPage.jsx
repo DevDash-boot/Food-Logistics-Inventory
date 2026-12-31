@@ -26,7 +26,7 @@ const STAGES = {
     statuses: ['', ...Object.keys(STATUS_LABELS)],
   },
   allocation: {
-    title: 'FEFO 할당',
+    title: '할당',
     statuses: STAGE_STATUSES.allocation,
   },
   picking: {
