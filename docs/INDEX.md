@@ -571,7 +571,7 @@ docs:
   - 통합
   - 불변식
 
-- path: docs/발표/FLoW-WMS-시연중심-용어추가.pptx
+- path: docs/발표/Flow-WMS-12월31일-발표.pptx
   title: 시연용 발표 자료(PPTX)
   summary: WMS 용어, 만든 이유, 파트 A~D의 핵심 기능과 화면을 담은 시연 중심 발표 슬라이드
   keywords:
